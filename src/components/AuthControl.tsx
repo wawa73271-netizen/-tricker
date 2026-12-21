@@ -229,6 +229,7 @@ export default function AuthControl() {
         <button className="account-button" onClick={login} disabled={busy}>
           {busy ? "Connecting..." : "Login"}
         </button>
+        </>
       )}
       {message && <span className="deriv-auth-message" role="status">{message}</span>}
     </div>
