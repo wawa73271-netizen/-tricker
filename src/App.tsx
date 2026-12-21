@@ -215,8 +215,8 @@ function App() {
 }
 
 function formatPair<T extends string>(percentages: Record<T, number>) {
-  const values = Object.values(percentages);
-  return values.map((value) => value.toFixed(1) + "%").join(" / ");
+  const keys = Object.keys(percentages) as T[];
+  return keys.map((key) => percentages[key].toFixed(1) + "%").join(" / ");
 }
 function TransitionLine<T extends string>({label,transition,first,second}:{label:string;transition:PairTransition<T>|null;first:T;second:T}) {
   if (!transition) return <div className="transition-row"><b>{label}</b><span>Waiting for 1,000 ticks</span></div>;
