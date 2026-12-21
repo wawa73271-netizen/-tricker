@@ -28,7 +28,7 @@ A standalone Deriv synthetic-indices observation and research application, creat
 ## Technical foundation
 
 - React + TypeScript + Vite.
-- Public Deriv WebSocket tick feed using the user's Deriv application ID.
+- Public Deriv WebSocket tick feed using Deriv's no-auth public endpoint; no account login or App ID is required for observation.
 - Separate rolling tick buffer and observation state per market.
 - Pure TypeScript analytics with Vitest unit tests.
 - No Deriv account token is required for public tick observation. Never commit account tokens, app secrets, or database service-role keys.
