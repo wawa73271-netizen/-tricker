@@ -14,7 +14,7 @@ A standalone Deriv synthetic-indices observation and research application, creat
 - Build a forming one-minute OHLC candle from the selected market's live ticks. Candle direction is shown as a separate observation; the operator must judge whether it supports the percentage leader, moves against it, or is mixed. Candle speed is not used as a signal.
 - Provide separate manual touch counters for the two comparisons. The guide requires counting a clear touch of the lower-percentage side/level consistently, but does not define a precise machine-readable price/level event. Tricker therefore does not invent one: the operator records each qualifying visual/platform touch and resets at the start of a new observation sequence.
 - Display the guide's touch bands: 0–3 continuation watch; 4–6 caution and wait for percentage/candle confirmation; 7+ stand aside and reassess. Seven-plus is never an automatic reversal entry.
-- Record observations, notes, both comparison percentages, candle direction and touch counts in a journal; export the journal to CSV.
+- Record observations, notes, both comparison percentages, candle direction and touch counts in a journal; export the journal to CSV.\n- Replay historical CSV tick data using the exact same rolling 1,000-tick calculations. The first 999 rows are warm-up only; every subsequent tick receives a replay observation. Export replay results to CSV for independent analysis.
 
 ## Deliberate limits
 
@@ -33,7 +33,7 @@ A standalone Deriv synthetic-indices observation and research application, creat
 - Pure TypeScript analytics with Vitest unit tests.
 - No Deriv account token is required for public tick observation. Never commit account tokens, app secrets, or database service-role keys.
 
-## Validation before any execution feature
+## Historical replay input\n\nUpload a CSV with a header row containing `epoch` and `quote` (aliases `time`/`timestamp` and `price`/`close` are accepted). Preserve the original tick order and quote decimals. Timestamps must be nondecreasing. Replay reports distributions, gaps, transitions and the forming one-minute candle; it does not calculate trade win rate or profit because the document does not specify executable entry/exit rules.\n\n## Validation before any execution feature
 
 1. Run the automated tests and production build in CI.
 2. Collect and retain complete observations, including unclear and unsuccessful cases.
