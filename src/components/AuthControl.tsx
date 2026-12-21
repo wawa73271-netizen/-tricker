@@ -21,7 +21,7 @@ export default function AuthControl() {
     });
     const { data } = client.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
-      if (session?.user) void supabase.from("profiles").upsert({ user_id: session.user.id }, { onConflict: "user_id" });
+      if (session?.user) void client.from("profiles").upsert({ user_id: session.user.id }, { onConflict: "user_id" });
     });
     return () => { alive = false; data.subscription.unsubscribe(); };
   }, []);
