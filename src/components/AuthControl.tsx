@@ -245,7 +245,13 @@ export default function AuthControl() {
               className="deriv-account-select"
               aria-label="Deriv account"
               value={selectedAccount}
-              onChange={(event) => {\n                const nextId = event.target.value;\n                setSelectedAccount(nextId);\n                const account = accounts.find((item, index) => (item.account_id || item.loginid || String(index)) === nextId);\n                const session = readSession();\n                if (session) publishTradingSession(session.access_token, account);\n              }}
+              onChange={(event) => {
+                const nextId = event.target.value;
+                setSelectedAccount(nextId);
+                const account = accounts.find((item, index) => (item.account_id || item.loginid || String(index)) === nextId);
+                const session = readSession();
+                if (session) publishTradingSession(session.access_token, account);
+              }}
             >
               {accounts.map((account, index) => {
                 const id = account.account_id || account.loginid || String(index);
