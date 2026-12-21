@@ -260,6 +260,8 @@ function App() {
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     if (symbol === market) return;
+    directionLockRef.current = null;
+    parityStreakRef.current = { side: null, count: 0 };
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
