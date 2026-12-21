@@ -2,11 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import AuthControl from "./components/AuthControl";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
-import {
-  MinuteCandle, TouchCounter, TransitionTracker,
-  type CandleState, type PairTransition,
-} from "./core/observation";
-import { parseHistoricalCsv, replayHistoricalTicks, type ReplayResult } from "./core/replay";
 
 const MARKETS = [
   { label: "Volatility 10 Index", symbol: "R_10" },
@@ -18,11 +13,6 @@ const MARKETS = [
 
 type Runtime = {
   window: TickWindow;
-  parity: TransitionTracker<"EVEN" | "ODD">;
-  threshold: TransitionTracker<"OVER_4" | "UNDER_5">;
-  candle: MinuteCandle;
-  parityTouches: TouchCounter;
-  thresholdTouches: TouchCounter;
 };
 type JournalEntry = {
   time: string; market: string; parity: string; threshold: string;
@@ -32,11 +22,6 @@ type JournalEntry = {
 function createRuntime(windowSize = 1_000): Runtime {
   return {
     window: new TickWindow(windowSize),
-    parity: new TransitionTracker<"EVEN" | "ODD">(),
-    threshold: new TransitionTracker<"OVER_4" | "UNDER_5">(),
-    candle: new MinuteCandle(),
-    parityTouches: new TouchCounter(),
-    thresholdTouches: new TouchCounter(),
   };
 }
 function App() {
@@ -45,23 +30,20 @@ function App() {
   const [windowSize, setWindowSize] = useState(1_000);
   const [lastQuote, setLastQuote] = useState("—");
   const [recentParity, setRecentParity] = useState<string[]>([]);
-  const [appId, setAppId] = useState(import.meta.env.VITE_DERIV_APP_ID ?? "");
+  const [recentThreshold, setRecentThreshold] = useState<string[]>([]);
+  const [recentMatch, setRecentMatch] = useState<string[]>([]);
+  const [thresholdDigit, setThresholdDigit] = useState(5);
+  const [matchDigit, setMatchDigit] = useState(0);
+  const appId = import.meta.env.VITE_DERIV_APP_ID ?? "";
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
-  const [feedMessage, setFeedMessage] = useState("");
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
-  const [parityTransition, setParityTransition] = useState<PairTransition<"EVEN" | "ODD"> | null>(null);
-  const [thresholdTransition, setThresholdTransition] = useState<PairTransition<"OVER_4" | "UNDER_5"> | null>(null);
-  const [candle, setCandle] = useState<CandleState | null>(null);
-  const [touchCounts, setTouchCounts] = useState({ parity: 0, threshold: 0 });
   const [journal, setJournal] = useState<JournalEntry[]>([]);
   const [journalNote, setJournalNote] = useState("");
-  const [replayResult, setReplayResult] = useState<ReplayResult | null>(null);
-  const [replayMessage, setReplayMessage] = useState("");
   const clientRef = useRef<DerivTickClient | null>(null);
   const runtimesRef = useRef(new Map<string, Runtime>());
 
@@ -80,7 +62,7 @@ function App() {
     const next = Math.max(10, Math.min(100_000, Math.floor(value || 1_000)));
     disconnectFeed(); setWindowSize(next); runtimesRef.current.clear();
     const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
-    setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); showRuntime(runtime);
+    setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]); showRuntime(runtime);
   };
   const disconnectFeed = () => {
     clientRef.current?.disconnect();
@@ -93,17 +75,12 @@ function App() {
     const digitTotals = Array(10).fill(0) as number[];
     runtime.window.values.forEach((digit) => { digitTotals[digit] += 1; });
     setDigitCounts(digitTotals);
-    setParityTransition(next.evenOdd ? runtime.parity.update(next.evenOdd) : null);
-    setThresholdTransition(next.overUnder ? runtime.threshold.update(next.overUnder) : null);
-    setCandle(runtime.candle.snapshot());
-    setTouchCounts({ parity: runtime.parityTouches.count, threshold: runtime.thresholdTouches.count });
   };
   const connectFeed = () => {
     pausedRef.current = false;
     setPaused(false);
     if (!appId.trim()) {
       setFeedStatus("ERROR");
-      setFeedMessage("Enter your Deriv application ID first.");
       return;
     }
     disconnectFeed();
@@ -115,16 +92,17 @@ function App() {
         const digit = extractFinalDigit(tick.quote);
         setLastQuote(tick.quote);
         setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-20));
+        setRecentThreshold(items => [...items, digit < thresholdDigit ? "U" : digit === thresholdDigit ? "E" : "O"].slice(-20));
+        setRecentMatch(items => [...items, digit === matchDigit ? "M" : "D"].slice(-20));
         runtime.window.pushDigit(digit);
-        runtime.candle.update(Number(tick.quote), tick.epoch);
         setLastDigit(digit);
         showRuntime(runtime);
       } catch (error) {
-        setFeedMessage(error instanceof Error ? error.message : "Invalid tick quote.");
+        setFeedStatus("ERROR");
       }
-    }, (status, message) => {
+    }, (status) => {
       setFeedStatus(status);
-      setFeedMessage(message ?? "");
+
     });
     clientRef.current = client;
     client.connect();
@@ -136,64 +114,15 @@ function App() {
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
+    setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]);
     showRuntime(runtimeFor(symbol));
   };
-  const recordTouch = (pair: "parity" | "threshold") => {
-    const runtime = runtimeFor(market);
-    if (pair === "parity") runtime.parityTouches.recordTouch();
-    else runtime.thresholdTouches.recordTouch();
-    setTouchCounts({ parity: runtime.parityTouches.count, threshold: runtime.thresholdTouches.count });
-  };
-  const resetTouches = (pair: "parity" | "threshold") => {
-    const runtime = runtimeFor(market);
-    if (pair === "parity") runtime.parityTouches.reset();
-    else runtime.thresholdTouches.reset();
-    setTouchCounts({ parity: runtime.parityTouches.count, threshold: runtime.thresholdTouches.count });
-  };
-  const recordJournal = () => {
-    const entry: JournalEntry = {
-      time: new Date().toISOString(), market: selectedMarket.label,
-      parity: parityTransition ? formatPair(parityTransition.current.percentages) : "Waiting for 1,000 ticks",
-      threshold: thresholdTransition ? formatPair(thresholdTransition.current.percentages) : "Waiting for 1,000 ticks",
-      candle: candle?.direction ?? "Waiting",
-      parityTouches: touchCounts.parity, thresholdTouches: touchCounts.threshold, notes: journalNote.trim(),
-    };
-    setJournal((items) => [entry, ...items].slice(0, 500));
-    setJournalNote("");
-  };
-  const loadHistoricalFile = async (file?: File) => {
-    if (!file) return;
-    try {
-      const parsed = parseHistoricalCsv(await file.text());
-      const result = replayHistoricalTicks(parsed);
-      setReplayResult(result);
-      setReplayMessage("Loaded " + result.totalTicks.toLocaleString() + " ticks. The first 999 are warm-up only; no partial-window percentages are used.");
-    } catch (error) {
-      setReplayResult(null);
-      setReplayMessage(error instanceof Error ? error.message : "Could not read historical CSV.");
-    }
-  };
-  const exportReplay = () => {
-    if (!replayResult) return;
-    const header = ["tick_index","epoch","quote","digit","even_pct","odd_pct","over4_pct","under5_pct","even_odd_gap_pp","over_under_gap_pp","candle"];
-    const rows = replayResult.rows.map((row) => [row.index,row.epoch,row.quote,row.digit,row.evenPercent,row.oddPercent,row.over4Percent,row.under5Percent,row.evenOddGapPp,row.overUnderGapPp,row.candle.direction]);
-    const csv = [header, ...rows].map((row) => row.map((cell) => '"' + String(cell).replaceAll('"', '""') + '"' ).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "tricker-historical-replay.csv"; anchor.click(); URL.revokeObjectURL(url);
-  };
-  const exportJournal = () => {
-    const header = ["time","market","even_odd_percent","over4_under5_percent","candle","parity_touches","over_under_touches","notes"];
-    const rows = journal.map((item) => [item.time,item.market,item.parity,item.threshold,item.candle,item.parityTouches,item.thresholdTouches,item.notes]);
-    const csv = [header, ...rows].map((row) => row.map((cell) => '"' + String(cell).replaceAll('"', '""') + '"').join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url; anchor.download = "tricker-observation-journal.csv"; anchor.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const ready = snapshot.ready;
   const parity = snapshot.evenOdd;
-  const threshold = snapshot.overUnder;
+  const underCount = digitCounts.slice(0, thresholdDigit).reduce((a,b)=>a+b,0);
+  const equalCount = digitCounts[thresholdDigit] ?? 0;
+  const overCount = digitCounts.slice(thresholdDigit+1).reduce((a,b)=>a+b,0);
+  const matchCount = digitCounts[matchDigit] ?? 0;
+  const total = tickCount;
 
   return (
     <div className="app-layout"><main className="shell workspace-main">
@@ -220,11 +149,29 @@ function App() {
         })}</div>
         <div className="analyzer-legend"><span><i className="rank-green"/> Most frequent</span><span><i className="rank-blue"/> Second</span><span><i className="rank-yellow"/> Second least</span><span><i className="rank-red"/> Least frequent</span></div>
       </section>
-      <section className="parity-grid">
-        <article className="analyzer-card parity-card"><div className="analyzer-heading"><div><small>PARITY DISTRIBUTION</small><h2>Even</h2></div><b className="parity-percent">{parity?parity.percentages.EVEN.toFixed(1)+"%":"—"}</b></div><strong className="parity-total">{parity?.counts.EVEN.toLocaleString() ?? "—"} <small>occurrences</small></strong><div className="parity-track"><i className="even-fill" style={{width:(parity?.percentages.EVEN ?? 0)+"%"}}/></div><small className="parity-digits">Digits 0 · 2 · 4 · 6 · 8</small></article>
-        <article className="analyzer-card parity-card"><div className="analyzer-heading"><div><small>PARITY DISTRIBUTION</small><h2>Odd</h2></div><b className="parity-percent">{parity?parity.percentages.ODD.toFixed(1)+"%":"—"}</b></div><strong className="parity-total">{parity?.counts.ODD.toLocaleString() ?? "—"} <small>occurrences</small></strong><div className="parity-track"><i className="odd-fill" style={{width:(parity?.percentages.ODD ?? 0)+"%"}}/></div><small className="parity-digits">Digits 1 · 3 · 5 · 7 · 9</small></article>
+      <section className="analyzer-card analysis-section">
+        <div className="analysis-title"><div><small>EVEN / ODD</small><h2>Even/Odd</h2></div><button className="more-button" onClick={()=>setRecentParity(items=>items.slice(-20))}>More</button></div>
+        <div className="analysis-pair">
+          <div className="analysis-stat"><div><span>Even</span><b>{parity?.counts.EVEN.toLocaleString() ?? "—"} <small>{parity?parity.percentages.EVEN.toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="even-fill" style={{width:(parity?.percentages.EVEN ?? 0)+"%"}}/></div></div>
+          <div className="analysis-stat"><div><span>Odd</span><b>{parity?.counts.ODD.toLocaleString() ?? "—"} <small>{parity?parity.percentages.ODD.toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="odd-fill" style={{width:(parity?.percentages.ODD ?? 0)+"%"}}/></div></div>
+        </div>
+        <div className="recent-line"><span>Recent E/O</span><div className="mini-circles">{recentParity.slice().reverse().map((v,i)=><i key={i} className={v==="E"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
       </section>
-      <section className="analyzer-card recent-parity"><div className="analyzer-heading"><div><small>LIVE SEQUENCE</small><h2>Recent E/O</h2></div><span>{recentParity.length} latest ticks</span></div><div className="recent-circles">{recentParity.slice().reverse().map((item,index)=><span key={index} className={item==="E"?"recent-even":"recent-odd"}>{item}</span>)}{recentParity.length===0 && <small>Waiting for live ticks</small>}</div></section>
+      <section className="analyzer-card analysis-section">
+        <div className="analysis-title"><div><small>THRESHOLD DISTRIBUTION</small><h2>Over/Under</h2></div><label className="threshold-control">Threshold <select value={thresholdDigit} onChange={e=>setThresholdDigit(Number(e.target.value))}>{[1,2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
+        <div className="analysis-triple">
+          {[{name:"Under",count:underCount,color:"even-fill"},{name:"Equal",count:equalCount,color:"equal-fill"},{name:"Over",count:overCount,color:"odd-fill"}].map(item=><div className="analysis-stat" key={item.name}><div><span>{item.name}</span><b>{item.count.toLocaleString()} <small>{total?(item.count/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className={item.color} style={{width:(total?item.count/total*100:0)+"%"}}/></div></div>)}
+        </div>
+        <div className="recent-line"><span>Recent U/E/O</span><div className="mini-circles">{recentThreshold.slice().reverse().map((v,i)=><i key={i} className={v==="U"?"recent-even":v==="E"?"recent-equal":"recent-odd"}>{v}</i>)}</div></div>
+      </section>
+      <section className="analyzer-card analysis-section">
+        <div className="analysis-title"><div><small>DIGIT COMPARISON</small><h2>Matches/Differs</h2></div><label className="threshold-control">Match digit <select value={matchDigit} onChange={e=>setMatchDigit(Number(e.target.value))}>{Array.from({length:10},(_,n)=><option key={n} value={n}>{n}</option>)}</select></label></div>
+        <div className="analysis-pair">
+          <div className="analysis-stat"><div><span>Matches · {matchDigit}</span><b>{matchCount.toLocaleString()} <small>{total?(matchCount/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="even-fill" style={{width:(total?matchCount/total*100:0)+"%"}}/></div></div>
+          <div className="analysis-stat"><div><span>Differs</span><b>{(total-matchCount).toLocaleString()} <small>{total?((total-matchCount)/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="odd-fill" style={{width:(total?(total-matchCount)/total*100:0)+"%"}}/></div></div>
+        </div>
+        <div className="recent-line"><span>Recent M/D</span><div className="mini-circles">{recentMatch.slice().reverse().map((v,i)=><i key={i} className={v==="M"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
+      </section>
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
