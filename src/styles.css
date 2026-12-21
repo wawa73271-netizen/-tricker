@@ -144,3 +144,53 @@
 .parity-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.parity-card{margin:0}.parity-percent{font:600 22px 'DM Mono';color:#315e89}.parity-total{display:block;font:600 22px 'DM Mono';margin:15px 0 9px}.parity-total small{font:11px 'DM Sans';font-weight:400;color:#8a949e}.parity-track{height:8px;border-radius:10px;background:#edf1f4;overflow:hidden}.parity-track i{display:block;height:100%;border-radius:10px}.even-fill{background:#39a879}.odd-fill{background:#4388ce}.parity-digits{display:block;margin-top:9px;color:#87919b;font-size:10px}
 .recent-parity{margin-top:12px}.recent-circles{display:flex;gap:7px;flex-wrap:wrap;padding-top:14px;min-height:48px;align-items:center}.recent-circles span{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:600 11px 'DM Mono';color:#fff}.recent-even{background:#36a879}.recent-odd{background:#4388ce}
 @media(max-width:760px){.parity-grid{grid-template-columns:1fr}.digit-row{grid-template-columns:repeat(5,minmax(0,1fr))}.price-ticker{padding:12px 14px}}
+
+
+/* Tool Analyzer reference layout: compact stacked distribution panels */
+.analysis-section{padding:10px 12px;margin:0 0 9px;border:0;border-top:1px solid #e1e5e9;border-radius:0;box-shadow:none}
+.analysis-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+.analysis-title h2{font:500 12px 'DM Sans',sans-serif;color:#424a52;margin:2px 0 0}
+.analysis-title>div>small{font:9px 'DM Mono',monospace;letter-spacing:.2px;color:#727b84}
+.analysis-pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.analysis-triple{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.analysis-stat{min-width:0;display:grid;gap:5px}
+.analysis-stat>div:first-child{display:flex;align-items:center;justify-content:center;gap:8px;min-height:24px}
+.analysis-stat span{font-size:10px;color:#555e67}
+.analysis-stat b{font:600 11px 'DM Mono',monospace;color:#303943}
+.analysis-stat b small{font:9px 'DM Sans',sans-serif;color:#818a93;font-weight:400}
+.analysis-track{height:4px;background:#edf0f2;overflow:hidden;border-radius:0}
+.analysis-track i{height:100%;display:block;border-radius:0}
+.analysis-track .even-fill{background:#22ad83}
+.analysis-track .odd-fill{background:#e24d4d}
+.analysis-track .equal-fill{background:#858b94}
+.threshold-control{display:flex;align-items:center;gap:6px;color:#7b838b;font-size:9px}
+.threshold-control select{height:22px;min-width:42px;border:1px solid #dce1e5;border-radius:2px;background:#fff;color:#3e4851;font:10px 'DM Sans';padding:2px 5px}
+.more-button{border:0;border-radius:2px;background:#3983dc;color:#fff;padding:3px 6px;font:9px 'DM Sans';cursor:pointer}
+.recent-line{display:flex;align-items:center;gap:12px;margin-top:8px;min-height:19px}
+.recent-line>span{font-size:9px;color:#78818a;white-space:nowrap}
+.mini-circles{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.mini-circles i{width:12px;height:12px;border-radius:50%;display:grid;place-items:center;color:#fff;font:7px 'DM Mono';font-style:normal}
+.mini-circles .recent-even{background:#22ad83}
+.mini-circles .recent-odd{background:#e34c4c}
+.mini-circles .recent-equal{background:#858b94}
+.price-ticker{min-height:0;padding:8px 12px;margin-bottom:8px;border:0;border-radius:0;background:#eff6fb}
+.price-ticker small{font-size:8px}
+.price-ticker strong{font-size:16px}
+.digit-frequency{padding:10px 12px;margin-bottom:8px;border:0;border-top:1px solid #e1e5e9;border-radius:0}
+.digit-frequency .analyzer-heading h2{font-size:12px}
+.digit-frequency .analyzer-heading>div>small{font-size:9px}
+.digit-frequency .analyzer-heading>span{font-size:9px}
+.digit-row{gap:8px;padding:8px 2px 2px}
+.digit-item{gap:3px}
+.digit-circle{width:25px;height:25px;font-size:10px}
+.digit-item b{font-size:10px}
+.digit-item small{font-size:8px}
+.digit-rank{font-size:7px}
+.digit-bar{height:3px}
+.analyzer-legend{padding-top:6px;margin-top:5px;font-size:8px;gap:12px}
+.analyzer-toolbar{padding:6px 8px;margin-bottom:6px;border:0;border-bottom:1px solid #e1e5e9;gap:10px}
+.analyzer-toolbar label{font-size:8px;gap:3px}
+.analyzer-toolbar select,.analyzer-toolbar input{height:24px;min-width:150px;padding:3px 6px;font-size:10px}
+.analyzer-toolbar input{min-width:70px;width:70px}
+.analyzer-connection{padding:4px 6px;font-size:8px}
+@media(max-width:620px){.analysis-pair{gap:8px}.analysis-triple{gap:7px}.analysis-stat>div:first-child{flex-wrap:wrap;gap:3px}.recent-line{align-items:flex-start}.mini-circles{gap:2px}.mini-circles i{width:11px;height:11px}}
