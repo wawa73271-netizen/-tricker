@@ -63,7 +63,17 @@ function App() {
     }
     return runtime;
   };
-  useEffect(() => () => clientRef.current?.disconnect(), []);
+  useEffect(() => {
+    // Start public market observation automatically. It does not require a
+    // Deriv account login and never places a purchase.
+    feedWantedRef.current = true;
+    connectFeed();
+    return () => {
+      feedWantedRef.current = false;
+      clientRef.current?.disconnect();
+      clientRef.current = null;
+    };
+  }, []);
 
   const selectedMarket = MARKETS.find((item) => item.symbol === market) ?? MARKETS[3];
   const changeWindowSize = (value: number) => {
@@ -94,24 +104,47 @@ function App() {
     disconnectFeed();
     const runtime = runtimeFor(market);
     showRuntime(runtime);
-    const client = new DerivTickClient(market, (tick) => {
-      try {
+    const client = new DerivTickClient(
+      market,
+      (tick) => {
+        try {
+          if (pausedRef.current) return;
+          const digit = extractFinalDigit(tick.quote);
+          setLastQuote(tick.quote);
+          setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
+          setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
+          setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
+          runtime.window.pushDigit(digit);
+          setLastDigit(digit);
+          showRuntime(runtime);
+        } catch {
+          setFeedStatus("ERROR");
+          setFeedMessage("A received tick could not be processed.");
+        }
+      },
+      (status, message) => {
+        setFeedStatus(status);
+        setFeedMessage(message ?? "");
+      },
+      windowSize,
+      (history) => {
+        // A reconnect delivers a fresh authoritative snapshot. Replace the
+        // previous window instead of appending overlapping history twice.
         if (pausedRef.current) return;
-        const digit = extractFinalDigit(tick.quote);
-        setLastQuote(tick.quote);
-        setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
-        setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
-        setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
-        runtime.window.pushDigit(digit);
-        setLastDigit(digit);
+        runtime.window.clear();
+        const digits = history.map(tick => extractFinalDigit(tick.quote));
+        digits.forEach(digit => runtime.window.pushDigit(digit));
+        setRecentParity(digits.slice(-100).map(digit => digit % 2 === 0 ? "E" : "O"));
+        setRecentThreshold(digits.slice(-100).map(digit => digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"));
+        setRecentMatch(digits.slice(-100).map(digit => digit === matchDigitRef.current ? "M" : "D"));
+        const latest = history[history.length - 1];
+        if (latest) {
+          setLastQuote(latest.quote);
+          setLastDigit(digits[digits.length - 1] ?? null);
+        }
         showRuntime(runtime);
-      } catch (error) {
-        setFeedStatus("ERROR");
-      }
-    }, (status, message) => {
-      setFeedStatus(status);
-      setFeedMessage(message ?? "");
-    });
+      },
+    );
     clientRef.current = client;
     client.connect();
   };
