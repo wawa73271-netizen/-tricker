@@ -42,8 +42,8 @@ function App() {
   const matchDigitRef = useRef(matchDigit);
   thresholdDigitRef.current = thresholdDigit;
   matchDigitRef.current = matchDigit;
-  const appId = import.meta.env.VITE_DERIV_APP_ID ?? "";
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
+  const [feedMessage, setFeedMessage] = useState("");
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   const feedWantedRef = useRef(false);
@@ -89,16 +89,12 @@ function App() {
     feedWantedRef.current = true;
     pausedRef.current = false;
     setPaused(false);
-    if (!appId.trim()) {
-      setFeedStatus("ERROR");
-      return;
-    }
     const existing = clientRef.current;
     if (existing?.isActiveFor(market)) return;
     disconnectFeed();
     const runtime = runtimeFor(market);
     showRuntime(runtime);
-    const client = new DerivTickClient(appId.trim(), market, (tick) => {
+    const client = new DerivTickClient(market, (tick) => {
       try {
         if (pausedRef.current) return;
         const digit = extractFinalDigit(tick.quote);
@@ -112,9 +108,9 @@ function App() {
       } catch (error) {
         setFeedStatus("ERROR");
       }
-    }, (status) => {
+    }, (status, message) => {
       setFeedStatus(status);
-
+      setFeedMessage(message ?? "");
     });
     clientRef.current = client;
     client.connect();
@@ -148,7 +144,7 @@ function App() {
     <div className="app-layout"><main className="shell workspace-main">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
-        <div className="topbar-actions"><span className="status"><i /> {feedStatus.replace("_", " ")}</span><AuthControl /></div>
+        <div className="topbar-actions"><span className="status" title={feedMessage}><i /> {feedStatus.replace("_", " ")}</span><AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} onMarketChange={changeMarket} /> : <>
@@ -156,7 +152,7 @@ function App() {
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
         <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={windowSizeInput} onChange={e => setWindowSizeInput(e.target.value)} onBlur={() => changeWindowSize(Number(windowSizeInput))} onKeyDown={e => { if (e.key === "Enter") changeWindowSize(Number(windowSizeInput)); }}/></label>
-        <span className="analyzer-connection">{feedStatus.replace("_"," ")}</span>
+        <span className="analyzer-connection" title={feedMessage}>{feedStatus.replace("_"," ")}</span>
       </section>
       <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{lastQuote}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
       <section className="analyzer-card digit-frequency">
