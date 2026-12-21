@@ -115,7 +115,10 @@ export default function AuthControl() {
           if (!clientId) throw new Error("Deriv login is not configured for this website yet.");
           const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/deriv-oauth-exchange`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "",
+            },
             body: JSON.stringify({ code, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT_URI }),
           });
           const result = await response.json();
