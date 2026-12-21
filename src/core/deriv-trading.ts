@@ -19,13 +19,13 @@ export class DerivTradingClient {
   private status: (status: TradingStatus, message?: string) => void;
   private onBalance: (balance: number, currency: string) => void;
   private onContract: (contract: Record<string, any>) => void;
-  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number }) => void;
+  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: DigitSide }) => void;
 
   constructor(handlers: {
     onStatus: (status: TradingStatus, message?: string) => void;
     onBalance?: (balance: number, currency: string) => void;
     onContract?: (contract: Record<string, any>) => void;
-    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number }) => void;
+    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: DigitSide }) => void;
   }) {
     this.status = handlers.onStatus;
     this.onBalance = handlers.onBalance ?? (() => undefined);
@@ -78,7 +78,7 @@ export class DerivTradingClient {
     if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the purchase.");
     this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout, side });
     void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
-      .then((result) => { if (result?.proposal_open_contract) this.onContract(result.proposal_open_contract); })
+      .then((result) => { if (result?.proposal_open_contract) { this.onContract(result.proposal_open_contract); this.resolveSettlement(result.proposal_open_contract); } })
       .catch(() => undefined);
     return contractId;
   }
