@@ -111,6 +111,7 @@ export default function AuthControl() {
     setAccounts(available);
     setSelectedAccount(available[0]?.account_id || available[0]?.loginid || "");
     setConnected(true);
+    publishTradingSession(token, available[0]);
     setMessage(available.length ? "" : "Deriv approved access, but no trading accounts were returned.");
   };
 
@@ -180,6 +181,7 @@ export default function AuthControl() {
           setAccounts(available);
           setSelectedAccount(available[0]?.account_id || available[0]?.loginid || "");
           setConnected(true);
+          publishTradingSession(session.access_token, available[0]);
         } catch {
           sessionStorage.removeItem(TOKEN_KEY);
         }
