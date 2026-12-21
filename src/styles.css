@@ -128,3 +128,19 @@
 .login-card .login-message{padding:10px;background:#f0f6fb;border-radius:4px;color:#315d83}
 .login-close{position:absolute;right:14px;top:10px;border:0;background:transparent;font-size:24px;color:#7c8793;cursor:pointer}
 @media(max-width:600px){.topbar-actions{gap:6px}.account-button{padding:7px 10px}}
+
+/* Accepted Tool Analyzer light dashboard */
+.analyzer-toolbar{display:flex;align-items:end;gap:18px;flex-wrap:wrap;background:#fff;border:1px solid #dce3e9;padding:12px 16px;margin-bottom:10px}
+.analyzer-toolbar label{display:grid;gap:5px;font:10px 'DM Mono';letter-spacing:.8px;color:#75818d}
+.analyzer-toolbar select,.analyzer-toolbar input{min-width:180px;background:#fff;border:1px solid #d5dde5;border-radius:3px;padding:9px 10px;color:#303943;font:13px 'DM Sans'}
+.analyzer-toolbar input{min-width:110px;width:120px}.analyzer-connection{margin-left:auto;padding:7px 10px;background:#f0f3f6;color:#6e7781;font:10px 'DM Mono'}
+.price-ticker{display:flex;justify-content:space-between;background:#eaf4fc;border:1px solid #d2e5f5;padding:14px 22px;margin-bottom:12px;min-height:82px;color:#24415e}
+.price-ticker div{display:grid;gap:5px}.price-ticker small,.analyzer-heading>div>small{font:10px 'DM Mono';letter-spacing:1px;color:#71869b}.price-ticker strong{font:600 25px 'DM Mono';color:#244d75}.ticker-digit{text-align:right}
+.analyzer-card{background:#fff;border:1px solid #dce2e8;border-radius:3px;padding:15px 17px;margin-bottom:12px;color:#303943}
+.analyzer-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}.analyzer-heading h2{font:600 16px 'Space Grotesk';margin:4px 0 0;color:#344252}.analyzer-heading>span{font:10px 'DM Mono';color:#89939d}
+.digit-row{gap:12px;padding:15px 2px 5px}.digit-item{gap:5px}.digit-circle{width:38px;height:38px;font-size:14px}.digit-circle.rank-green{background:#32a879;border-color:#32a879;color:#fff}.digit-circle.rank-blue{background:#3c83cf;border-color:#3c83cf;color:#fff}.digit-circle.rank-red{background:#d95c5c;border-color:#d95c5c;color:#fff}.digit-circle.rank-yellow{background:#e5b83e;border-color:#e5b83e;color:#fff}.digit-rank{font:8px 'DM Mono';height:10px;color:#7a8793}
+.analyzer-legend{display:flex;gap:18px;flex-wrap:wrap;border-top:1px solid #edf0f3;padding-top:10px;margin-top:8px;font-size:10px;color:#697581}.analyzer-legend span{display:flex;align-items:center;gap:6px}.analyzer-legend i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.rank-green{background:#32a879}.rank-blue{background:#3c83cf}.rank-red{background:#d95c5c}.rank-yellow{background:#e5b83e}
+.parity-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.parity-card{margin:0}.parity-percent{font:600 22px 'DM Mono';color:#315e89}.parity-total{display:block;font:600 22px 'DM Mono';margin:15px 0 9px}.parity-total small{font:11px 'DM Sans';font-weight:400;color:#8a949e}.parity-track{height:8px;border-radius:10px;background:#edf1f4;overflow:hidden}.parity-track i{display:block;height:100%;border-radius:10px}.even-fill{background:#39a879}.odd-fill{background:#4388ce}.parity-digits{display:block;margin-top:9px;color:#87919b;font-size:10px}
+.recent-parity{margin-top:12px}.recent-circles{display:flex;gap:7px;flex-wrap:wrap;padding-top:14px;min-height:48px;align-items:center}.recent-circles span{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:600 11px 'DM Mono';color:#fff}.recent-even{background:#36a879}.recent-odd{background:#4388ce}
+@media(max-width:760px){.parity-grid{grid-template-columns:1fr}.digit-row{grid-template-columns:repeat(5,minmax(0,1fr))}.price-ticker{padding:12px 14px}}
