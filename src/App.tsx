@@ -130,31 +130,28 @@ function App() {
         const payout = Number(contract.payout ?? 0);
         const won = profit > 0;
         runProfitRef.current += Number.isFinite(profit) ? profit : 0;
-        setTradeStats(previous => {
-          const next = {
-            ...previous,
-            totalPayout: previous.totalPayout + (Number.isFinite(payout) ? payout : 0),
-            wins: previous.wins + (won ? 1 : 0),
-            losses: previous.losses + (won ? 0 : 1),
-            netProfit: previous.netProfit + (Number.isFinite(profit) ? profit : 0),
-          };
-          const settings = executionSettingsRef.current;
-          const reachedTarget = settings.profitTarget > 0 && runProfitRef.current >= settings.profitTarget;
-          const reachedLossLimit = settings.lossLimit > 0 && runProfitRef.current <= -settings.lossLimit;
-          if (reachedTarget || reachedLossLimit) {
-            runningRef.current = false;
-            pausedRef.current = false;
-            setRunActive(false);
-            setPaused(false);
-            window.dispatchEvent(new CustomEvent("tricker:purchase-control", {
-              detail: { paused: false, running: false, purchasesAllowed: false },
-            }));
-            setAccountNotice(reachedTarget ? "Profit target reached · Run stopped." : "Loss limit reached · Run stopped.");
-          } else {
-            setAccountNotice("Contract settled · " + (won ? "Won" : "Lost") + " · " + (profit >= 0 ? "+" : "") + profit.toFixed(2));
-          }
-          return next;
-        });
+        const settings = executionSettingsRef.current;
+        const reachedTarget = settings.profitTarget > 0 && runProfitRef.current >= settings.profitTarget;
+        const reachedLossLimit = settings.lossLimit > 0 && runProfitRef.current <= -settings.lossLimit;
+        setTradeStats(previous => ({
+          ...previous,
+          totalPayout: previous.totalPayout + (Number.isFinite(payout) ? payout : 0),
+          wins: previous.wins + (won ? 1 : 0),
+          losses: previous.losses + (won ? 0 : 1),
+          netProfit: previous.netProfit + (Number.isFinite(profit) ? profit : 0),
+        }));
+        if (reachedTarget || reachedLossLimit) {
+          runningRef.current = false;
+          pausedRef.current = false;
+          setRunActive(false);
+          setPaused(false);
+          window.dispatchEvent(new CustomEvent("tricker:purchase-control", {
+            detail: { paused: false, running: false, purchasesAllowed: false },
+          }));
+          setAccountNotice(reachedTarget ? "Profit target reached · Run stopped." : "Loss limit reached · Run stopped.");
+        } else {
+          setAccountNotice("Contract settled · " + (won ? "Won" : "Lost") + " · " + (profit >= 0 ? "+" : "") + profit.toFixed(2));
+        }
         setTradeRecords(previous => previous.map(record => record.contractId === contractId
           ? { ...record, status: won ? "WON" : "LOST", profit }
           : record));
@@ -235,7 +232,18 @@ function App() {
     }
     const nextCount = parityStreakRef.current.side === currentSide ? parityStreakRef.current.count + 1 : 1;
     parityStreakRef.current = { side: currentSide, count: nextCount };
-    if (nextCount !== executionSettingsRef.current.entryCount || purchaseBusyRef.current || purchasesThisRunRef.current >= 7) return;
+    if (nextCount !== settings.entryCount || purchaseBusyRef.current || purchasesThisRunRef.current >= 7) return;
+    if (settings.entryCount === 2) {
+      const values = runtime.window.values;
+      const ten = values.slice(-10);
+      const fifty = values.slice(-50);
+      if (ten.length < 10 || fifty.length < 50) return;
+      const lockedLead = (digits: readonly number[]) => {
+        const lockedCount = digits.filter(value => (value % 2 === 0 ? "EVEN" : "ODD") === lockedSide).length;
+        return lockedCount > digits.length / 2;
+      };
+      if (!lockedLead(ten) || !lockedLead(fifty) || runtime.window.snapshot().evenOdd?.leader !== lockedSide) return;
+    }
     const client = tradingRef.current;
     if (!client) {
       setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing.");
@@ -467,7 +475,7 @@ function BotBuilder({market,onMarketChange,onSaveSettings}:{market:string;onMark
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
       </>}
-      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>Choose the pattern to watch before a possible entry.</p><label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results</option><option>Wait for a clear market signal</option></select></label><div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. Shorter observations do not replace the main sample.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">The selected 2-, 3-, or 4-result trigger is applied to new Even / Odd purchases after you save. Rise / Fall and Over / Under settings are saved but are not yet connected to live execution.</p></article>}
+      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>Choose the pattern to watch before a possible entry.</p><label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results (confirmed by 10/50-tick trend)</option></select></label><div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. Shorter observations do not replace the main sample.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">The selected 2-, 3-, or 4-result trigger is applied to new Even / Odd purchases after you save. Rise / Fall and Over / Under settings are saved but are not yet connected to live execution.</p></article>}
       {section==="Sell conditions (optional)" && <article className="builder-card wide-card"><h3>5. Sell conditions</h3><label>Close rule <select value={sellRule} onChange={e=>{setSellRule(e.target.value);setSaved(false)}}><option>At contract expiry</option><option>When profit target is reached</option><option>When loss limit is reached</option></select></label><div className="builder-rule"><b>Important</b><p>Contract settlement and early selling depend on the contract type supported by Deriv. No sell request is sent from this setup yet.</p></div></article>}
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div></article>}
