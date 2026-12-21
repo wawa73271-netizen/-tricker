@@ -283,7 +283,7 @@ function TradingSidebar({feedStatus,paused,onRun,onPause,onResume,onStop,journal
   const active = feedStatus === "CONNECTED" || feedStatus === "CONNECTING" || feedStatus === "RECONNECTING";
   return <aside className="trade-sidebar">
     <div className="sidebar-controls">
-      <button className="sidebar-run" onClick={active ? onStop : onRun}><span>▶</span> {active ? "Stop" : "Run"}</button>
+      <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
       <div className="execution-setting"><small>Execution</small><b>FAST</b><span className="execution-switch" title="Live trading will be enabled in a later release"><i/></span></div>
     </div>
     <div className="sidebar-tabs">
@@ -303,6 +303,7 @@ function TradingSidebar({feedStatus,paused,onRun,onPause,onResume,onStop,journal
     {tab==="journal" && <div className="sidebar-tab-content sidebar-journal">{journal.length ? journal.slice(0,12).map((entry,index)=><div className="sidebar-journal-item" key={entry.time+index}><b>{new Date(entry.time).toLocaleString()}</b><span>{entry.market}</span><small>Even/Odd: {entry.parity}</small></div>) : <><strong>No journal entries yet</strong><p>Your saved observations will appear here.</p></>}</div>}
     <div className="sidebar-bottom">
       {active && (paused ? <button className="sidebar-pause" onClick={onResume}>▶ Resume</button> : <button className="sidebar-pause" onClick={onPause}>Ⅱ Pause</button>)}
+      <button className="sidebar-stop" onClick={onStop} disabled={!active}>■ Stop</button>
       <button className="sidebar-reset" onClick={onReset}>Reset</button>
       <small>{feedStatus.replace("_"," ")}</small>
     </div>
