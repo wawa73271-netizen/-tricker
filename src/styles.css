@@ -107,3 +107,7 @@
 .builder-save-row small{font-size:10px;color:#7c8792}
 .builder-save{background:#2c6eb4;color:#fff;border:0;border-radius:4px;padding:10px 22px;font-weight:700;cursor:pointer}
 @media(max-width:760px){.builder-card label{grid-template-columns:1fr}.builder-save-row{gap:10px;align-items:flex-start;flex-direction:column}.main-tabs button{min-width:0}}
+
+.execution-setting{border:1px solid #e2eeeb;text-align:left;cursor:pointer;color:inherit;font-family:inherit}
+.execution-setting .execution-switch{justify-content:flex-start}
+.execution-setting .execution-switch.is-fast{justify-content:flex-end}
