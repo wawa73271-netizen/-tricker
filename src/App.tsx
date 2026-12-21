@@ -20,6 +20,9 @@ type ExecutionSettings = {
   profitTarget: number;
   lossLimit: number;
   entryCount: 2 | 3 | 4;
+  tradeType: string;
+  digitContract: string;
+  contractSide: string;
 };
 type TradeStats = {
   purchases: number;
@@ -48,12 +51,14 @@ function createRuntime(windowSize = 1_000): Runtime {
 }
 function App() {
   const [activeTab, setActiveTab] = useState<"builder" | "analyzer">("builder");
-  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3 });
+  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both" });
   const executionSettingsRef = useRef(executionSettings);
   executionSettingsRef.current = executionSettings;
   const [tradeStats, setTradeStats] = useState<TradeStats>({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 });
   const [tradeRecords, setTradeRecords] = useState<TradeRecord[]>([]);
   const settledContractsRef = useRef(new Set<number>());
+  const runProfitRef = useRef(0);
+  const unsupportedModeNoticeRef = useRef(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [market, setMarket] = useState("R_75");
   const [windowSize, setWindowSize] = useState(1_000);
@@ -124,6 +129,7 @@ function App() {
         const profit = Number(contract.profit ?? 0);
         const payout = Number(contract.payout ?? 0);
         const won = profit > 0;
+        runProfitRef.current += Number.isFinite(profit) ? profit : 0;
         setTradeStats(previous => {
           const next = {
             ...previous,
@@ -133,8 +139,8 @@ function App() {
             netProfit: previous.netProfit + (Number.isFinite(profit) ? profit : 0),
           };
           const settings = executionSettingsRef.current;
-          const reachedTarget = settings.profitTarget > 0 && next.netProfit >= settings.profitTarget;
-          const reachedLossLimit = settings.lossLimit > 0 && next.netProfit <= -settings.lossLimit;
+          const reachedTarget = settings.profitTarget > 0 && runProfitRef.current >= settings.profitTarget;
+          const reachedLossLimit = settings.lossLimit > 0 && runProfitRef.current <= -settings.lossLimit;
           if (reachedTarget || reachedLossLimit) {
             runningRef.current = false;
             pausedRef.current = false;
@@ -205,6 +211,17 @@ function App() {
   };
   const considerEntry = (digit: number, runtime: Runtime) => {
     if (!runningRef.current || pausedRef.current) return;
+    const settings = executionSettingsRef.current;
+    if (settings.tradeType !== "Digits" || settings.digitContract !== "Even / Odd" || !["Both", "Even", "Odd"].includes(settings.contractSide)) {
+      if (!unsupportedModeNoticeRef.current) {
+        unsupportedModeNoticeRef.current = true;
+        setAccountNotice("Live execution currently supports Digits · Even / Odd. Your other strategy choices remain saved but will not send a mismatched purchase.");
+      }
+      return;
+    }
+    unsupportedModeNoticeRef.current = false;
+    if (settings.contractSide === "Even") directionLockRef.current = "EVEN";
+    else if (settings.contractSide === "Odd") directionLockRef.current = "ODD";
     if (!directionLockRef.current && runtime.window.ready) {
       const leader = runtime.window.snapshot().evenOdd?.leader;
       if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
@@ -308,8 +325,12 @@ function App() {
     directionLockRef.current = null;
     parityStreakRef.current = { side: null, count: 0 };
     purchasesThisRunRef.current = 0;
+    runProfitRef.current = 0;
+    unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
-    if (runtime.window.ready) {
+    if (executionSettingsRef.current.contractSide === "Even") directionLockRef.current = "EVEN";
+    else if (executionSettingsRef.current.contractSide === "Odd") directionLockRef.current = "ODD";
+    else if (runtime.window.ready) {
       const leader = runtime.window.snapshot().evenOdd?.leader;
       if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
     }
@@ -349,7 +370,7 @@ function App() {
         <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data · {feedStatus.replace("_", " ")}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
-      {activeTab === "builder" ? <BotBuilder market={market} onMarketChange={changeMarket} onSaveSettings={(settings) => { setExecutionSettings(settings); executionSettingsRef.current = settings; }} /> : <>
+      {activeTab === "builder" ? <BotBuilder market={market} onMarketChange={changeMarket} onSaveSettings={(settings) => { setExecutionSettings(settings); executionSettingsRef.current = settings; directionLockRef.current = null; }} /> : <>
 
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
@@ -393,7 +414,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); }} tradeStats={tradeStats} tradeRecords={tradeRecords} />
+    <TradingSidebar collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} />
     </div>
   );
 }
@@ -446,12 +467,12 @@ function BotBuilder({market,onMarketChange,onSaveSettings}:{market:string;onMark
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
       </>}
-      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>Choose the pattern to watch before a possible entry.</p><label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results</option><option>Wait for a clear market signal</option></select></label><div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. Shorter observations do not replace the main sample.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">The selected 2-, 3-, or 4-result trigger is applied to new purchases after you save the setup. Two-result entries are less selective.</p></article>}
+      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>Choose the pattern to watch before a possible entry.</p><label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results</option><option>Wait for a clear market signal</option></select></label><div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. Shorter observations do not replace the main sample.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">The selected 2-, 3-, or 4-result trigger is applied to new Even / Odd purchases after you save. Rise / Fall and Over / Under settings are saved but are not yet connected to live execution.</p></article>}
       {section==="Sell conditions (optional)" && <article className="builder-card wide-card"><h3>5. Sell conditions</h3><label>Close rule <select value={sellRule} onChange={e=>{setSellRule(e.target.value);setSaved(false)}}><option>At contract expiry</option><option>When profit target is reached</option><option>When loss limit is reached</option></select></label><div className="builder-rule"><b>Important</b><p>Contract settlement and early selling depend on the contract type supported by Deriv. No sell request is sent from this setup yet.</p></div></article>}
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div></article>}
       {section==="Utility" && <article className="builder-card wide-card"><h3>Utility</h3><div className="builder-rule"><b>Reset setup</b><p>Restore the recommended starting values for the Even / Odd strategy.</p><button className="builder-action" onClick={quickStrategy}>Reset to quick strategy</button></div></article>}
-      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0)return;const entryCount:2|3|4=entryRule.startsWith("2")?2:entryRule.startsWith("4")?4:3;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount});setSaved(true);}}>Save setup</button></div>
+      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0)return;const entryCount:2|3|4=entryRule.startsWith("2")?2:entryRule.startsWith("4")?4:3;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,tradeType,digitContract,contractSide});setSaved(true);}}>Save setup</button></div>
     </div>
   </section>;
 }
