@@ -1,5 +1,7 @@
 export type TradingStatus = "DISCONNECTED" | "AUTHENTICATING" | "CONNECTED" | "RECONNECTING" | "ERROR";
 export type DigitSide = "EVEN" | "ODD";
+export type OverUnderSide = "OVER_4" | "UNDER_5";
+export type TradeSide = DigitSide | OverUnderSide;
 export type TradingAccount = { accountId: string; currency: string; accountType: string };
 
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
@@ -19,13 +21,13 @@ export class DerivTradingClient {
   private status: (status: TradingStatus, message?: string) => void;
   private onBalance: (balance: number, currency: string) => void;
   private onContract: (contract: Record<string, any>) => void;
-  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: DigitSide }) => void;
+  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide }) => void;
 
   constructor(handlers: {
     onStatus: (status: TradingStatus, message?: string) => void;
     onBalance?: (balance: number, currency: string) => void;
     onContract?: (contract: Record<string, any>) => void;
-    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: DigitSide }) => void;
+    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide }) => void;
   }) {
     this.status = handlers.onStatus;
     this.onBalance = handlers.onBalance ?? (() => undefined);
@@ -61,12 +63,21 @@ export class DerivTradingClient {
   }
 
   async buyEvenOdd(side: DigitSide, stake: number, symbol: string): Promise<number> {
+    return this.buyDigitContract(side, stake, symbol);
+  }
+
+  async buyOverUnder(side: OverUnderSide, stake: number, symbol: string): Promise<number> {
+    return this.buyDigitContract(side, stake, symbol);
+  }
+
+  async buyDigitContract(side: TradeSide, stake: number, symbol: string): Promise<number> {
     const account = this.account;
     if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
     const quote = await this.request("proposal", {
       proposal: 1, amount: stake, basis: "stake",
-      contract_type: side === "EVEN" ? "DIGITEVEN" : "DIGITODD",
+      contract_type: side === "EVEN" ? "DIGITEVEN" : side === "ODD" ? "DIGITODD" : side === "OVER_4" ? "DIGITOVER" : "DIGITUNDER",
+      ...(side === "OVER_4" ? { barrier: "4" } : side === "UNDER_5" ? { barrier: "5" } : {}),
       currency: account.currency, duration: 1, duration_unit: "t",
       underlying_symbol: symbol,
     });

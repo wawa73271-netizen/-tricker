@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import AuthControl from "./components/AuthControl";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
-import { DerivTradingClient, type TradingStatus, type DigitSide } from "./core/deriv-trading";
+import { DerivTradingClient, type TradingStatus, type TradeSide } from "./core/deriv-trading";
 
 const MARKETS = [
   { label: "Volatility 10 Index", symbol: "R_10" },
@@ -35,7 +35,7 @@ type TradeStats = {
 };
 type TradeRecord = {
   contractId: number;
-  side: DigitSide;
+  side: TradeSide;
   stake: number;
   status: "OPEN" | "WON" | "LOST";
   profit?: number;
@@ -88,7 +88,7 @@ function App() {
   const [accountBalance, setAccountBalance] = useState<{ value: number; currency: string } | null>(null);
   const tradingRef = useRef<DerivTradingClient | null>(null);
   const directionLockRef = useRef<TradeSide | null>(null);
-  const parityStreakRef = useRef<{ side: DigitSide | null; count: number }>({ side: null, count: 0 });
+  const parityStreakRef = useRef<{ side: TradeSide | null; count: number }>({ side: null, count: 0 });
   const runningRef = useRef(false);
   const pausedRef = useRef(false);
   const [paused, setPaused] = useState(false);
@@ -211,23 +211,27 @@ function App() {
   const considerEntry = (digit: number, runtime: Runtime) => {
     if (!runningRef.current || pausedRef.current) return;
     const settings = executionSettingsRef.current;
-    if (settings.tradeType !== "Digits" || settings.digitContract !== "Even / Odd" || !["Both", "Even", "Odd"].includes(settings.contractSide)) {
+    if (settings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(settings.digitContract)) {
       if (!unsupportedModeNoticeRef.current) {
         unsupportedModeNoticeRef.current = true;
-        setAccountNotice("Live execution currently supports Digits · Even / Odd. Your other strategy choices remain saved but will not send a mismatched purchase.");
+        setAccountNotice("Live execution currently supports Digits · Even/Odd and Over/Under. Rise/Fall remains saved but is not enabled for live execution.");
       }
       return;
     }
     unsupportedModeNoticeRef.current = false;
-    if (settings.contractSide === "Even") directionLockRef.current = "EVEN";
-    else if (settings.contractSide === "Odd") directionLockRef.current = "ODD";
+    const isOverUnder = settings.digitContract === "Over / Under";
+    const selectedSide: TradeSide | null = isOverUnder
+      ? settings.contractSide === "Over 4" ? "OVER_4" : settings.contractSide === "Under 5" ? "UNDER_5" : null
+      : settings.contractSide === "Even" ? "EVEN" : settings.contractSide === "Odd" ? "ODD" : null;
+    const stats = runtime.window.snapshot();
     if (!directionLockRef.current && runtime.window.ready) {
-      const leader = runtime.window.snapshot().evenOdd?.leader;
-      if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
+      const leader = isOverUnder ? stats.overUnder?.leader : stats.evenOdd?.leader;
+      if (leader && leader !== "BALANCED") directionLockRef.current = leader;
     }
+    if (selectedSide) directionLockRef.current = selectedSide;
     const lockedSide = directionLockRef.current;
     if (!lockedSide) return;
-    const currentSide: DigitSide = digit % 2 === 0 ? "EVEN" : "ODD";
+    const currentSide: TradeSide = isOverUnder ? (digit > 4 ? "OVER_4" : "UNDER_5") : (digit % 2 === 0 ? "EVEN" : "ODD");
     if (currentSide === lockedSide) {
       parityStreakRef.current = { side: currentSide, count: 0 };
       return;
@@ -236,45 +240,37 @@ function App() {
     parityStreakRef.current = { side: currentSide, count: nextCount };
     if (nextCount !== settings.entryCount) return;
     if (settings.entryCount === 2) {
-      const values = runtime.window.values;
-      const ten = values.slice(-10);
-      const fifty = values.slice(-50);
+      const values = runtime.window.values, ten = values.slice(-10), fifty = values.slice(-50);
       if (ten.length < 10 || fifty.length < 50) return;
-      const lockedLead = (digits: readonly number[]) => {
-        const lockedCount = digits.filter(value => (value % 2 === 0 ? "EVEN" : "ODD") === lockedSide).length;
-        return lockedCount > digits.length / 2;
-      };
-      if (!lockedLead(ten) || !lockedLead(fifty) || runtime.window.snapshot().evenOdd?.leader !== lockedSide) return;
+      const lockedCount = (digits: readonly number[]) => digits.filter(value => {
+        const side = isOverUnder ? (value > 4 ? "OVER_4" : "UNDER_5") : (value % 2 === 0 ? "EVEN" : "ODD");
+        return side === lockedSide;
+      }).length;
+      if (lockedCount(ten) <= ten.length / 2 || lockedCount(fifty) <= fifty.length / 2) return;
+      const leader = isOverUnder ? runtime.window.snapshot().overUnder?.leader : runtime.window.snapshot().evenOdd?.leader;
+      if (leader !== lockedSide) return;
     }
     const client = tradingRef.current;
-    if (!client) {
-      setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing.");
-      return;
-    }
+    if (!client) { setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing."); return; }
     const signalSettings = executionSettingsRef.current;
     const quantity = Math.max(1, Math.min(100, Math.floor(signalSettings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
     const runSignalPurchases = async () => {
       if (mode === "FAST") {
-        // FAST dispatches every purchase independently. The tick handler is not
-        // held open while Deriv confirmations arrive; each request tracks itself.
         setPendingPurchaseRequests(previous => previous + quantity);
         const requests = Array.from({ length: quantity }, async (_, index) => {
-          try {
-            await client.buyEvenOdd(lockedSide, signalSettings.stake, market);
-          } catch (error) {
+          try { await client.buyDigitContract(lockedSide, signalSettings.stake, market); }
+          catch (error) {
             const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
             setAccountNotice("FAST purchase " + (index + 1) + "/" + quantity + " failed: " + message);
-          } finally {
-            setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
-          }
+          } finally { setPendingPurchaseRequests(previous => Math.max(0, previous - 1)); }
         });
         void Promise.all(requests);
       } else {
         for (let index = 0; index < quantity; index += 1) {
           if (!runningRef.current || pausedRef.current) break;
           try {
-            const contractId = await client.buyEvenOdd(lockedSide, signalSettings.stake, market);
+            const contractId = await client.buyDigitContract(lockedSide, signalSettings.stake, market);
             await client.waitForContractSettlement(contractId);
           } catch (error) {
             setAccountNotice(error instanceof Error ? error.message : "Deriv purchase could not be completed.");
@@ -331,8 +327,10 @@ function App() {
         const digits = history.map(tick => extractFinalDigit(tick.quote));
         digits.forEach(digit => runtime.window.pushDigit(digit));
         if (runningRef.current && runtime.window.ready && !directionLockRef.current) {
-          const leader = runtime.window.snapshot().evenOdd?.leader;
-          if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
+          const settings = executionSettingsRef.current;
+          const leader = settings.tradeType === "Digits" && settings.digitContract === "Over / Under"
+            ? runtime.window.snapshot().overUnder?.leader : runtime.window.snapshot().evenOdd?.leader;
+          if (leader && leader !== "BALANCED") directionLockRef.current = leader;
         }
         setRecentParity(digits.slice(-100).map(digit => digit % 2 === 0 ? "E" : "O"));
         setRecentThreshold(digits.slice(-100).map(digit => digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"));
@@ -365,11 +363,21 @@ function App() {
     runProfitRef.current = 0;
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
-    if (executionSettingsRef.current.contractSide === "Even") directionLockRef.current = "EVEN";
-    else if (executionSettingsRef.current.contractSide === "Odd") directionLockRef.current = "ODD";
-    else if (runtime.window.ready) {
-      const leader = runtime.window.snapshot().evenOdd?.leader;
-      if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
+    const settings = executionSettingsRef.current;
+    if (settings.tradeType === "Digits" && settings.digitContract === "Over / Under") {
+      if (settings.contractSide === "Over 4") directionLockRef.current = "OVER_4";
+      else if (settings.contractSide === "Under 5") directionLockRef.current = "UNDER_5";
+      else if (runtime.window.ready) {
+        const leader = runtime.window.snapshot().overUnder?.leader;
+        if (leader && leader !== "BALANCED") directionLockRef.current = leader;
+      }
+    } else {
+      if (settings.contractSide === "Even") directionLockRef.current = "EVEN";
+      else if (settings.contractSide === "Odd") directionLockRef.current = "ODD";
+      else if (runtime.window.ready) {
+        const leader = runtime.window.snapshot().evenOdd?.leader;
+        if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
+      }
     }
     updatePurchaseControl(false, true);
     connectFeed();
@@ -493,7 +501,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
           <label>Market <select value={market} onChange={e=>{onMarketChange(e.target.value);setSaved(false)}}>{MARKETS.map(item=><option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
           <label>Trade type <select value={tradeType} onChange={e=>{setTradeType(e.target.value);setSaved(false)}}><option>Digits</option><option>Rise / Fall</option></select></label>
           {tradeType==="Digits" && <label>Digit contract <select value={digitContract} onChange={e=>{setDigitContract(e.target.value);setSaved(false)}}><option>Even / Odd</option><option>Over / Under</option></select></label>}
-          <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}><option>Both</option><option>Even</option><option>Odd</option><option>Over 4</option><option>Under 5</option></select></label>
+          <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}><option>Both</option>{digitContract==="Over / Under" ? <><option>Over 4</option><option>Under 5</option></> : <><option>Even</option><option>Odd</option></>}</select></label>
           <label>Analysis sample <select value={sampleSize} onChange={e=>setSampleSize(e.target.value)}><option>1,000 ticks</option></select></label>
           <p className="builder-help">The strategy uses the same latest 1,000 consecutive ticks for its starting market assessment.</p>
         </article>
@@ -507,7 +515,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
       </>}
-      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>Choose the pattern to watch before a possible entry.</p><label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results (confirmed by 10/50-tick trend)</option></select></label><div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. Shorter observations do not replace the main sample.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">The selected 2-, 3-, or 4-result trigger is applied to new Even / Odd purchases after you save. Rise / Fall and Over / Under settings are saved but are not yet connected to live execution.</p></article>}
+      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>Choose the pattern to watch before a possible entry.</p><label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results (confirmed by 10/50-tick trend)</option></select></label><div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. Shorter observations do not replace the main sample.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">{digitContract==="Over / Under" ? "Over 4 buys DIGITOVER with barrier 4 (winning digits 5–9); Under 5 buys DIGITUNDER with barrier 5 (winning digits 0–4). The 1,000-tick Over/Under leader locks direction. A 3- or 4-tick opposite-side run triggers a purchase of the locked side. A 2-tick trigger additionally requires the 10- and 50-tick windows and 1,000-tick leader to agree." : "The selected 2-, 3-, or 4-result trigger is applied to new Even / Odd purchases after you save. Rise / Fall remains saved but is not connected to live execution."}</article>}
       {section==="Sell conditions (optional)" && <article className="builder-card wide-card"><h3>5. Sell conditions</h3><label>Close rule <select value={sellRule} onChange={e=>{setSellRule(e.target.value);setSaved(false)}}><option>At contract expiry</option><option>When profit target is reached</option><option>When loss limit is reached</option></select></label><div className="builder-rule"><b>Important</b><p>Contract settlement and early selling depend on the contract type supported by Deriv. No sell request is sent from this setup yet.</p></div></article>}
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div></article>}
