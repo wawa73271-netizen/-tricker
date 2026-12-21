@@ -48,7 +48,6 @@ function App() {
   const [accountNotice, setAccountNotice] = useState("");
   const [paused, setPaused] = useState(false);
   const [runActive, setRunActive] = useState(false);
-  const purchasePausedRef = useRef(false);
   const feedWantedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const [lastDigit, setLastDigit] = useState<number | null>(null);
@@ -161,7 +160,6 @@ function App() {
   // Run/Pause/Stop control purchases independently from the public market feed.
   // The purchase service can subscribe to this event and must require running && !paused.
   const updatePurchaseControl = (nextPaused: boolean, nextRunning: boolean) => {
-    purchasePausedRef.current = nextPaused;
     setPaused(nextPaused);
     setRunActive(nextRunning);
     window.dispatchEvent(new CustomEvent("tricker:purchase-control", {
