@@ -8,7 +8,7 @@ describe("historical CSV parser", () => {
   });
 
   it("accepts ISO timestamps and converts them to Unix seconds", () => {
-    const ticks = parseHistoricalCsv("time,price\\n2026-12-21T00:00:00Z,12.3");
+    const ticks = parseHistoricalCsv("time,price\n2026-12-21T00:00:00Z,12.3");
     expect(ticks[0].epoch).toBe(1797811200);
   });
 
