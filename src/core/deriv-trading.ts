@@ -3,9 +3,18 @@ export type DigitSide = "EVEN" | "ODD";
 export type OverUnderSide = "OVER_4" | "UNDER_5";
 export type TradeSide = DigitSide | OverUnderSide;
 export type TradingAccount = { accountId: string; currency: string; accountType: string };
+export type DigitContractSpec = { side: TradeSide; contractType: "DIGITEVEN" | "DIGITODD" | "DIGITOVER" | "DIGITUNDER"; barrier?: "4" | "5" };
+export function getDigitContractSpec(side: TradeSide): DigitContractSpec {
+  switch (side) {
+    case "EVEN": return { side, contractType: "DIGITEVEN" };
+    case "ODD": return { side, contractType: "DIGITODD" };
+    case "OVER_4": return { side, contractType: "DIGITOVER", barrier: "4" };
+    case "UNDER_5": return { side, contractType: "DIGITUNDER", barrier: "5" };
+  }
+}
 
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
-type Message = { req_id?: number; msg_type?: string; error?: { message?: string; code?: string }; proposal?: { id?: string; ask_price?: number; payout?: number }; buy?: { contract_id?: number; buy_price?: number; payout?: number }; balance?: { balance?: number; currency?: string }; proposal_open_contract?: Record<string, any> };
+type Message = { req_id?: number; msg_type?: string; error?: { message?: string; code?: string }; proposal?: { id?: string; ask_price?: number; payout?: number; contract_type?: string; barrier?: string | number }; buy?: { contract_id?: number; buy_price?: number; payout?: number }; balance?: { balance?: number; currency?: string }; proposal_open_contract?: Record<string, any> };
 
 export class DerivTradingClient {
   private socket: WebSocket | null = null;
@@ -14,6 +23,7 @@ export class DerivTradingClient {
   private requestId = 0;
   private pending = new Map<number, Pending>();
   private settledContracts = new Set<number>();
+  private expectedContracts = new Map<number, { contractType: string; barrier?: string }>();
   private settlementWaiters = new Map<number, Array<{ resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closedByUser = false;
@@ -21,13 +31,13 @@ export class DerivTradingClient {
   private status: (status: TradingStatus, message?: string) => void;
   private onBalance: (balance: number, currency: string) => void;
   private onContract: (contract: Record<string, any>) => void;
-  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide }) => void;
+  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string }) => void;
 
   constructor(handlers: {
     onStatus: (status: TradingStatus, message?: string) => void;
     onBalance?: (balance: number, currency: string) => void;
     onContract?: (contract: Record<string, any>) => void;
-    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide }) => void;
+    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string }) => void;
   }) {
     this.status = handlers.onStatus;
     this.onBalance = handlers.onBalance ?? (() => undefined);
@@ -70,28 +80,61 @@ export class DerivTradingClient {
     return this.buyDigitContract(side, stake, symbol);
   }
 
-  async buyDigitContract(side: TradeSide, stake: number, symbol: string): Promise<number> {
+  private async buyDigitContract(side: TradeSide, stake: number, symbol: string): Promise<number> {
     const account = this.account;
     if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
-    const quote = await this.request("proposal", {
+    const spec = getDigitContractSpec(side);
+    const proposalRequest = {
       proposal: 1, amount: stake, basis: "stake",
-      contract_type: side === "EVEN" ? "DIGITEVEN" : side === "ODD" ? "DIGITODD" : side === "OVER_4" ? "DIGITOVER" : "DIGITUNDER",
-      ...(side === "OVER_4" ? { barrier: "4" } : side === "UNDER_5" ? { barrier: "5" } : {}),
+      contract_type: spec.contractType,
+      ...(spec.barrier ? { barrier: spec.barrier } : {}),
       currency: account.currency, duration: 1, duration_unit: "t",
       underlying_symbol: symbol,
-    });
-    const proposalId = quote?.proposal?.id;
+    };
+    const quote = await this.request("proposal", proposalRequest);
+    const proposal = quote?.proposal;
+    const proposalId = proposal?.id;
     if (!proposalId) throw new Error("Deriv did not return a valid purchase quote.");
-    const maxPrice = Number(quote.proposal.ask_price ?? stake);
+    if (proposal.contract_type && proposal.contract_type !== spec.contractType) {
+      throw new Error("Deriv quote contract type mismatch: expected " + spec.contractType + ", received " + proposal.contract_type + ".");
+    }
+    if (spec.barrier && proposal.barrier !== undefined && String(proposal.barrier) !== spec.barrier) {
+      throw new Error("Deriv quote barrier mismatch: expected " + spec.barrier + ", received " + String(proposal.barrier) + ".");
+    }
+    const maxPrice = Number(proposal.ask_price ?? stake);
     const bought = await this.request("buy", { buy: proposalId, price: maxPrice });
     const contractId = Number(bought?.buy?.contract_id);
     if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the purchase.");
-    this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout, side });
+    this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
+    this.onPurchase({
+      contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
+      side, contractType: spec.contractType, barrier: spec.barrier,
+    });
     void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
-      .then((result) => { if (result?.proposal_open_contract) { this.onContract(result.proposal_open_contract); this.resolveSettlement(result.proposal_open_contract); } })
+      .then((result) => {
+        if (result?.proposal_open_contract) {
+          this.verifyContractDetails(result.proposal_open_contract);
+          this.onContract(result.proposal_open_contract);
+          this.resolveSettlement(result.proposal_open_contract);
+        }
+      })
       .catch(() => undefined);
     return contractId;
+  }
+
+  private verifyContractDetails(contract: Record<string, any>): void {
+    const contractId = Number(contract.contract_id);
+    const expected = this.expectedContracts.get(contractId);
+    if (!expected) return;
+    const actualType = contract.contract_type == null ? undefined : String(contract.contract_type);
+    const actualBarrier = contract.barrier == null ? undefined : String(contract.barrier);
+    if (actualType && actualType !== expected.contractType) {
+      this.status("ERROR", "Contract #" + contractId + " type mismatch: requested " + expected.contractType + ", Deriv reports " + actualType + ".");
+    } else if (expected.barrier && actualBarrier && actualBarrier !== expected.barrier) {
+      this.status("ERROR", "Contract #" + contractId + " barrier mismatch: requested " + expected.barrier + ", Deriv reports " + actualBarrier + ".");
+    }
+    if (contract.is_sold) this.expectedContracts.delete(contractId);
   }
 
   waitForContractSettlement(contractId: number): Promise<void> {
@@ -151,6 +194,7 @@ export class DerivTradingClient {
         if (message.error) this.status("ERROR", message.error.message || "Deriv trading request failed.");
         if (message.balance && Number.isFinite(message.balance.balance)) this.onBalance(message.balance.balance!, message.balance.currency || this.account?.currency || "");
         if (message.proposal_open_contract) {
+          this.verifyContractDetails(message.proposal_open_contract);
           this.onContract(message.proposal_open_contract);
           this.resolveSettlement(message.proposal_open_contract);
         }
