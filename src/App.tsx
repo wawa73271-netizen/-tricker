@@ -28,6 +28,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<"builder" | "analyzer">("builder");
   const [market, setMarket] = useState("R_75");
   const [windowSize, setWindowSize] = useState(1_000);
+  const [windowSizeInput, setWindowSizeInput] = useState("1000");
   const [lastQuote, setLastQuote] = useState("—");
   const [recentParity, setRecentParity] = useState<string[]>([]);
   const [recentThreshold, setRecentThreshold] = useState<string[]>([]);
@@ -66,7 +67,8 @@ function App() {
 
   const selectedMarket = MARKETS.find((item) => item.symbol === market) ?? MARKETS[3];
   const changeWindowSize = (value: number) => {
-    const next = Math.max(10, Math.min(100_000, Math.floor(value || 1_000)));
+    const next = Math.max(10, Math.min(100_000, Math.floor(Number.isFinite(value) && value > 0 ? value : 1_000)));
+    setWindowSizeInput(String(next));
     disconnectFeed(); setWindowSize(next); runtimesRef.current.clear();
     const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
     setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]); showRuntime(runtime);
@@ -91,6 +93,8 @@ function App() {
       setFeedStatus("ERROR");
       return;
     }
+    const existing = clientRef.current;
+    if (existing?.isActiveFor(market)) return;
     disconnectFeed();
     const runtime = runtimeFor(market);
     showRuntime(runtime);
@@ -126,6 +130,7 @@ function App() {
     }
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
+    if (symbol === market) return;
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
@@ -150,7 +155,7 @@ function App() {
 
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
-        <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={String(windowSize)} onChange={e => changeWindowSize(Number(e.target.value))}/></label>
+        <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={windowSizeInput} onChange={e => setWindowSizeInput(e.target.value)} onBlur={() => changeWindowSize(Number(windowSizeInput))} onKeyDown={e => { if (e.key === "Enter") changeWindowSize(Number(windowSizeInput)); }}/></label>
         <span className="analyzer-connection">{feedStatus.replace("_"," ")}</span>
       </section>
       <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{lastQuote}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
