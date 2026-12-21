@@ -153,7 +153,7 @@ function App() {
           setAccountNotice("Contract settled · " + (won ? "Won" : "Lost") + " · " + (profit >= 0 ? "+" : "") + profit.toFixed(2));
         }
         setTradeRecords(previous => previous.map(record => record.contractId === contractId
-          ? { ...record, status: won ? "WON" : "LOST", profit }
+          ? { ...record, status: won ? ("WON" as const) : ("LOST" as const), profit }
           : record));
       },
     });
