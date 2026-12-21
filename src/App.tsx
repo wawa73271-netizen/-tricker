@@ -349,11 +349,12 @@ type SidebarProps = {
 };
 function TradingSidebar({feedStatus,paused,onRun,onPause,onResume,onStop,journal,onReset}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
+  const [fastExecution,setFastExecution] = useState(true);
   const active = feedStatus === "CONNECTED" || feedStatus === "CONNECTING" || feedStatus === "RECONNECTING";
   return <aside className="trade-sidebar">
     <div className="sidebar-controls">
       <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
-      <div className="execution-setting"><small>Execution</small><b>FAST</b><span className="execution-switch" title="Live trading will be enabled in a later release"><i/></span></div>
+      <button className="execution-setting" onClick={()=>setFastExecution(value=>!value)} aria-label="Change execution speed"><small>Execution</small><b>{fastExecution?"FAST":"NORMAL"}</b><span className={"execution-switch "+(fastExecution?"is-fast":"")}><i/></span></button>
     </div>
     <div className="sidebar-tabs">
       <button className={tab==="summary"?"selected":""} onClick={()=>setTab("summary")}>Summary</button>
