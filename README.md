@@ -1,47 +1,52 @@
 # Tricker — Maziwa Traders Extreme Digit Imbalance
 
-A standalone Deriv synthetic-indices market-intelligence and trading application.
+A standalone Deriv synthetic-indices observation and research application, created from scratch and independent of SEMA.
 
-## Build approach
+## Implemented document framework
 
-Tricker is being created from scratch. It is independent of SEMA and will not reuse or modify SEMA strategy code.
+- Select and observe one synthetic index at a time. Ticks from different markets are never combined.
+- Keep exactly the latest 1,000 consecutive ticks in a rolling per-market buffer.
+- Extract each quote's final displayed decimal digit without converting the quote to a floating-point value first.
+- Calculate both permitted comparisons from the same sample:
+  - Even = 0, 2, 4, 6, 8; Odd = 1, 3, 5, 7, 9.
+  - Over 4 = 5, 6, 7, 8, 9; Under 5 = 0, 1, 2, 3, 4.
+- Show percentage-point movement, narrowing/widening gap, 50/50 observations and leader crossovers.
+- Build a forming one-minute OHLC candle from the selected market's live ticks. Candle direction is shown as a separate observation; the operator must judge whether it supports the percentage leader, moves against it, or is mixed. Candle speed is not used as a signal.
+- Provide separate manual touch counters for the two comparisons. The guide requires counting a clear touch of the lower-percentage side/level consistently, but does not define a precise machine-readable price/level event. Tricker therefore does not invent one: the operator records each qualifying visual/platform touch and resets at the start of a new observation sequence.
+- Display the guide's touch bands: 0–3 continuation watch; 4–6 caution and wait for percentage/candle confirmation; 7+ stand aside and reassess. Seven-plus is never an automatic reversal entry.
+- Record observations, notes, both comparison percentages, candle direction and touch counts in a journal; export the journal to CSV.
 
-### Initial release: observation engine (no live auto-trading)
+## Deliberate limits
 
-- Subscribe to live Deriv tick streams.
-- Maintain a separate rolling buffer of exactly the latest 1,000 consecutive ticks per selected market.
-- Extract the final digit from each quote using decimal-safe string handling.
-- Calculate Even/Odd and Over 4/Under 5 percentages from the same 1,000-tick sample.
-- Track percentage-point changes, leaders, crossovers and proximity to 50/50.
-- Track lower-share-side touches with an explicitly documented definition and reset policy.
-- Display candle context as supporting evidence only; candle speed alone is not a signal.
-- Record observations and simulated signals for validation.
+- A 50/50 balance is an observation point, not an automatic trade entry.
+- The document does not specify a numerical tolerance for “approaching” 50/50. The app reports exact balance and measured gap narrowing rather than inventing a threshold.
+- The guide does not define a formal mapping between candle price direction and a digit side. Tricker displays the candle independently and leaves that qualitative assessment to the observer.
+- Touch counts are manual until a precise, repeatable event definition is supplied.
+- The percentage and touch thresholds are educational hypotheses, not statistically validated predictions. No profitability claim is made.
+- There is no live purchase execution, martingale, or loss-chasing logic.
 
-### Strategy safeguards
+## Technical foundation
 
-- A 50/50 reading is an observation state, not an entry.
-- Seven or more touches trigger reassessment, not an automatic reversal.
-- The guide's touch-count thresholds are hypotheses and must be validated against recorded data.
-- No martingale or loss-chasing logic.
-- Live execution remains disabled until demo validation and risk controls are complete.
+- React + TypeScript + Vite.
+- Public Deriv WebSocket tick feed using the user's Deriv application ID.
+- Separate rolling tick buffer and observation state per market.
+- Pure TypeScript analytics with Vitest unit tests.
+- No Deriv account token is required for public tick observation. Never commit account tokens, app secrets, or database service-role keys.
 
-## Proposed technical foundation
+## Validation before any execution feature
 
-- Frontend: React + TypeScript + Vite.
-- Market feed: Deriv WebSocket API, with reconnect-safe subscriptions and per-market buffers.
-- Strategy core: pure TypeScript modules with unit tests, independent of the UI.
-- Persistence: start with local development storage; add authenticated backend persistence after the core data model is tested.
-- Secrets: never commit Deriv tokens, app secrets, or database service-role keys.
+1. Run the automated tests and production build in CI.
+2. Collect and retain complete observations, including unclear and unsuccessful cases.
+3. Add historical replay and compare the rule against a simple baseline.
+4. Evaluate net outcomes using actual contract payouts, not win rate alone.
+5. Validate out-of-sample and demo results, then specify stake and maximum session-loss limits.
+6. Keep any future execution feature separately gated and disabled until the above validation is complete.
 
-## Development phases
+## Commands
 
-1. Repository and application scaffold.
-2. Deriv connection and tick ingestion.
-3. Deterministic 1,000-tick analytics and tests.
-4. Imbalance/touch/candle observation dashboard.
-5. Historical replay, demo simulation and performance journal.
-6. Risk controls and, only after validation, separately gated trade execution.
+- `npm install`
+- `npm test`
+- `npm run build`
+- `npm run dev`
 
-## Status
-
-Project scaffold and strategy specification are the starting point. No profitability claim is made; the strategy must be tested using recorded, out-of-sample data and actual contract payouts.
+Set `VITE_DERIV_APP_ID` in a local `.env` file or enter the public app ID in the dashboard.
