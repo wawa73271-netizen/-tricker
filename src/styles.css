@@ -70,3 +70,13 @@
 .builder-empty-slot{border:1px dashed #cbd4de;background:#f8fafc;color:#7a8590;border-radius:4px;padding:16px 10px;font-size:12px;min-height:48px}
 @media(max-width:900px){.app-layout{grid-template-columns:minmax(0,1fr) 300px}.builder-workspace{grid-template-columns:180px minmax(0,1fr)}}
 @media(max-width:760px){.builder-workspace{grid-template-columns:1fr}.builder-canvas{grid-template-columns:1fr}.builder-tools{grid-column:auto}.main-tabs button{flex:1;padding:12px 8px}}
+.digit-frequency{margin-bottom:14px}
+.digit-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:10px;padding:12px 4px 4px}
+.digit-item{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;font-size:11px;color:#59636e}
+.digit-circle{width:34px;height:34px;border:1px solid #d9e0e7;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#46515d;background:#fff}
+.digit-circle.current-digit{background:#2469b3;color:#fff;border-color:#2469b3;box-shadow:0 0 0 3px #2469b322}
+.digit-item b{font-size:12px;color:#303943}
+.digit-item small{font-size:10px;color:#7b858f}
+.digit-bar{height:4px;width:100%;background:#edf0f3;border-radius:5px;overflow:hidden;display:flex;align-items:end}
+.digit-bar i{display:block;width:100%;background:#3bb58f;border-radius:5px}
+@media(max-width:600px){.digit-row{grid-template-columns:repeat(5,minmax(0,1fr))}}
