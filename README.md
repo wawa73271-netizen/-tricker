@@ -49,4 +49,4 @@ A standalone Deriv synthetic-indices observation and research application, creat
 - `npm run build`
 - `npm run dev`
 
-Set `VITE_DERIV_APP_ID` for the public tick feed. Set `VITE_DERIV_CLIENT_ID` to the OAuth client ID from your existing Deriv application for direct Login. The registered OAuth redirect URL must be exactly `https://tricker.wawa73271.workers.dev/auth/deriv/callback`. The Deriv authorization-code exchange runs through the `deriv-oauth-exchange` Supabase Edge Function; only request the `trade` permission for account access.
+The public tick feed uses Deriv's no-auth public WebSocket endpoint and does not require an App ID or a logged-in account. Set `VITE_DERIV_CLIENT_ID` to the OAuth Client ID from your Deriv application for the Login button. `VITE_DERIV_APP_ID` is a legacy numeric App ID and is not interchangeable with the OAuth Client ID. The registered OAuth redirect URL must be exactly `https://tricker.wawa73271.workers.dev/auth/deriv/callback`. The Deriv authorization-code exchange runs through the `deriv-oauth-exchange` Supabase Edge Function; only request the `trade` permission for account access.
