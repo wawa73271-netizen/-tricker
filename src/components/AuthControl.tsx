@@ -141,7 +141,7 @@ export default function AuthControl() {
           if (!config.derivClientId || !config.supabaseUrl || !config.supabasePublishableKey) {
             throw new Error("Deriv Login setup is incomplete. Please contact the TRICKER administrator.");
           }
-          const response = await fetch(`${config.supabaseUrl.replace(/\\/$/, "")}/functions/v1/deriv-oauth-exchange`, {
+          const response = await fetch(`${config.supabaseUrl.replace(/\/$/, "")}/functions/v1/deriv-oauth-exchange`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
