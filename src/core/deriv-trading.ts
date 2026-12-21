@@ -56,7 +56,7 @@ export class DerivTradingClient {
     this.status("DISCONNECTED");
   }
 
-  async buyEvenOdd(side: DigitSide, stake: number): Promise<void> {
+  async buyEvenOdd(side: DigitSide, stake: number, symbol: string): Promise<void> {
     const account = this.account;
     if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
@@ -64,7 +64,7 @@ export class DerivTradingClient {
       proposal: 1, amount: stake, basis: "stake",
       contract_type: side === "EVEN" ? "DIGITEVEN" : "DIGITODD",
       currency: account.currency, duration: 1, duration_unit: "t",
-      underlying_symbol: (window as any).__trickerCurrentMarket || "R_75",
+      underlying_symbol: symbol,
     });
     const proposalId = quote?.proposal?.id;
     if (!proposalId) throw new Error("Deriv did not return a valid purchase quote.");
