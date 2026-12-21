@@ -25,7 +25,7 @@ export class TransitionTracker<T extends string> {
     const deltaPp = previousPercentages
       ? Object.fromEntries(sides.map((side) => [side, current.percentages[side] - previousPercentages[side]])) as Record<T, number>
       : null;
-    const lowerSide = sides.find((side) => side !== this.previous?.leader);
+    const lowerSide = sides.reduce((lowest, side) => current.percentages[side] < current.percentages[lowest] ? side : lowest, sides[0]);
     const lowerSideGaining = Boolean(lowerSide && deltaPp && deltaPp[lowerSide] > 0);
     const gapNarrowing = Boolean(this.previous && current.gapPp < this.previous.gapPp);
     const result: PairTransition<T> = {
