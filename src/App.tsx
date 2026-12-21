@@ -39,6 +39,7 @@ function createRuntime(): Runtime {
   };
 }
 function App() {
+  const [activeTab, setActiveTab] = useState<"builder" | "analyzer">("builder");
   const [market, setMarket] = useState("R_50");
   const [appId, setAppId] = useState(import.meta.env.VITE_DERIV_APP_ID ?? "");
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
@@ -184,6 +185,8 @@ function App() {
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
         <span className="status"><i /> {feedStatus.replace("_", " ")}</span>
       </header>
+      <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
+      {activeTab === "builder" ? <BotBuilder market={market} onMarketChange={changeMarket} /> : <>
 
       <section className="intro">
         <div><p className="eyebrow">STANDALONE MARKET INTELLIGENCE</p><h1>Read the imbalance.<br/><em>Measure the transition.</em></h1><p className="muted">A 1,000-consecutive-tick framework for Even/Odd and Over 4/Under 5.</p></div>
@@ -249,12 +252,26 @@ function App() {
       </section>
 
       <footer><span>TRICKER · {selectedMarket.label} · ONE MARKET AT A TIME</span><span>OBSERVATION / JOURNAL ONLY · NO LIVE PURCHASES</span></footer>
+      </>}
     </main>
     <TradingSidebar feedStatus={feedStatus} paused={paused} onRun={connectFeed} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => setJournal([])} />
     </div>
   );
 }
 
+function BotBuilder({market,onMarketChange}:{market:string;onMarketChange:(value:string)=>void}) {
+  const [section,setSection] = useState("Trade parameters");
+  return <section className="builder-workspace">
+    <aside className="builder-blocks"><button className="quick-strategy">Quick strategy</button><h3>Blocks menu</h3><input placeholder="Search" aria-label="Search blocks" />
+      {["Trade parameters","Purchase conditions","Sell conditions (optional)","Restart trading conditions","Analysis","Utility"].map(item=><button key={item} className={section===item?"block-group active":"block-group"} onClick={()=>setSection(item)}>{item}</button>)}
+    </aside>
+    <div className="builder-canvas"><div className="builder-tools">↻　▱　↶　↷　＋　−</div>
+      <article className="builder-card"><h3>1. Trade parameters</h3><label>Market <select value={market} onChange={e=>onMarketChange(e.target.value)}>{MARKETS.map(item=><option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label><label>Trade type <select defaultValue="Digits"><option>Digits</option><option>Rise / Fall</option></select> <select defaultValue="Even / Odd"><option>Even / Odd</option><option>Over / Under</option></select></label><label>Contract type <select defaultValue="Both"><option>Both</option><option>Even</option><option>Odd</option></select></label><label>Sample size <select defaultValue="1,000 ticks"><option>1,000 ticks</option></select></label><h4>Run once at start</h4><div className="builder-empty-slot">Add your starting market checks here.</div><h4>Trade options</h4><div className="builder-empty-slot">Add your trading rules and limits here.</div></article>
+      <article className="builder-card"><h3>2. Purchase conditions</h3><p>Choose when the strategy can enter a trade.</p><div className="builder-empty-slot">No purchase conditions added.</div></article>
+      <article className="builder-card"><h3>3. Sell conditions</h3><p>Choose when an open trade should close.</p><div className="builder-empty-slot">No sell conditions added.</div></article>
+      <article className="builder-card"><h3>4. Restart conditions</h3><p>Choose what happens after a trade result.</p><div className="builder-empty-slot">No restart conditions added.</div></article>
+    </div></section>;
+}
 function formatPair<T extends string>(percentages: Record<T, number>) {
   const keys = Object.keys(percentages) as T[];
   return keys.map((key) => percentages[key].toFixed(1) + "%").join(" / ");
