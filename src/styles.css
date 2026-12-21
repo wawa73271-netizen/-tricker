@@ -352,3 +352,6 @@
 .sidebar-pause,.sidebar-stop,.sidebar-reset{min-height:40px;font-size:13px}
 @media(max-width:760px){.digit-circle{width:50px;height:50px;font-size:20px}.digit-item b{font-size:14px}.digit-item small{font-size:12px}.digit-rank{font-size:9px}.analysis-pair,.analysis-triple{grid-template-columns:1fr;gap:14px}.analysis-title h2{font-size:17px}.analysis-stat span{font-size:13px}.analysis-stat b{font-size:14px}.mini-circles i{width:20px;height:20px;font-size:10px}}
 @media(max-width:420px){.digit-circle{width:44px;height:44px;font-size:18px}.digit-row{gap:12px 5px}.analyzer-card{padding:14px 10px}.analysis-section{padding:14px 10px}}
+
+.profit-positive{color:#16834a!important;font-weight:700}
+.profit-negative{color:#c43d3d!important;font-weight:700}
