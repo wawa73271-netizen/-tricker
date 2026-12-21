@@ -47,6 +47,7 @@ function readSession(): { access_token: string; expires_at: number } | null {
     }
     return session;
   } catch {
+    sessionStorage.removeItem(TOKEN_KEY);
     return null;
   }
 }
@@ -225,10 +226,10 @@ export default function AuthControl() {
         </>
       ) : (
         <>
-        <span className="deriv-auth-message" role="status">Deriv account · Not signed in</span>
-        <button className="account-button" onClick={login} disabled={busy}>
-          {busy ? "Connecting..." : "Login"}
-        </button>
+          <span className="deriv-auth-message" role="status">Deriv account · Not signed in</span>
+          <button className="account-button" onClick={login} disabled={busy}>
+            {busy ? "Connecting..." : "Login"}
+          </button>
         </>
       )}
       {message && <span className="deriv-auth-message" role="status">{message}</span>}
