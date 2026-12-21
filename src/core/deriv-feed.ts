@@ -122,7 +122,10 @@ export class DerivTickClient {
           this.onStatus("CONNECTED");
         }
       } catch {
-        this.onStatus("ERROR", "Could not read the market data received from Deriv.");
+        this.stopped = true;
+        this.socket = null;
+        this.onStatus("ERROR", "Could not process the market data received from Deriv. Restart the feed to try again.");
+        socket.close(1000, "Invalid market data");
       }
     };
 
