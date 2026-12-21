@@ -119,7 +119,11 @@ function App() {
   const resumeFeed = () => { pausedRef.current = false; setPaused(false); };
   const stopFeed = () => { feedWantedRef.current = false; pausedRef.current = false; setPaused(false); disconnectFeed(); };
   useEffect(() => {
-    if (feedWantedRef.current) connectFeed();
+    if (feedWantedRef.current) {
+      const keepPaused = pausedRef.current;
+      connectFeed();
+      if (keepPaused) { pausedRef.current = true; setPaused(true); }
+    }
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     disconnectFeed();
@@ -146,7 +150,7 @@ function App() {
 
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
-        <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={windowSize} onChange={e => changeWindowSize(Number(e.target.value))}/></label>
+        <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={String(windowSize)} onChange={e => changeWindowSize(Number(e.target.value))}/></label>
         <span className="analyzer-connection">{feedStatus.replace("_"," ")}</span>
       </section>
       <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{lastQuote}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
