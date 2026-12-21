@@ -80,3 +80,30 @@
 .digit-bar{height:4px;width:100%;background:#edf0f3;border-radius:5px;overflow:hidden;display:flex;align-items:end}
 .digit-bar i{display:block;width:100%;background:#3bb58f;border-radius:5px}
 @media(max-width:600px){.digit-row{grid-template-columns:repeat(5,minmax(0,1fr))}}
+/* Bot Builder workspace refinements */
+.main-tabs{background:#fff;border:1px solid #dfe4e9;border-radius:4px 4px 0 0;margin-top:8px}
+.main-tabs button{min-width:150px;text-align:center}
+.builder-workspace{background:#f4f6f8;border:1px solid #dce2e8;padding:12px;align-items:start}
+.builder-blocks{border-radius:4px;min-height:460px;box-shadow:0 1px 3px #00000008}
+.builder-canvas{align-items:start}
+.builder-tools{display:flex;align-items:center;gap:12px;min-height:42px;border-radius:4px;font-size:13px;letter-spacing:0}
+.builder-tools button{width:30px;height:28px;border:1px solid #d8dee5;background:#fff;border-radius:4px;color:#526171;cursor:pointer}
+.builder-tool-hint{margin-left:auto;color:#8a949e;font-size:10px}
+.builder-card{border-radius:4px;box-shadow:0 1px 3px #0000000a}
+.builder-card label{display:grid;grid-template-columns:minmax(105px,auto) minmax(130px,1fr);align-items:center;justify-content:stretch}
+.builder-card select,.builder-card input{width:100%;min-width:0;max-width:none;border:1px solid #d7dde4;border-radius:4px;padding:8px;background:#fff;color:#303943;font:12px 'DM Sans'}
+.builder-card input[type=number]{max-width:160px}
+.builder-card p{line-height:1.55}
+.builder-help{font-size:11px;color:#7a8590;line-height:1.55}
+.builder-rule{background:#f6f8fa;border:1px solid #e2e7ec;border-radius:4px;padding:12px;margin:10px 0}
+.builder-rule b{font-size:12px;color:#354352}
+.builder-rule p{margin:6px 0;color:#6f7b87}
+.rule-status{font:10px 'DM Mono';color:#278467}
+.builder-action{background:#fff;border:1px solid #cbd5df;border-radius:4px;padding:8px 12px;color:#315d8b;cursor:pointer}
+.wide-card{grid-column:1/-1}
+.builder-save-row{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;background:#fff;border:1px solid #dce2e8;border-radius:4px;padding:12px 14px}
+.builder-save-row div{display:grid;gap:4px}
+.builder-save-row b{font-size:12px;color:#344252}
+.builder-save-row small{font-size:10px;color:#7c8792}
+.builder-save{background:#2c6eb4;color:#fff;border:0;border-radius:4px;padding:10px 22px;font-weight:700;cursor:pointer}
+@media(max-width:760px){.builder-card label{grid-template-columns:1fr}.builder-save-row{gap:10px;align-items:flex-start;flex-direction:column}.main-tabs button{min-width:0}}
