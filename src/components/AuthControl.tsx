@@ -56,6 +56,16 @@ async function getPublicConfig(): Promise<PublicConfig> {
   return publicConfigPromise;
 }
 
+function publishTradingSession(token: string, account: DerivAccount | undefined) {
+  if (!account) return;
+  window.dispatchEvent(new CustomEvent("tricker:account-session", { detail: {
+    token,
+    accountId: account.account_id || account.loginid || "",
+    currency: account.currency || "USD",
+    accountType: account.account_type || "demo",
+  }}));
+}
+
 function readSession(): { access_token: string; expires_at: number } | null {
   try {
     const value = sessionStorage.getItem(TOKEN_KEY);
@@ -235,7 +245,7 @@ export default function AuthControl() {
               className="deriv-account-select"
               aria-label="Deriv account"
               value={selectedAccount}
-              onChange={(event) => setSelectedAccount(event.target.value)}
+              onChange={(event) => {\n                const nextId = event.target.value;\n                setSelectedAccount(nextId);\n                const account = accounts.find((item, index) => (item.account_id || item.loginid || String(index)) === nextId);\n                const session = readSession();\n                if (session) publishTradingSession(session.access_token, account);\n              }}
             >
               {accounts.map((account, index) => {
                 const id = account.account_id || account.loginid || String(index);
