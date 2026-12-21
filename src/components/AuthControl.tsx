@@ -56,6 +56,16 @@ async function getPublicConfig(): Promise<PublicConfig> {
   return publicConfigPromise;
 }
 
+function publishTradingSession(token: string, account: DerivAccount | undefined) {
+  if (!account) return;
+  window.setTimeout(() => window.dispatchEvent(new CustomEvent("tricker:account-session", { detail: {
+    token,
+    accountId: account.account_id || account.loginid || "",
+    currency: account.currency || "USD",
+    accountType: account.account_type || "demo",
+  }})), 0);
+}
+
 function readSession(): { access_token: string; expires_at: number } | null {
   try {
     const value = sessionStorage.getItem(TOKEN_KEY);
@@ -101,6 +111,7 @@ export default function AuthControl() {
     setAccounts(available);
     setSelectedAccount(available[0]?.account_id || available[0]?.loginid || "");
     setConnected(true);
+    publishTradingSession(token, available[0]);
     setMessage(available.length ? "" : "Deriv approved access, but no trading accounts were returned.");
   };
 
@@ -170,6 +181,7 @@ export default function AuthControl() {
           setAccounts(available);
           setSelectedAccount(available[0]?.account_id || available[0]?.loginid || "");
           setConnected(true);
+          publishTradingSession(session.access_token, available[0]);
         } catch {
           sessionStorage.removeItem(TOKEN_KEY);
         }
@@ -235,7 +247,13 @@ export default function AuthControl() {
               className="deriv-account-select"
               aria-label="Deriv account"
               value={selectedAccount}
-              onChange={(event) => setSelectedAccount(event.target.value)}
+              onChange={(event) => {
+                const nextId = event.target.value;
+                setSelectedAccount(nextId);
+                const account = accounts.find((item, index) => (item.account_id || item.loginid || String(index)) === nextId);
+                const session = readSession();
+                if (session) publishTradingSession(session.access_token, account);
+              }}
             >
               {accounts.map((account, index) => {
                 const id = account.account_id || account.loginid || String(index);

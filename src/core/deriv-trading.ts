@@ -1,0 +1,151 @@
+export type TradingStatus = "DISCONNECTED" | "AUTHENTICATING" | "CONNECTED" | "RECONNECTING" | "ERROR";
+export type DigitSide = "EVEN" | "ODD";
+export type TradingAccount = { accountId: string; currency: string; accountType: string };
+
+type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
+type Message = { req_id?: number; msg_type?: string; error?: { message?: string; code?: string }; proposal?: { id?: string; ask_price?: number; payout?: number }; buy?: { contract_id?: number; buy_price?: number; payout?: number }; balance?: { balance?: number; currency?: string }; proposal_open_contract?: Record<string, any> };
+
+export class DerivTradingClient {
+  private socket: WebSocket | null = null;
+  private token = "";
+  private account: TradingAccount | null = null;
+  private requestId = 0;
+  private pending = new Map<number, Pending>();
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private closedByUser = false;
+  private connecting = false;
+  private status: (status: TradingStatus, message?: string) => void;
+  private onBalance: (balance: number, currency: string) => void;
+  private onContract: (contract: Record<string, any>) => void;
+  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number }) => void;
+
+  constructor(handlers: {
+    onStatus: (status: TradingStatus, message?: string) => void;
+    onBalance?: (balance: number, currency: string) => void;
+    onContract?: (contract: Record<string, any>) => void;
+    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number }) => void;
+  }) {
+    this.status = handlers.onStatus;
+    this.onBalance = handlers.onBalance ?? (() => undefined);
+    this.onContract = handlers.onContract ?? (() => undefined);
+    this.onPurchase = handlers.onPurchase ?? (() => undefined);
+  }
+
+  async connect(token: string, account: TradingAccount): Promise<void> {
+    if (!token || !account.accountId) throw new Error("Sign in and select a Deriv account first.");
+    if (this.account?.accountId === account.accountId && this.token === token && this.socket?.readyState === WebSocket.OPEN) return;
+    this.disconnect();
+    this.closedByUser = false;
+    this.token = token;
+    this.account = account;
+    await this.openAuthenticatedSocket();
+  }
+
+  disconnect(): void {
+    this.closedByUser = true;
+    this.connecting = false;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    const socket = this.socket;
+    this.socket = null;
+    if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Account signed out or changed");
+    this.pending.forEach((item) => { clearTimeout(item.timer); item.reject(new Error("Trading connection closed.")); });
+    this.pending.clear();
+    this.token = "";
+    this.account = null;
+    this.status("DISCONNECTED");
+  }
+
+  async buyEvenOdd(side: DigitSide, stake: number, symbol: string): Promise<void> {
+    const account = this.account;
+    if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
+    if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
+    const quote = await this.request("proposal", {
+      proposal: 1, amount: stake, basis: "stake",
+      contract_type: side === "EVEN" ? "DIGITEVEN" : "DIGITODD",
+      currency: account.currency, duration: 1, duration_unit: "t",
+      underlying_symbol: symbol,
+    });
+    const proposalId = quote?.proposal?.id;
+    if (!proposalId) throw new Error("Deriv did not return a valid purchase quote.");
+    const maxPrice = Number(quote.proposal.ask_price ?? stake);
+    const bought = await this.request("buy", { buy: proposalId, price: maxPrice });
+    const contractId = Number(bought?.buy?.contract_id);
+    if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the purchase.");
+    this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout });
+    void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
+      .then((result) => { if (result?.proposal_open_contract) this.onContract(result.proposal_open_contract); })
+      .catch(() => undefined);
+  }
+
+  private async openAuthenticatedSocket(): Promise<void> {
+    if (this.connecting || this.closedByUser || !this.token || !this.account) return;
+    this.connecting = true;
+    this.status("AUTHENTICATING", "Securing your Deriv trading connection.");
+    try {
+      const response = await fetch(`https://api.derivws.com/trading/v1/options/accounts/${encodeURIComponent(this.account.accountId)}/otp`, {
+        method: "POST", headers: { Authorization: `Bearer ${this.token}`, Accept: "application/json" },
+      });
+      const body = await response.json();
+      if (!response.ok || !body?.data?.url) throw new Error(body?.errors?.[0]?.message || "Could not authenticate the Deriv trading connection.");
+      if (this.closedByUser) return;
+      const socket = new WebSocket(body.data.url);
+      this.socket = socket;
+      socket.onopen = () => {
+        if (this.socket !== socket || this.closedByUser) return;
+        this.connecting = false;
+        this.status("CONNECTED", "Deriv trading account connected.");
+        this.send({ balance: 1, subscribe: 1 });
+      };
+      socket.onmessage = (event) => {
+        if (this.socket !== socket) return;
+        let message: Message;
+        try { message = JSON.parse(event.data) as Message; } catch { return; }
+        if (message.req_id && this.pending.has(message.req_id)) {
+          const pending = this.pending.get(message.req_id)!;
+          this.pending.delete(message.req_id);
+          clearTimeout(pending.timer);
+          if (message.error) pending.reject(new Error(message.error.message || "Deriv rejected the request."));
+          else pending.resolve(message);
+        }
+        if (message.error) this.status("ERROR", message.error.message || "Deriv trading request failed.");
+        if (message.balance && Number.isFinite(message.balance.balance)) this.onBalance(message.balance.balance!, message.balance.currency || this.account?.currency || "");
+        if (message.proposal_open_contract) this.onContract(message.proposal_open_contract);
+      };
+      socket.onerror = () => { if (this.socket === socket) this.status("ERROR", "Deriv trading connection encountered an error."); };
+      socket.onclose = () => {
+        if (this.socket !== socket) return;
+        this.socket = null;
+        this.connecting = false;
+        if (this.closedByUser || !this.token || !this.account) return;
+        this.status("RECONNECTING", "Restoring your Deriv trading connection.");
+        this.reconnectTimer = setTimeout(() => {
+          this.reconnectTimer = null;
+          void this.openAuthenticatedSocket().catch((error) => this.status("ERROR", error instanceof Error ? error.message : "Reconnect failed."));
+        }, 1500);
+      };
+    } catch (error) {
+      this.connecting = false;
+      this.status("ERROR", error instanceof Error ? error.message : "Could not connect to Deriv.");
+      throw error;
+    }
+  }
+
+  private send(payload: Record<string, unknown>): number {
+    if (this.socket?.readyState !== WebSocket.OPEN) throw new Error("Deriv trading connection is not open.");
+    const req_id = ++this.requestId;
+    this.socket.send(JSON.stringify({ ...payload, req_id }));
+    return req_id;
+  }
+
+  private request(type: string, payload: Record<string, unknown>): Promise<any> {
+    return new Promise((resolve, reject) => {
+      const req_id = this.send(payload);
+      const timer = setTimeout(() => {
+        this.pending.delete(req_id);
+        reject(new Error(`Deriv ${type} request timed out.`));
+      }, 12_000);
+      this.pending.set(req_id, { resolve, reject, timer });
+    });
+  }
+}

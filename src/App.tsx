@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import AuthControl from "./components/AuthControl";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
+import { DerivTradingClient, type TradingStatus, type DigitSide } from "./core/deriv-trading";
 
 const MARKETS = [
   { label: "Volatility 10 Index", symbol: "R_10" },
@@ -46,6 +47,15 @@ function App() {
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
   const [feedMessage, setFeedMessage] = useState("");
   const [accountNotice, setAccountNotice] = useState("");
+  const [tradingStatus, setTradingStatus] = useState<TradingStatus>("DISCONNECTED");
+  const [accountBalance, setAccountBalance] = useState<{ value: number; currency: string } | null>(null);
+  const tradingRef = useRef<DerivTradingClient | null>(null);
+  const directionLockRef = useRef<DigitSide | null>(null);
+  const parityStreakRef = useRef<{ side: DigitSide | null; count: number }>({ side: null, count: 0 });
+  const runningRef = useRef(false);
+  const pausedRef = useRef(false);
+  const purchaseBusyRef = useRef(false);
+  const purchasesThisRunRef = useRef(0);
   const [paused, setPaused] = useState(false);
   const [runActive, setRunActive] = useState(false);
   const feedWantedRef = useRef(false);
@@ -66,14 +76,40 @@ function App() {
     return runtime;
   };
   useEffect(() => {
+    const client = new DerivTradingClient({
+      onStatus: (status, message) => {
+        setTradingStatus(status);
+        if (message) setAccountNotice(message);
+      },
+      onBalance: (value, currency) => setAccountBalance({ value, currency }),
+      onPurchase: ({ contractId }) => setAccountNotice("Purchase confirmed · #" + contractId),
+      onContract: (contract) => {
+        if (contract.is_sold) setAccountNotice("Contract settled · " + (contract.status || "complete"));
+      },
+    });
+    tradingRef.current = client;
+    const handleAccountSession = (event: Event) => {
+      const detail = (event as CustomEvent<{ token: string; accountId: string; currency: string; accountType: string }>).detail;
+      if (!detail?.token || !detail.accountId) return;
+      setAccountNotice("Connecting your selected Deriv account...");
+      setAccountBalance(null);
+      void client.connect(detail.token, { accountId: detail.accountId, currency: detail.currency, accountType: detail.accountType })
+        .catch((error) => setAccountNotice(error instanceof Error ? error.message : "Deriv account connection failed."));
+    };
     const handleAccountLogout = () => {
-      // Account sign-out must never stop the independent public tick feed.
-      // Account-bound trading controllers can subscribe to this same event
-      // and must reject all new purchases after it fires.
+      client.disconnect();
+      setAccountBalance(null);
+      setTradingStatus("DISCONNECTED");
       setAccountNotice("Signed out · Market analysis continues");
     };
+    window.addEventListener("tricker:account-session", handleAccountSession);
     window.addEventListener("tricker:account-logout", handleAccountLogout);
-    return () => window.removeEventListener("tricker:account-logout", handleAccountLogout);
+    return () => {
+      window.removeEventListener("tricker:account-session", handleAccountSession);
+      window.removeEventListener("tricker:account-logout", handleAccountLogout);
+      client.disconnect();
+      tradingRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -100,6 +136,34 @@ function App() {
     clientRef.current?.disconnect();
     clientRef.current = null;
   };
+  const considerEntry = (digit: number, runtime: Runtime) => {
+    if (!runningRef.current || pausedRef.current) return;
+    if (!directionLockRef.current && runtime.window.ready) {
+      const leader = runtime.window.snapshot().evenOdd?.leader;
+      if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
+    }
+    const lockedSide = directionLockRef.current;
+    if (!lockedSide) return;
+    const currentSide: DigitSide = digit % 2 === 0 ? "EVEN" : "ODD";
+    if (currentSide === lockedSide) {
+      parityStreakRef.current = { side: currentSide, count: 0 };
+      return;
+    }
+    const nextCount = parityStreakRef.current.side === currentSide ? parityStreakRef.current.count + 1 : 1;
+    parityStreakRef.current = { side: currentSide, count: nextCount };
+    if (nextCount !== 3 || purchaseBusyRef.current || purchasesThisRunRef.current >= 7) return;
+    const client = tradingRef.current;
+    if (!client) {
+      setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing.");
+      return;
+    }
+    purchaseBusyRef.current = true;
+    void client.buyEvenOdd(lockedSide, 1, market)
+      .then(() => { purchasesThisRunRef.current += 1; })
+      .catch((error) => setAccountNotice(error instanceof Error ? error.message : "Deriv purchase could not be completed."))
+      .finally(() => { purchaseBusyRef.current = false; });
+  };
+
   const showRuntime = (runtime: Runtime) => {
     const next = runtime.window.snapshot();
     setSnapshot(next);
@@ -125,6 +189,7 @@ function App() {
           setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
           setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
           runtime.window.pushDigit(digit);
+          considerEntry(digit, runtime);
           setLastDigit(digit);
           showRuntime(runtime);
         } catch {
@@ -143,6 +208,10 @@ function App() {
         runtime.window.clear();
         const digits = history.map(tick => extractFinalDigit(tick.quote));
         digits.forEach(digit => runtime.window.pushDigit(digit));
+        if (runningRef.current && runtime.window.ready && !directionLockRef.current) {
+          const leader = runtime.window.snapshot().evenOdd?.leader;
+          if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
+        }
         setRecentParity(digits.slice(-100).map(digit => digit % 2 === 0 ? "E" : "O"));
         setRecentThreshold(digits.slice(-100).map(digit => digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"));
         setRecentMatch(digits.slice(-100).map(digit => digit === matchDigitRef.current ? "M" : "D"));
@@ -160,13 +229,26 @@ function App() {
   // Run/Pause/Stop control purchases independently from the public market feed.
   // The purchase service can subscribe to this event and must require running && !paused.
   const updatePurchaseControl = (nextPaused: boolean, nextRunning: boolean) => {
+    pausedRef.current = nextPaused;
+    runningRef.current = nextRunning;
     setPaused(nextPaused);
     setRunActive(nextRunning);
     window.dispatchEvent(new CustomEvent("tricker:purchase-control", {
       detail: { paused: nextPaused, running: nextRunning, purchasesAllowed: nextRunning && !nextPaused },
     }));
   };
-  const startRun = () => { updatePurchaseControl(false, true); connectFeed(); };
+  const startRun = () => {
+    directionLockRef.current = null;
+    parityStreakRef.current = { side: null, count: 0 };
+    purchasesThisRunRef.current = 0;
+    const runtime = runtimeFor(market);
+    if (runtime.window.ready) {
+      const leader = runtime.window.snapshot().evenOdd?.leader;
+      if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
+    }
+    updatePurchaseControl(false, true);
+    connectFeed();
+  };
   const pauseFeed = () => updatePurchaseControl(true, true);
   const resumeFeed = () => updatePurchaseControl(false, true);
   // Stop blocks purchases and ends the run. Public market data remains connected.
@@ -178,6 +260,8 @@ function App() {
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     if (symbol === market) return;
+    directionLockRef.current = null;
+    parityStreakRef.current = { side: null, count: 0 };
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
@@ -195,7 +279,7 @@ function App() {
     <div className={`app-layout${sidebarCollapsed ? " sidebar-collapsed" : ""}`}><main className="shell workspace-main">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
-        <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data · {feedStatus.replace("_", " ")}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
+        <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data · {feedStatus.replace("_", " ")}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} onMarketChange={changeMarket} /> : <>
