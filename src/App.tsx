@@ -5,6 +5,7 @@ import {
   MinuteCandle, TouchCounter, TransitionTracker,
   type CandleState, type PairTransition,
 } from "./core/observation";
+import { parseHistoricalCsv, replayHistoricalTicks, type ReplayResult } from "./core/replay";
 
 const MARKETS = [
   { label: "Volatility 10 Index", symbol: "R_10" },
@@ -51,6 +52,8 @@ function App() {
   const [touchCounts, setTouchCounts] = useState({ parity: 0, threshold: 0 });
   const [journal, setJournal] = useState<JournalEntry[]>([]);
   const [journalNote, setJournalNote] = useState("");
+  const [replayResult, setReplayResult] = useState<ReplayResult | null>(null);
+  const [replayMessage, setReplayMessage] = useState("");
   const clientRef = useRef<DerivTickClient | null>(null);
   const runtimesRef = useRef(new Map<string, Runtime>());
 
@@ -133,6 +136,26 @@ function App() {
     setJournal((items) => [entry, ...items].slice(0, 500));
     setJournalNote("");
   };
+  const loadHistoricalFile = async (file?: File) => {
+    if (!file) return;
+    try {
+      const parsed = parseHistoricalCsv(await file.text());
+      const result = replayHistoricalTicks(parsed);
+      setReplayResult(result);
+      setReplayMessage("Loaded " + result.totalTicks.toLocaleString() + " ticks. The first 999 are warm-up only; no partial-window percentages are used.");
+    } catch (error) {
+      setReplayResult(null);
+      setReplayMessage(error instanceof Error ? error.message : "Could not read historical CSV.");
+    }
+  };
+  const exportReplay = () => {
+    if (!replayResult) return;
+    const header = ["tick_index","epoch","quote","digit","even_pct","odd_pct","over4_pct","under5_pct","even_odd_gap_pp","over_under_gap_pp","candle"];
+    const rows = replayResult.rows.map((row) => [row.index,row.epoch,row.quote,row.digit,row.evenPercent,row.oddPercent,row.over4Percent,row.under5Percent,row.evenOddGapPp,row.overUnderGapPp,row.candle.direction]);
+    const csv = [header, ...rows].map((row) => row.map((cell) => '"' + String(cell).replaceAll('"', '""') + '"' ).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "tricker-historical-replay.csv"; anchor.click(); URL.revokeObjectURL(url);
+  };
   const exportJournal = () => {
     const header = ["time","market","even_odd_percent","over4_under5_percent","candle","parity_touches","over_under_touches","notes"];
     const rows = journal.map((item) => [item.time,item.market,item.parity,item.threshold,item.candle,item.parityTouches,item.thresholdTouches,item.notes]);
@@ -202,6 +225,14 @@ function App() {
       </section>
       <p className="muted small touch-explain">Record one touch only when the lower-percentage side/level visibly meets your consistently applied platform criterion. The guide does not define a machine-readable price/level event, so these counters are manual. Start a fresh count for each new observation sequence. 0–3 = continuation watch; 4–6 = caution and wait for confirmation; 7+ = stand aside and reassess, never an automatic reversal entry.</p>
 
+      <section className="panel replay">
+        <div className="panel-heading"><div><span className="eyebrow">HISTORICAL REPLAY · RESEARCH ONLY</span><h2>Test recorded ticks against the same 1,000-tick rule</h2></div>{replayResult && <button className="secondary" onClick={exportReplay}>Export replay CSV</button>}</div>
+        <p className="muted small">Upload a CSV with headers epoch,quote (or time/price). Keep original tick order and decimal quote text. Replay does not invent trade entries or profits.</p>
+        <label className="upload-label">CHOOSE HISTORICAL TICK CSV<input type="file" accept=".csv,text/csv" onChange={(event) => loadHistoricalFile(event.target.files?.[0])}/></label>
+        {replayMessage && <div className="notice">{replayMessage}</div>}
+        {replayResult && <><div className="replay-stats"><div><b>{replayResult.totalTicks.toLocaleString()}</b><small>Total ticks</small></div><div><b>{replayResult.usableTicks.toLocaleString()}</b><small>Full-window observations</small></div><div><b>{replayResult.ignoredWarmupTicks.toLocaleString()}</b><small>Warm-up ticks</small></div><div><b>{replayResult.rows.filter((row) => row.evenOddGapPp === 0).length.toLocaleString()}</b><small>Exact parity balances</small></div></div>
+        <div className="replay-table-wrap"><table className="replay-table"><thead><tr><th>Tick</th><th>Even / Odd</th><th>Over 4 / Under 5</th><th>Gaps (pp)</th><th>Candle</th></tr></thead><tbody>{replayResult.rows.slice(-12).reverse().map((row) => <tr key={row.index}><td>{row.index}</td><td>{row.evenPercent.toFixed(1)} / {row.oddPercent.toFixed(1)}%</td><td>{row.over4Percent.toFixed(1)} / {row.under5Percent.toFixed(1)}%</td><td>{row.evenOddGapPp.toFixed(1)} / {row.overUnderGapPp.toFixed(1)}</td><td>{row.candle.direction}</td></tr>)}</tbody></table></div></>}
+      </section>
       <section className="panel journal">
         <div className="panel-heading"><div><span className="eyebrow">OBSERVATION JOURNAL</span><h2>Record both confirming and unsuccessful observations</h2></div><button className="secondary" onClick={exportJournal} disabled={!journal.length}>Export CSV</button></div>
         <label className="journal-label">Notes for this observation<input value={journalNote} onChange={(e) => setJournalNote(e.target.value)} placeholder="What did the candle and percentage movement show?" /></label>
