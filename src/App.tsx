@@ -26,6 +26,7 @@ function createRuntime(windowSize = 1_000): Runtime {
 }
 function App() {
   const [activeTab, setActiveTab] = useState<"builder" | "analyzer">("builder");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [market, setMarket] = useState("R_75");
   const [windowSize, setWindowSize] = useState(1_000);
   const [windowSizeInput, setWindowSizeInput] = useState("1000");
@@ -174,7 +175,7 @@ function App() {
   const total = tickCount;
 
   return (
-    <div className="app-layout"><main className="shell workspace-main">
+    <div className={`app-layout${sidebarCollapsed ? " sidebar-collapsed" : ""}`}><main className="shell workspace-main">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
         <div className="topbar-actions"><span className="status" title={feedMessage}><i /> {feedStatus.replace("_", " ")}</span><AuthControl /></div>
@@ -224,7 +225,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar feedStatus={feedStatus} paused={paused} onRun={connectFeed} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => setJournal([])} />
+    <TradingSidebar collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} paused={paused} onRun={connectFeed} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => setJournal([])} />
     </div>
   );
 }
@@ -290,14 +291,16 @@ export default App;
 
 
 type SidebarProps = {
+  collapsed: boolean; onToggleCollapse: () => void;
   feedStatus: FeedStatus; paused: boolean; onRun: () => void; onPause: () => void;
   onResume: () => void; onStop: () => void; journal: JournalEntry[]; onReset: () => void;
 };
-function TradingSidebar({feedStatus,paused,onRun,onPause,onResume,onStop,journal,onReset}:SidebarProps) {
+function TradingSidebar({collapsed,onToggleCollapse,feedStatus,paused,onRun,onPause,onResume,onStop,journal,onReset}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const [fastExecution,setFastExecution] = useState(true);
   const active = feedStatus === "CONNECTED" || feedStatus === "CONNECTING" || feedStatus === "RECONNECTING";
-  return <aside className="trade-sidebar">
+  return <aside className={`trade-sidebar${collapsed ? " is-collapsed" : ""}`}>
+    <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "‹" : "›"}<span>{collapsed ? "Expand" : "Collapse"}</span></button>
     <div className="sidebar-controls">
       <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
       <button className="execution-setting" onClick={()=>setFastExecution(value=>!value)} aria-label="Change execution speed"><small>Execution</small><b>{fastExecution?"FAST":"NORMAL"}</b><span className={"execution-switch "+(fastExecution?"is-fast":"")}><i/></span></button>
