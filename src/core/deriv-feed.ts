@@ -7,6 +7,7 @@ type DerivMessage = {
   error?: { message?: string };
   history?: { prices?: Array<number | string>; times?: number[] };
   tick?: { symbol: string; quote: number | string; epoch: number; pip_size?: number };
+  pip_size?: number;
 };
 
 /**
@@ -91,7 +92,7 @@ export class DerivTickClient {
           for (const item of ordered) {
             this.emitTick(socket, {
               symbol: this.symbol,
-              quote: this.formatQuote(item.price, undefined),
+              quote: this.formatQuote(item.price, message.pip_size),
               epoch: item.epoch,
             });
           }
