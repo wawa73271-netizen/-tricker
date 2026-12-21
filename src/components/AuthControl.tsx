@@ -32,7 +32,8 @@ async function createChallenge(verifier: string) {
 }
 
 function getClientId() {
-  return (import.meta.env.VITE_DERIV_CLIENT_ID || import.meta.env.VITE_DERIV_APP_ID || "").trim();
+  // OAuth requires the OAuth Client ID; the legacy numeric App ID is not interchangeable.
+  return (import.meta.env.VITE_DERIV_CLIENT_ID || "").trim();
 }
 
 function readSession(): { access_token: string; expires_at: number } | null {
