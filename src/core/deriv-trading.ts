@@ -11,6 +11,8 @@ export class DerivTradingClient {
   private account: TradingAccount | null = null;
   private requestId = 0;
   private pending = new Map<number, Pending>();
+  private settledContracts = new Set<number>();
+  private settlementWaiters = new Map<number, Array<{ resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closedByUser = false;
   private connecting = false;
@@ -51,12 +53,14 @@ export class DerivTradingClient {
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Account signed out or changed");
     this.pending.forEach((item) => { clearTimeout(item.timer); item.reject(new Error("Trading connection closed.")); });
     this.pending.clear();
+    this.settlementWaiters.forEach(waiters => waiters.forEach(waiter => { clearTimeout(waiter.timer); waiter.reject(new Error("Trading connection closed before contract settlement.")); }));
+    this.settlementWaiters.clear();
     this.token = "";
     this.account = null;
     this.status("DISCONNECTED");
   }
 
-  async buyEvenOdd(side: DigitSide, stake: number, symbol: string): Promise<void> {
+  async buyEvenOdd(side: DigitSide, stake: number, symbol: string): Promise<number> {
     const account = this.account;
     if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
@@ -72,10 +76,35 @@ export class DerivTradingClient {
     const bought = await this.request("buy", { buy: proposalId, price: maxPrice });
     const contractId = Number(bought?.buy?.contract_id);
     if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the purchase.");
-    this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout });
+    this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout, side });
     void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
       .then((result) => { if (result?.proposal_open_contract) this.onContract(result.proposal_open_contract); })
       .catch(() => undefined);
+    return contractId;
+  }
+
+  waitForContractSettlement(contractId: number): Promise<void> {
+    if (this.settledContracts.has(contractId)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const waiters = this.settlementWaiters.get(contractId) ?? [];
+        this.settlementWaiters.set(contractId, waiters.filter(waiter => waiter.timer !== timer));
+        reject(new Error("Timed out waiting for contract #" + contractId + " to settle."));
+      }, 120_000);
+      const waiters = this.settlementWaiters.get(contractId) ?? [];
+      waiters.push({ resolve, reject, timer });
+      this.settlementWaiters.set(contractId, waiters);
+    });
+  }
+
+  private resolveSettlement(contract: Record<string, any>): void {
+    if (!contract.is_sold) return;
+    const contractId = Number(contract.contract_id);
+    if (!Number.isFinite(contractId)) return;
+    this.settledContracts.add(contractId);
+    const waiters = this.settlementWaiters.get(contractId) ?? [];
+    this.settlementWaiters.delete(contractId);
+    waiters.forEach(waiter => { clearTimeout(waiter.timer); waiter.resolve(); });
   }
 
   private async openAuthenticatedSocket(): Promise<void> {
@@ -110,7 +139,10 @@ export class DerivTradingClient {
         }
         if (message.error) this.status("ERROR", message.error.message || "Deriv trading request failed.");
         if (message.balance && Number.isFinite(message.balance.balance)) this.onBalance(message.balance.balance!, message.balance.currency || this.account?.currency || "");
-        if (message.proposal_open_contract) this.onContract(message.proposal_open_contract);
+        if (message.proposal_open_contract) {
+          this.onContract(message.proposal_open_contract);
+          this.resolveSettlement(message.proposal_open_contract);
+        }
       };
       socket.onerror = () => { if (this.socket === socket) this.status("ERROR", "Deriv trading connection encountered an error."); };
       socket.onclose = () => {
