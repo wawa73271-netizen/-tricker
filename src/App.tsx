@@ -87,7 +87,7 @@ function App() {
   const [tradingStatus, setTradingStatus] = useState<TradingStatus>("DISCONNECTED");
   const [accountBalance, setAccountBalance] = useState<{ value: number; currency: string } | null>(null);
   const tradingRef = useRef<DerivTradingClient | null>(null);
-  const directionLockRef = useRef<DigitSide | null>(null);
+  const directionLockRef = useRef<TradeSide | null>(null);
   const parityStreakRef = useRef<{ side: DigitSide | null; count: number }>({ side: null, count: 0 });
   const runningRef = useRef(false);
   const pausedRef = useRef(false);
