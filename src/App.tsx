@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import AuthControl from "./components/AuthControl";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import {
@@ -187,7 +188,7 @@ function App() {
     <div className="app-layout"><main className="shell workspace-main">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
-        <span className="status"><i /> {feedStatus.replace("_", " ")}</span>
+        <div className="topbar-actions"><span className="status"><i /> {feedStatus.replace("_", " ")}</span><AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} onMarketChange={changeMarket} /> : <>
