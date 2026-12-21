@@ -58,12 +58,12 @@ async function getPublicConfig(): Promise<PublicConfig> {
 
 function publishTradingSession(token: string, account: DerivAccount | undefined) {
   if (!account) return;
-  window.dispatchEvent(new CustomEvent("tricker:account-session", { detail: {
+  window.setTimeout(() => window.dispatchEvent(new CustomEvent("tricker:account-session", { detail: {
     token,
     accountId: account.account_id || account.loginid || "",
     currency: account.currency || "USD",
     accountType: account.account_type || "demo",
-  }}));
+  }})), 0);
 }
 
 function readSession(): { access_token: string; expires_at: number } | null {
