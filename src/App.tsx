@@ -378,7 +378,7 @@ function App() {
         <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data · {feedStatus.replace("_", " ")}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
-      {activeTab === "builder" ? <BotBuilder market={market} onMarketChange={changeMarket} onSaveSettings={(settings) => { setExecutionSettings(settings); executionSettingsRef.current = settings; directionLockRef.current = null; }} /> : <>
+      {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} onMarketChange={changeMarket} onSaveSettings={(settings) => { setExecutionSettings(settings); executionSettingsRef.current = settings; directionLockRef.current = null; }} /> : <>
 
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
@@ -427,17 +427,17 @@ function App() {
   );
 }
 
-function BotBuilder({market,onMarketChange,onSaveSettings}:{market:string;onMarketChange:(value:string)=>void;onSaveSettings:(settings:ExecutionSettings)=>void}) {
+function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{market:string;initialSettings:ExecutionSettings;onMarketChange:(value:string)=>void;onSaveSettings:(settings:ExecutionSettings)=>void}) {
   const [section,setSection] = useState("Trade parameters");
   const [search,setSearch] = useState("");
-  const [tradeType,setTradeType] = useState("Digits");
-  const [digitContract,setDigitContract] = useState("Even / Odd");
-  const [contractSide,setContractSide] = useState("Both");
+  const [tradeType,setTradeType] = useState(initialSettings.tradeType);
+  const [digitContract,setDigitContract] = useState(initialSettings.digitContract);
+  const [contractSide,setContractSide] = useState(initialSettings.contractSide);
   const [sampleSize,setSampleSize] = useState("1,000 ticks");
-  const [stake,setStake] = useState("1");
-  const [target,setTarget] = useState("5");
-  const [stopLoss,setStopLoss] = useState("10");
-  const [entryRule,setEntryRule] = useState("3 consecutive opposite results");
+  const [stake,setStake] = useState(String(initialSettings.stake));
+  const [target,setTarget] = useState(String(initialSettings.profitTarget));
+  const [stopLoss,setStopLoss] = useState(String(initialSettings.lossLimit));
+  const [entryRule,setEntryRule] = useState(initialSettings.entryCount + " consecutive opposite results");
   const [sellRule,setSellRule] = useState("At contract expiry");
   const [restartRule,setRestartRule] = useState("Continue after result");
   const [saved,setSaved] = useState(false);
