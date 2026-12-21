@@ -12,7 +12,7 @@ type CommonInput<T extends DigitSide | OverUnderSide> = {
   entryCount: 2 | 3 | 4;
   selectedSide: T | null;
   lockedSide: T | null;
-  streak: StrategyStreak;
+  streak: StrategyStreak<T>;
   ready: boolean;
   leader: T | "BALANCED" | null | undefined;
   values: readonly number[];
