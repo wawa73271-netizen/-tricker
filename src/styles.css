@@ -289,3 +289,66 @@
 .deriv-auth-message{position:absolute;top:100%;right:12px;z-index:20;max-width:min(340px,90vw);padding:8px 10px;background:#fff8e8;border:1px solid #ead8a6;border-radius:4px;color:#785d21;font:11px 'DM Sans',sans-serif;box-shadow:0 4px 16px #00000012}
 .account-button:disabled{opacity:.65;cursor:wait}
 @media(max-width:600px){.deriv-account-select{max-width:125px;min-width:90px;padding:7px 4px;font-size:10px}.deriv-auth-control{gap:4px}}
+
+
+/* Site-wide 100% zoom readability and collapsible trading sidebar */
+.app-layout{grid-template-columns:minmax(0,1fr) 330px;transition:grid-template-columns .2s ease}
+.app-layout.sidebar-collapsed{grid-template-columns:minmax(0,1fr) 62px}
+.trade-sidebar{position:sticky;top:16px;transition:width .2s ease,min-height .2s ease}
+.sidebar-collapse-toggle{display:flex;align-items:center;justify-content:center;gap:7px;min-height:34px;width:100%;border:0;border-bottom:1px solid #e5e9ed;background:#f7f9fb;color:#435366;font:600 12px 'DM Sans',sans-serif;cursor:pointer}
+.sidebar-collapse-toggle:hover{background:#edf3f8}
+.trade-sidebar.is-collapsed{min-height:0;align-items:stretch;width:62px}
+.trade-sidebar.is-collapsed .sidebar-collapse-toggle{height:42px;font-size:18px;border-bottom:0}
+.trade-sidebar.is-collapsed .sidebar-collapse-toggle span,.trade-sidebar.is-collapsed .sidebar-controls,.trade-sidebar.is-collapsed .sidebar-tabs,.trade-sidebar.is-collapsed .sidebar-summary,.trade-sidebar.is-collapsed .sidebar-tab-content,.trade-sidebar.is-collapsed .sidebar-bottom{display:none}
+@media(max-width:920px){.app-layout,.app-layout.sidebar-collapsed{display:flex;flex-direction:column;gap:12px}.trade-sidebar.is-collapsed{width:100%;min-height:0;align-self:stretch}.trade-sidebar.is-collapsed .sidebar-collapse-toggle{width:100%;height:42px}}
+
+/* Analyzer typography and digit markers sized for normal desktop zoom */
+.analyzer-card{padding:18px 20px}
+.analyzer-heading h2,.analysis-title h2,.digit-frequency .analyzer-heading h2{font-size:19px}
+.analyzer-heading>div>small,.analysis-title>div>small{font-size:11px;letter-spacing:.65px}
+.analyzer-heading>span{font-size:12px}
+.digit-row{gap:14px;padding:18px 4px 8px}
+.digit-item{gap:6px;font-size:13px}
+.digit-circle{width:58px;height:58px;font-size:22px;border-width:2px}
+.digit-item b{font-size:15px}
+.digit-item small{font-size:13px}
+.digit-rank{font-size:10px;height:13px}
+.digit-bar{height:6px}
+.analyzer-legend{font-size:12px;gap:20px;padding-top:12px}
+.price-ticker{min-height:88px;padding:16px 20px}
+.price-ticker small{font-size:11px}
+.price-ticker strong{font-size:25px}
+.analysis-section{padding:16px 18px;margin-bottom:12px}
+.analysis-title{margin-bottom:14px}
+.analysis-stat{gap:8px}
+.analysis-stat>div:first-child{min-height:30px;justify-content:space-between}
+.analysis-stat span{font-size:14px}
+.analysis-stat b{font-size:15px}
+.analysis-stat b small{font-size:13px}
+.analysis-track{height:8px;border-radius:4px}
+.recent-line{gap:14px;margin-top:12px;min-height:26px}
+.recent-line>span{font-size:12px}
+.mini-circles{gap:5px}
+.mini-circles i{width:22px;height:22px;font-size:11px}
+.more-button{padding:7px 12px;font-size:12px;min-height:32px}
+.threshold-control{font-size:12px}
+.threshold-control select{height:32px;font-size:12px;min-width:48px}
+.analyzer-toolbar{padding:12px 16px;gap:16px}
+.analyzer-toolbar label{font-size:11px;gap:6px}
+.analyzer-toolbar select,.analyzer-toolbar input{font-size:14px;min-height:38px}
+.analyzer-connection{font-size:11px}
+.main-tabs button{font-size:15px;min-height:46px}
+.builder-blocks h3,.builder-card h3{font-size:16px}
+.builder-card label,.builder-card p,.block-group{font-size:14px}
+.builder-card h4{font-size:14px}
+.builder-card select,.builder-card input{font-size:14px;min-height:38px}
+.quick-strategy{font-size:14px;min-height:42px}
+.sidebar-tabs button{font-size:14px}
+.sidebar-empty strong{font-size:15px}
+.sidebar-empty p,.sidebar-tab-content p{font-size:13px}
+.sidebar-stats b,.sidebar-stats span{font-size:12px}
+.sidebar-note{font-size:11px}
+.sidebar-run{min-height:42px;font-size:15px}
+.sidebar-pause,.sidebar-stop,.sidebar-reset{min-height:40px;font-size:13px}
+@media(max-width:760px){.digit-circle{width:50px;height:50px;font-size:20px}.digit-item b{font-size:14px}.digit-item small{font-size:12px}.digit-rank{font-size:9px}.analysis-pair,.analysis-triple{grid-template-columns:1fr;gap:14px}.analysis-title h2{font-size:17px}.analysis-stat span{font-size:13px}.analysis-stat b{font-size:14px}.mini-circles i{width:20px;height:20px;font-size:10px}}
+@media(max-width:420px){.digit-circle{width:44px;height:44px;font-size:18px}.digit-row{gap:12px 5px}.analyzer-card{padding:14px 10px}.analysis-section{padding:14px 10px}}
