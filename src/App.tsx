@@ -269,16 +269,60 @@ function App() {
 
 function BotBuilder({market,onMarketChange}:{market:string;onMarketChange:(value:string)=>void}) {
   const [section,setSection] = useState("Trade parameters");
+  const [search,setSearch] = useState("");
+  const [tradeType,setTradeType] = useState("Digits");
+  const [digitContract,setDigitContract] = useState("Even / Odd");
+  const [contractSide,setContractSide] = useState("Both");
+  const [sampleSize,setSampleSize] = useState("1,000 ticks");
+  const [stake,setStake] = useState("1");
+  const [target,setTarget] = useState("5");
+  const [stopLoss,setStopLoss] = useState("10");
+  const [entryRule,setEntryRule] = useState("3 consecutive opposite results");
+  const [sellRule,setSellRule] = useState("At contract expiry");
+  const [restartRule,setRestartRule] = useState("Continue after result");
+  const [saved,setSaved] = useState(false);
+  const sections = ["Trade parameters","Purchase conditions","Sell conditions (optional)","Restart trading conditions","Analysis","Utility"];
+  const visibleSections = sections.filter(item=>item.toLowerCase().includes(search.toLowerCase()));
+  const quickStrategy = () => {
+    setTradeType("Digits"); setDigitContract("Even / Odd"); setContractSide("Both");
+    setSampleSize("1,000 ticks"); setEntryRule("3 consecutive opposite results");
+    setSection("Trade parameters"); setSaved(false);
+  };
   return <section className="builder-workspace">
-    <aside className="builder-blocks"><button className="quick-strategy">Quick strategy</button><h3>Blocks menu</h3><input placeholder="Search" aria-label="Search blocks" />
-      {["Trade parameters","Purchase conditions","Sell conditions (optional)","Restart trading conditions","Analysis","Utility"].map(item=><button key={item} className={section===item?"block-group active":"block-group"} onClick={()=>setSection(item)}>{item}</button>)}
+    <aside className="builder-blocks">
+      <button className="quick-strategy" onClick={quickStrategy}>Quick strategy</button>
+      <h3>Blocks menu</h3>
+      <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search" aria-label="Search blocks" />
+      {visibleSections.map(item=><button key={item} className={section===item?"block-group active":"block-group"} onClick={()=>setSection(item)}>{item}</button>)}
+      {!visibleSections.length && <p className="builder-help">No matching section.</p>}
     </aside>
-    <div className="builder-canvas"><div className="builder-tools">↻　▱　↶　↷　＋　−</div>
-      <article className="builder-card"><h3>1. Trade parameters</h3><label>Market <select value={market} onChange={e=>onMarketChange(e.target.value)}>{MARKETS.map(item=><option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label><label>Trade type <select defaultValue="Digits"><option>Digits</option><option>Rise / Fall</option></select> <select defaultValue="Even / Odd"><option>Even / Odd</option><option>Over / Under</option></select></label><label>Contract type <select defaultValue="Both"><option>Both</option><option>Even</option><option>Odd</option></select></label><label>Sample size <select defaultValue="1,000 ticks"><option>1,000 ticks</option></select></label><h4>Run once at start</h4><div className="builder-empty-slot">Add your starting market checks here.</div><h4>Trade options</h4><div className="builder-empty-slot">Add your trading rules and limits here.</div></article>
-      <article className="builder-card"><h3>2. Purchase conditions</h3><p>Choose when the strategy can enter a trade.</p><div className="builder-empty-slot">No purchase conditions added.</div></article>
-      <article className="builder-card"><h3>3. Sell conditions</h3><p>Choose when an open trade should close.</p><div className="builder-empty-slot">No sell conditions added.</div></article>
-      <article className="builder-card"><h3>4. Restart conditions</h3><p>Choose what happens after a trade result.</p><div className="builder-empty-slot">No restart conditions added.</div></article>
-    </div></section>;
+    <div className="builder-canvas">
+      <div className="builder-tools"><span>Strategy setup</span><button onClick={()=>setSaved(false)} title="Refresh setup">↻</button><button onClick={quickStrategy} title="Reset strategy">↶</button><span className="builder-tool-hint">Changes are saved in this session</span></div>
+      {section==="Trade parameters" && <>
+        <article className="builder-card"><h3>1. Trade parameters</h3>
+          <label>Market <select value={market} onChange={e=>{onMarketChange(e.target.value);setSaved(false)}}>{MARKETS.map(item=><option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
+          <label>Trade type <select value={tradeType} onChange={e=>{setTradeType(e.target.value);setSaved(false)}}><option>Digits</option><option>Rise / Fall</option></select></label>
+          {tradeType==="Digits" && <label>Digit contract <select value={digitContract} onChange={e=>{setDigitContract(e.target.value);setSaved(false)}}><option>Even / Odd</option><option>Over / Under</option></select></label>}
+          <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}><option>Both</option><option>Even</option><option>Odd</option><option>Over 4</option><option>Under 5</option></select></label>
+          <label>Analysis sample <select value={sampleSize} onChange={e=>setSampleSize(e.target.value)}><option>1,000 ticks</option></select></label>
+          <p className="builder-help">The strategy uses the same latest 1,000 consecutive ticks for its starting market assessment.</p>
+        </article>
+        <article className="builder-card"><h3>2. Run once at start</h3><div className="builder-rule"><b>Check market before starting</b><p>Wait for a complete 1,000-tick sample before showing parity and threshold percentages.</p><span className="rule-status">ON · REQUIRED</span></div></article>
+        <article className="builder-card"><h3>3. Trade options</h3>
+          <label>Stake (USD) <input type="number" min="0.35" step="0.01" value={stake} onChange={e=>{setStake(e.target.value);setSaved(false)}} /></label>
+          <label>Profit target (USD) <input type="number" min="0" step="0.01" value={target} onChange={e=>{setTarget(e.target.value);setSaved(false)}} /></label>
+          <label>Loss limit (USD) <input type="number" min="0" step="0.01" value={stopLoss} onChange={e=>{setStopLoss(e.target.value);setSaved(false)}} /></label>
+          <p className="builder-help">These are saved setup values only. They do not place trades or control account funds yet.</p>
+        </article>
+      </>}
+      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>Choose the pattern to watch before a possible entry.</p><label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results</option><option>Wait for a clear market signal</option></select></label><div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. Shorter observations do not replace the main sample.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">This defines a strategy rule for review. Automated purchases are not enabled.</p></article>}
+      {section==="Sell conditions (optional)" && <article className="builder-card wide-card"><h3>5. Sell conditions</h3><label>Close rule <select value={sellRule} onChange={e=>{setSellRule(e.target.value);setSaved(false)}}><option>At contract expiry</option><option>When profit target is reached</option><option>When loss limit is reached</option></select></label><div className="builder-rule"><b>Important</b><p>Contract settlement and early selling depend on the contract type supported by Deriv. No sell request is sent from this setup yet.</p></div></article>}
+      {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
+      {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div></article>}
+      {section==="Utility" && <article className="builder-card wide-card"><h3>Utility</h3><div className="builder-rule"><b>Reset setup</b><p>Restore the recommended starting values for the Even / Odd strategy.</p><button className="builder-action" onClick={quickStrategy}>Reset to quick strategy</button></div></article>}
+      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are saved for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>setSaved(true)}>Save setup</button></div>
+    </div>
+  </section>;
 }
 function formatPair<T extends string>(percentages: Record<T, number>) {
   const keys = Object.keys(percentages) as T[];
