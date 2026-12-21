@@ -97,7 +97,7 @@ function App() {
         if (pausedRef.current) return;
         const digit = extractFinalDigit(tick.quote);
         setLastQuote(tick.quote);
-        setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-20));
+        setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
         setRecentThreshold(items => [...items, digit < thresholdDigit ? "U" : digit === thresholdDigit ? "E" : "O"].slice(-20));
         setRecentMatch(items => [...items, digit === matchDigit ? "M" : "D"].slice(-20));
         runtime.window.pushDigit(digit);
@@ -164,14 +164,14 @@ function App() {
         <div className="recent-line"><span>Recent E/O</span><div className="mini-circles">{recentParity.slice(showMoreParity?-100:-10).reverse().map((v,i)=><i key={i} className={v==="E"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
       </section>
       <section className="analyzer-card analysis-section">
-        <div className="analysis-title"><div><small>THRESHOLD DISTRIBUTION</small><h2>Over/Under</h2></div><label className="threshold-control">Threshold <select value={thresholdDigit} onChange={e=>setThresholdDigit(Number(e.target.value))}>{[1,2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
+        <div className="analysis-title"><div><small>THRESHOLD DISTRIBUTION</small><h2>Over/Under</h2></div><button className="more-button" onClick={()=>setShowMoreThreshold(v=>!v)}>{showMoreThreshold?"Less":"More"}</button><label className="threshold-control">Threshold <select value={thresholdDigit} onChange={e=>setThresholdDigit(Number(e.target.value))}>{[1,2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
         <div className="analysis-triple">
           {[{name:"Under",count:underCount,color:"even-fill"},{name:"Equal",count:equalCount,color:"equal-fill"},{name:"Over",count:overCount,color:"odd-fill"}].map(item=><div className="analysis-stat" key={item.name}><div><span>{item.name}</span><b>{item.count.toLocaleString()} <small>{total?(item.count/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className={item.color} style={{width:(total?item.count/total*100:0)+"%"}}/></div></div>)}
         </div>
         <div className="recent-line"><span>Recent U/E/O</span><div className="mini-circles">{recentThreshold.slice(showMoreThreshold?-100:-10).reverse().map((v,i)=><i key={i} className={v==="U"?"recent-even":v==="E"?"recent-equal":"recent-odd"}>{v}</i>)}</div></div>
       </section>
       <section className="analyzer-card analysis-section">
-        <div className="analysis-title"><div><small>DIGIT COMPARISON</small><h2>Matches/Differs</h2></div><label className="threshold-control">Match digit <select value={matchDigit} onChange={e=>setMatchDigit(Number(e.target.value))}>{Array.from({length:10},(_,n)=><option key={n} value={n}>{n}</option>)}</select></label></div>
+        <div className="analysis-title"><div><small>DIGIT COMPARISON</small><h2>Matches/Differs</h2></div><button className="more-button" onClick={()=>setShowMoreMatch(v=>!v)}>{showMoreMatch?"Less":"More"}</button><label className="threshold-control">Match digit <select value={matchDigit} onChange={e=>setMatchDigit(Number(e.target.value))}>{Array.from({length:10},(_,n)=><option key={n} value={n}>{n}</option>)}</select></label></div>
         <div className="analysis-pair">
           <div className="analysis-stat"><div><span>Matches · {matchDigit}</span><b>{matchCount.toLocaleString()} <small>{total?(matchCount/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="even-fill" style={{width:(total?matchCount/total*100:0)+"%"}}/></div></div>
           <div className="analysis-stat"><div><span>Differs</span><b>{(total-matchCount).toLocaleString()} <small>{total?((total-matchCount)/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="odd-fill" style={{width:(total?(total-matchCount)/total*100:0)+"%"}}/></div></div>
