@@ -17,7 +17,7 @@ export interface PairTransition<T extends string> {
 
 export class TransitionTracker<T extends string> {
   private previous: SideStats<T> | null = null;
-  private previousLeader: T | "BALANCED" | null = null;
+  private previousLeader: T | null = null;
 
   update(current: SideStats<T>): PairTransition<T> {
     const sides = Object.keys(current.percentages) as T[];
@@ -33,12 +33,12 @@ export class TransitionTracker<T extends string> {
       previousPercentages,
       deltaPp,
       lowerSideGaining,
-      leaderChanged: this.previousLeader !== null && this.previousLeader !== "BALANCED" && current.leader !== "BALANCED" && current.leader !== this.previousLeader,
+      leaderChanged: this.previousLeader !== null && current.leader !== "BALANCED" && current.leader !== this.previousLeader,
       balanceObserved: current.leader === "BALANCED",
       gapNarrowing,
     };
     this.previous = current;
-    this.previousLeader = current.leader;
+    if (current.leader !== "BALANCED") this.previousLeader = current.leader;
     return result;
   }
 
