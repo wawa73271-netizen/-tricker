@@ -44,3 +44,7 @@
 .sidebar-journal-item small{color:#737b83}
 @media(max-width:1050px){.app-layout{grid-template-columns:minmax(0,1fr) 310px;gap:10px;padding:0 10px}.workspace-main{padding:20px 8px}}
 @media(max-width:760px){.app-layout{display:flex;flex-direction:column;padding:0 10px}.workspace-main{padding:16px 4px;width:100%}.trade-sidebar{position:static;width:100%;margin:0 0 16px;min-height:0}.sidebar-empty{min-height:190px}.sidebar-tab-content{min-height:190px}}
+
+.sidebar-run:disabled{opacity:.55;cursor:not-allowed}
+.sidebar-stop{height:34px;background:#fff;border:1px solid #d5a0a0;border-radius:4px;color:#a43c3c;font-size:12px;font-weight:700;cursor:pointer}
+.sidebar-stop:disabled{opacity:.35;cursor:not-allowed}
