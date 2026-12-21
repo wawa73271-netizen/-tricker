@@ -57,9 +57,12 @@ export function parseHistoricalCsv(csv: string): HistoricalTick[] {
   if (epochIndex < 0 || quoteIndex < 0) throw new Error("CSV headers must include epoch/time and quote/price.");
   const ticks = lines.slice(1).map((line, index) => {
     const cells = parseCsvLine(line);
-    const epoch = Number(cells[epochIndex]);
+    const rawEpoch = cells[epochIndex] ?? "";
+    const numericEpoch = Number(rawEpoch);
+    const parsedDate = Number.isFinite(numericEpoch) ? numericEpoch : Date.parse(rawEpoch) / 1000;
+    const epoch = parsedDate;
     const quote = cells[quoteIndex] ?? "";
-    if (!Number.isFinite(epoch) || epoch < 0) throw new Error(`Invalid timestamp on CSV row ${index + 2}.`);
+    if (!rawEpoch || !Number.isFinite(epoch) || epoch < 0) throw new Error(`Invalid timestamp on CSV row ${index + 2}. Use Unix seconds or an ISO date/time.`);
     extractFinalDigit(quote);
     return { epoch, quote };
   });
