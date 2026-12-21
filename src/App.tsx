@@ -222,8 +222,8 @@ function App() {
     }
     unsupportedModeNoticeRef.current = false;
     const isOverUnder = settings.digitContract === "Over / Under";
-    const directionLockRef: { current: TradeSide | null } = isOverUnder ? overUnderDirectionLockRef : evenOddDirectionLockRef;
-    const parityStreakRef: { current: { side: TradeSide | null; count: number } } = isOverUnder ? overUnderStreakRef : evenOddStreakRef;
+    const directionLockRef = (isOverUnder ? overUnderDirectionLockRef : evenOddDirectionLockRef) as unknown as { current: TradeSide | null };
+    const parityStreakRef = (isOverUnder ? overUnderStreakRef : evenOddStreakRef) as unknown as { current: { side: TradeSide | null; count: number } };
     const selectedSide: TradeSide | null = isOverUnder
       ? settings.contractSide === "Over 4" ? "OVER_4" : settings.contractSide === "Under 5" ? "UNDER_5" : null
       : settings.contractSide === "Even" ? "EVEN" : settings.contractSide === "Odd" ? "ODD" : null;
