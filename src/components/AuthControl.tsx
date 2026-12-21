@@ -31,9 +31,29 @@ async function createChallenge(verifier: string) {
   return base64Url(new Uint8Array(digest));
 }
 
-function getClientId() {
-  // OAuth requires the OAuth Client ID; the legacy numeric App ID is not interchangeable.
-  return (import.meta.env.VITE_DERIV_CLIENT_ID || "").trim();
+type PublicConfig = {
+  derivClientId: string;
+  supabaseUrl: string;
+  supabasePublishableKey: string;
+};
+
+let publicConfigPromise: Promise<PublicConfig> | null = null;
+
+async function getPublicConfig(): Promise<PublicConfig> {
+  if (!publicConfigPromise) {
+    publicConfigPromise = fetch("/api/config", { headers: { Accept: "application/json" } })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Website configuration could not be loaded.");
+        return await response.json() as PublicConfig;
+      })
+      .catch(() => ({
+        // Build-time values remain a fallback for local development.
+        derivClientId: import.meta.env.VITE_DERIV_CLIENT_ID || "",
+        supabaseUrl: import.meta.env.VITE_SUPABASE_URL || "",
+        supabasePublishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "",
+      }));
+  }
+  return publicConfigPromise;
 }
 
 function readSession(): { access_token: string; expires_at: number } | null {
@@ -117,15 +137,17 @@ export default function AuthControl() {
         cleanCallbackUrl();
         if (alive) setBusy(true);
         try {
-          const clientId = getClientId();
-          if (!clientId) throw new Error("Deriv login is not configured for this website yet.");
-          const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/deriv-oauth-exchange`, {
+          const config = await getPublicConfig();
+          if (!config.derivClientId || !config.supabaseUrl || !config.supabasePublishableKey) {
+            throw new Error("Deriv Login setup is incomplete. Please contact the TRICKER administrator.");
+          }
+          const response = await fetch(`${config.supabaseUrl.replace(/\\/$/, "")}/functions/v1/deriv-oauth-exchange`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "",
+              apikey: config.supabasePublishableKey,
             },
-            body: JSON.stringify({ code, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT_URI }),
+            body: JSON.stringify({ code, code_verifier: verifier, client_id: config.derivClientId, redirect_uri: REDIRECT_URI }),
           });
           const result = await response.json();
           if (!response.ok || !result?.access_token) {
@@ -159,14 +181,14 @@ export default function AuthControl() {
   }, []);
 
   async function login() {
-    const clientId = getClientId();
-    if (!clientId) {
-      setMessage("Deriv Login is not configured yet. Please contact the TRICKER administrator.");
-      return;
-    }
     setBusy(true);
     setMessage("");
     try {
+      const config = await getPublicConfig();
+      const clientId = config.derivClientId.trim();
+      if (!clientId) {
+        throw new Error("Deriv Login is not configured yet. Please contact the TRICKER administrator.");
+      }
       const verifier = randomToken(48);
       const state = randomToken(32);
       const challenge = await createChallenge(verifier);
@@ -182,9 +204,9 @@ export default function AuthControl() {
         code_challenge_method: "S256",
       });
       window.location.assign(`https://auth.deriv.com/oauth2/auth?${params.toString()}`);
-    } catch {
+    } catch (caught) {
       setBusy(false);
-      setMessage("Could not start Deriv Login. Please try again.");
+      setMessage(caught instanceof Error ? caught.message : "Could not start Deriv Login. Please try again.");
     }
   }
 
