@@ -19,9 +19,12 @@ export interface ImbalanceSnapshot {
 
 export class TickWindow {
   private readonly digits: number[] = [];
+  constructor(private readonly windowSize = WINDOW_SIZE) {
+    if (!Number.isInteger(windowSize) || windowSize < 10 || windowSize > 100_000) throw new RangeError("Window size must be between 10 and 100,000 ticks.");
+  }
 
   get size(): number { return this.digits.length; }
-  get ready(): boolean { return this.size === WINDOW_SIZE; }
+  get ready(): boolean { return this.size === this.windowSize; }
   get values(): readonly number[] { return this.digits; }
 
   pushDigit(digit: number): void {
@@ -29,7 +32,7 @@ export class TickWindow {
       throw new RangeError("A tick's final digit must be an integer from 0 to 9.");
     }
     this.digits.push(digit);
-    if (this.digits.length > WINDOW_SIZE) this.digits.shift();
+    if (this.digits.length > this.windowSize) this.digits.shift();
   }
 
   clear(): void { this.digits.length = 0; }
@@ -39,9 +42,9 @@ export class TickWindow {
       return { sampleSize: this.size, ready: false, evenOdd: null, overUnder: null };
     }
     const even = this.digits.filter((d) => d % 2 === 0).length;
-    const odd = WINDOW_SIZE - even;
+    const odd = this.windowSize - even;
     const over4 = this.digits.filter((d) => d > 4).length;
-    const under5 = WINDOW_SIZE - over4;
+    const under5 = this.windowSize - over4;
     return {
       sampleSize: this.size,
       ready: true,
