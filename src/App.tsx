@@ -47,6 +47,7 @@ function App() {
   const [feedMessage, setFeedMessage] = useState("");
   const [accountNotice, setAccountNotice] = useState("");
   const [paused, setPaused] = useState(false);
+  const [runActive, setRunActive] = useState(false);
   const pausedRef = useRef(false);
   const feedWantedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
@@ -161,9 +162,11 @@ function App() {
     clientRef.current = client;
     client.connect();
   };
+  const startRun = () => { setRunActive(true); connectFeed(); };
   const pauseFeed = () => { pausedRef.current = true; setPaused(true); };
   const resumeFeed = () => { pausedRef.current = false; setPaused(false); };
-  const stopFeed = () => { feedWantedRef.current = false; pausedRef.current = false; setPaused(false); disconnectFeed(); };
+  // Stop ends the current run only. Public market data is independent and stays connected.
+  const stopFeed = () => { setRunActive(false); pausedRef.current = false; setPaused(false); };
   useEffect(() => {
     if (feedWantedRef.current) {
       const keepPaused = pausedRef.current;
@@ -237,7 +240,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} paused={paused} onRun={connectFeed} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => setJournal([])} />
+    <TradingSidebar collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => setJournal([])} />
     </div>
   );
 }
@@ -304,13 +307,13 @@ export default App;
 
 type SidebarProps = {
   collapsed: boolean; onToggleCollapse: () => void;
-  feedStatus: FeedStatus; paused: boolean; onRun: () => void; onPause: () => void;
+  feedStatus: FeedStatus; running: boolean; paused: boolean; onRun: () => void; onPause: () => void;
   onResume: () => void; onStop: () => void; journal: JournalEntry[]; onReset: () => void;
 };
-function TradingSidebar({collapsed,onToggleCollapse,feedStatus,paused,onRun,onPause,onResume,onStop,journal,onReset}:SidebarProps) {
+function TradingSidebar({collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const [fastExecution,setFastExecution] = useState(true);
-  const active = feedStatus === "CONNECTED" || feedStatus === "CONNECTING" || feedStatus === "RECONNECTING";
+  const active = running;
   return <aside className={`trade-sidebar${collapsed ? " is-collapsed" : ""}`}>
     <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "‹" : "›"}<span>{collapsed ? "Expand" : "Collapse"}</span></button>
     <div className="sidebar-controls">
