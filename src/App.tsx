@@ -48,7 +48,6 @@ function App() {
   const [accountNotice, setAccountNotice] = useState("");
   const [paused, setPaused] = useState(false);
   const [runActive, setRunActive] = useState(false);
-  const pausedRef = useRef(false);
   const feedWantedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const [lastDigit, setLastDigit] = useState<number | null>(null);
@@ -111,8 +110,6 @@ function App() {
   };
   const connectFeed = () => {
     feedWantedRef.current = true;
-    pausedRef.current = false;
-    setPaused(false);
     const existing = clientRef.current;
     if (existing?.isActiveFor(market)) return;
     disconnectFeed();
@@ -122,7 +119,6 @@ function App() {
       market,
       (tick) => {
         try {
-          if (pausedRef.current) return;
           const digit = extractFinalDigit(tick.quote);
           setLastQuote(tick.quote);
           setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
@@ -144,7 +140,6 @@ function App() {
       (history) => {
         // A reconnect delivers a fresh authoritative snapshot. Replace the
         // previous window instead of appending overlapping history twice.
-        if (pausedRef.current) return;
         runtime.window.clear();
         const digits = history.map(tick => extractFinalDigit(tick.quote));
         digits.forEach(digit => runtime.window.pushDigit(digit));
@@ -162,16 +157,23 @@ function App() {
     clientRef.current = client;
     client.connect();
   };
-  const startRun = () => { setRunActive(true); connectFeed(); };
-  const pauseFeed = () => { pausedRef.current = true; setPaused(true); };
-  const resumeFeed = () => { pausedRef.current = false; setPaused(false); };
-  // Stop ends the current run only. Public market data is independent and stays connected.
-  const stopFeed = () => { setRunActive(false); pausedRef.current = false; setPaused(false); };
+  // Run/Pause/Stop control purchases independently from the public market feed.
+  // The purchase service can subscribe to this event and must require running && !paused.
+  const updatePurchaseControl = (nextPaused: boolean, nextRunning: boolean) => {
+    setPaused(nextPaused);
+    setRunActive(nextRunning);
+    window.dispatchEvent(new CustomEvent("tricker:purchase-control", {
+      detail: { paused: nextPaused, running: nextRunning, purchasesAllowed: nextRunning && !nextPaused },
+    }));
+  };
+  const startRun = () => { updatePurchaseControl(false, true); connectFeed(); };
+  const pauseFeed = () => updatePurchaseControl(true, true);
+  const resumeFeed = () => updatePurchaseControl(false, true);
+  // Stop blocks purchases and ends the run. Public market data remains connected.
+  const stopFeed = () => updatePurchaseControl(false, false);
   useEffect(() => {
     if (feedWantedRef.current) {
-      const keepPaused = pausedRef.current;
       connectFeed();
-      if (keepPaused) { pausedRef.current = true; setPaused(true); }
     }
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
@@ -326,7 +328,7 @@ function TradingSidebar({collapsed,onToggleCollapse,feedStatus,running,paused,on
       <button className={tab==="journal"?"selected":""} onClick={()=>setTab("journal")}>Journal</button>
     </div>
     {tab==="summary" && <div className="sidebar-summary">
-      <div className="sidebar-empty"><strong>{paused ? "Analysis paused" : active ? "Market analysis is running" : "When you're ready, hit Run."}</strong><p>{paused ? "Live ticks are being received but not added to the analysis." : active ? "You can follow the market analysis in the main screen." : "You'll be able to follow your activity here."}</p></div>
+      <div className="sidebar-empty"><strong>{paused ? "Purchases paused" : active ? "Run is active" : "When you're ready, hit Run."}</strong><p>{paused ? "No new purchases will be made. Live ticks and analysis continue." : active ? "Live ticks and analysis are running. Valid entries can be purchased when trading is enabled." : "You'll be able to follow your activity here."}</p></div>
       <div className="sidebar-stats">
         <div><b>Total stake</b><span>0.00 USD</span></div><div><b>Total payout</b><span>0.00 USD</span></div><div><b>No. of runs</b><span>0</span></div>
         <div><b>Contracts lost</b><span>0</span></div><div><b>Contracts won</b><span>0</span></div><div><b>Total profit/loss</b><span>0.00 USD</span></div>
