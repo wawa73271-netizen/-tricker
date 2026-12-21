@@ -1,0 +1,72 @@
+import type { DigitSide, OverUnderSide } from "./deriv-trading";
+
+export type StrategyStreak = { side: DigitSide | OverUnderSide | null; count: number };
+type Decision<T extends DigitSide | OverUnderSide> = {
+  lockedSide: T | null;
+  streak: StrategyStreak;
+  shouldBuy: boolean;
+};
+
+type CommonInput<T extends DigitSide | OverUnderSide> = {
+  digit: number;
+  entryCount: 2 | 3 | 4;
+  selectedSide: T | null;
+  lockedSide: T | null;
+  streak: StrategyStreak;
+  ready: boolean;
+  leader: T | "BALANCED" | null | undefined;
+  values: readonly number[];
+};
+
+function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
+  lockedSide: T,
+  values: readonly number[],
+  leader: T | "BALANCED" | null | undefined,
+  classify: (digit: number) => T,
+): boolean {
+  const ten = values.slice(-10);
+  const fifty = values.slice(-50);
+  if (ten.length < 10 || fifty.length < 50) return false;
+  const hasLead = (digits: readonly number[]) =>
+    digits.filter(value => classify(value) === lockedSide).length > digits.length / 2;
+  return hasLead(ten) && hasLead(fifty) && leader === lockedSide;
+}
+
+function evaluate<T extends DigitSide | OverUnderSide>(
+  input: CommonInput<T>,
+  classify: (digit: number) => T,
+  validLeader: (leader: CommonInput<T>["leader"]) => leader is T,
+): Decision<T> {
+  let lockedSide = input.selectedSide ?? input.lockedSide;
+  if (!lockedSide && input.ready && validLeader(input.leader)) lockedSide = input.leader;
+  if (!lockedSide) return { lockedSide: null, streak: input.streak, shouldBuy: false };
+
+  const currentSide = classify(input.digit);
+  if (currentSide === lockedSide) {
+    return { lockedSide, streak: { side: currentSide, count: 0 }, shouldBuy: false };
+  }
+  const count = input.streak.side === currentSide ? input.streak.count + 1 : 1;
+  const streak = { side: currentSide, count };
+  if (count !== input.entryCount) return { lockedSide, streak, shouldBuy: false };
+  const shouldBuy = input.entryCount !== 2 ||
+    confirmTwoTickEntry(lockedSide, input.values, input.leader, classify);
+  return { lockedSide, streak, shouldBuy };
+}
+
+/** Original Even/Odd direction and entry rules, isolated from Over/Under. */
+export function evaluateEvenOddEntry(input: CommonInput<DigitSide>): Decision<DigitSide> {
+  return evaluate(
+    input,
+    digit => digit % 2 === 0 ? "EVEN" : "ODD",
+    (leader): leader is DigitSide => leader === "EVEN" || leader === "ODD",
+  );
+}
+
+/** Independent Over 4 / Under 5 direction and entry rules. */
+export function evaluateOverUnderEntry(input: CommonInput<OverUnderSide>): Decision<OverUnderSide> {
+  return evaluate(
+    input,
+    digit => digit > 4 ? "OVER_4" : "UNDER_5",
+    (leader): leader is OverUnderSide => leader === "OVER_4" || leader === "UNDER_5",
+  );
+}
