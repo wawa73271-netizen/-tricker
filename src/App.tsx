@@ -437,7 +437,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
   const [stake,setStake] = useState(String(initialSettings.stake));
   const [target,setTarget] = useState(String(initialSettings.profitTarget));
   const [stopLoss,setStopLoss] = useState(String(initialSettings.lossLimit));
-  const [entryRule,setEntryRule] = useState(initialSettings.entryCount + " consecutive opposite results");
+  const [entryRule,setEntryRule] = useState(initialSettings.entryCount === 2 ? "2 consecutive opposite results (confirmed by 10/50-tick trend)" : initialSettings.entryCount + " consecutive opposite results");
   const [sellRule,setSellRule] = useState("At contract expiry");
   const [restartRule,setRestartRule] = useState("Continue after result");
   const [saved,setSaved] = useState(false);
