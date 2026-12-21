@@ -43,6 +43,8 @@ function App() {
   const [appId, setAppId] = useState(import.meta.env.VITE_DERIV_APP_ID ?? "");
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
   const [feedMessage, setFeedMessage] = useState("");
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
@@ -82,6 +84,8 @@ function App() {
     setTouchCounts({ parity: runtime.parityTouches.count, threshold: runtime.thresholdTouches.count });
   };
   const connectFeed = () => {
+    pausedRef.current = false;
+    setPaused(false);
     if (!appId.trim()) {
       setFeedStatus("ERROR");
       setFeedMessage("Enter your Deriv application ID first.");
@@ -92,6 +96,7 @@ function App() {
     showRuntime(runtime);
     const client = new DerivTickClient(appId.trim(), market, (tick) => {
       try {
+        if (pausedRef.current) return;
         const digit = extractFinalDigit(tick.quote);
         runtime.window.pushDigit(digit);
         runtime.candle.update(Number(tick.quote), tick.epoch);
@@ -107,6 +112,9 @@ function App() {
     clientRef.current = client;
     client.connect();
   };
+  const pauseFeed = () => { pausedRef.current = true; setPaused(true); };
+  const resumeFeed = () => { pausedRef.current = false; setPaused(false); };
+  const stopFeed = () => { pausedRef.current = false; setPaused(false); disconnectFeed(); };
   const changeMarket = (symbol: string) => {
     disconnectFeed();
     setMarket(symbol);
@@ -171,7 +179,7 @@ function App() {
   const threshold = snapshot.overUnder;
 
   return (
-    <main className="shell">
+    <div className="app-layout"><main className="shell workspace-main">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
         <span className="status"><i /> {feedStatus.replace("_", " ")}</span>
@@ -242,6 +250,8 @@ function App() {
 
       <footer><span>TRICKER · {selectedMarket.label} · ONE MARKET AT A TIME</span><span>OBSERVATION / JOURNAL ONLY · NO LIVE PURCHASES</span></footer>
     </main>
+    <TradingSidebar feedStatus={feedStatus} paused={paused} onRun={connectFeed} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => setJournal([])} />
+    </div>
   );
 }
 
@@ -262,3 +272,39 @@ function TouchPanel({title,count,onTouch,onReset}:{title:string;count:number;onT
   return <article className="panel"><span className="eyebrow">MANUAL TOUCH COUNTER</span><h2>{title}</h2><div className="touch-count">{count}</div><b className="touch-band">{band}</b><p className="muted small">Count clear lower-percentage-side touches using one consistent visual criterion.</p><div className="button-row"><button className="primary active" onClick={onTouch}>+ Record touch</button><button className="secondary" onClick={onReset}>Reset sequence</button></div></article>;
 }
 export default App;
+
+
+type SidebarProps = {
+  feedStatus: FeedStatus; paused: boolean; onRun: () => void; onPause: () => void;
+  onResume: () => void; onStop: () => void; journal: JournalEntry[]; onReset: () => void;
+};
+function TradingSidebar({feedStatus,paused,onRun,onPause,onResume,onStop,journal,onReset}:SidebarProps) {
+  const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
+  const active = feedStatus === "CONNECTED" || feedStatus === "CONNECTING" || feedStatus === "RECONNECTING";
+  return <aside className="trade-sidebar">
+    <div className="sidebar-controls">
+      <button className="sidebar-run" onClick={active ? onStop : onRun}><span>▶</span> {active ? "Stop" : "Run"}</button>
+      <div className="execution-setting"><small>Execution</small><b>FAST</b><span className="execution-switch" title="Live trading will be enabled in a later release"><i/></span></div>
+    </div>
+    <div className="sidebar-tabs">
+      <button className={tab==="summary"?"selected":""} onClick={()=>setTab("summary")}>Summary</button>
+      <button className={tab==="transactions"?"selected":""} onClick={()=>setTab("transactions")}>Transactions</button>
+      <button className={tab==="journal"?"selected":""} onClick={()=>setTab("journal")}>Journal</button>
+    </div>
+    {tab==="summary" && <div className="sidebar-summary">
+      <div className="sidebar-empty"><strong>{paused ? "Analysis paused" : active ? "Market analysis is running" : "When you're ready, hit Run."}</strong><p>{paused ? "Live ticks are being received but not added to the analysis." : active ? "You can follow the market analysis in the main screen." : "You'll be able to follow your activity here."}</p></div>
+      <div className="sidebar-stats">
+        <div><b>Total stake</b><span>0.00 USD</span></div><div><b>Total payout</b><span>0.00 USD</span></div><div><b>No. of runs</b><span>0</span></div>
+        <div><b>Contracts lost</b><span>0</span></div><div><b>Contracts won</b><span>0</span></div><div><b>Total profit/loss</b><span>0.00 USD</span></div>
+      </div>
+      <p className="sidebar-note">Analysis only · No live purchases yet</p>
+    </div>}
+    {tab==="transactions" && <div className="sidebar-tab-content"><strong>No transactions yet</strong><p>When live trading is available, your trades will appear here.</p></div>}
+    {tab==="journal" && <div className="sidebar-tab-content sidebar-journal">{journal.length ? journal.slice(0,12).map((entry,index)=><div className="sidebar-journal-item" key={entry.time+index}><b>{new Date(entry.time).toLocaleString()}</b><span>{entry.market}</span><small>Even/Odd: {entry.parity}</small></div>) : <><strong>No journal entries yet</strong><p>Your saved observations will appear here.</p></>}</div>}
+    <div className="sidebar-bottom">
+      {active && (paused ? <button className="sidebar-pause" onClick={onResume}>▶ Resume</button> : <button className="sidebar-pause" onClick={onPause}>Ⅱ Pause</button>)}
+      <button className="sidebar-reset" onClick={onReset}>Reset</button>
+      <small>{feedStatus.replace("_"," ")}</small>
+    </div>
+  </aside>;
+}
