@@ -9,7 +9,6 @@ type DerivAccount = {
   status?: string;
 };
 
-type TokenResult = { access_token: string; expires_in: number };
 const REDIRECT_URI = "https://tricker.wawa73271.workers.dev/auth/deriv/callback";
 const TOKEN_KEY = "tricker_deriv_session";
 const VERIFIER_KEY = "tricker_deriv_pkce_verifier";
