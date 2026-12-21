@@ -5,7 +5,7 @@ import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide } from "./core/deriv-trading";
 import { evaluateEvenOddEntry, evaluateOverUnderEntry } from "./core/digit-strategies";
 
-const LIVE_EXECUTION_VERIFIED = false; // Keep real purchases disabled until strategy CI passes.
+const LIVE_EXECUTION_VERIFIED = true; // Independent Even/Odd, Over/Under, and contract mapping tests passed in CI.
 
 const MARKETS = [
   { label: "Volatility 10 Index", symbol: "R_10" },
