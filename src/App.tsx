@@ -48,6 +48,7 @@ function App() {
   const pausedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const [lastDigit, setLastDigit] = useState<number | null>(null);
+  const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
   const [parityTransition, setParityTransition] = useState<PairTransition<"EVEN" | "ODD"> | null>(null);
   const [thresholdTransition, setThresholdTransition] = useState<PairTransition<"OVER_4" | "UNDER_5"> | null>(null);
@@ -79,6 +80,9 @@ function App() {
     const next = runtime.window.snapshot();
     setSnapshot(next);
     setTickCount(runtime.window.size);
+    const digitTotals = Array(10).fill(0) as number[];
+    runtime.window.values.forEach((digit) => { digitTotals[digit] += 1; });
+    setDigitCounts(digitTotals);
     setParityTransition(next.evenOdd ? runtime.parity.update(next.evenOdd) : null);
     setThresholdTransition(next.overUnder ? runtime.threshold.update(next.overUnder) : null);
     setCandle(runtime.candle.snapshot());
@@ -201,6 +205,10 @@ function App() {
           : <button className="primary active" onClick={connectFeed}>Connect Deriv feed</button>}
       </section>
 
+      <section className="panel digit-frequency">
+        <div className="panel-heading"><div><span className="eyebrow">LAST 1,000 TICKS</span><h2>Digit frequency</h2></div><span className="tag">{tickCount.toLocaleString()} / 1,000</span></div>
+        <div className="digit-row">{digitCounts.map((count,digit)=><div className="digit-item" key={digit}><span className={"digit-circle " + (lastDigit===digit?"current-digit":"")}>{digit}</span><b>{count}</b><small>{tickCount ? (count/tickCount*100).toFixed(1) : "0.0"}%</small><div className="digit-bar"><i style={{height:(count/Math.max(1,...digitCounts)*100)+"%"}} /></div></div>)}</div>
+      </section>
       <section className="grid">
         <article className="panel metric">
           <div className="panel-heading"><div><span className="eyebrow">PARITY DISTRIBUTION</span><h2>Even / Odd</h2></div><span className="tag">LATEST 1,000</span></div>
