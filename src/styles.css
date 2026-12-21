@@ -281,3 +281,11 @@
  .analysis-title{align-items:flex-start}
  .analysis-title .threshold-control{margin-left:auto}
 }
+
+
+/* Deriv account selection after Login */
+.deriv-auth-control{display:flex;align-items:center;gap:7px;min-width:0}
+.deriv-account-select{max-width:190px;min-width:115px;border:1px solid #d5dde5;background:#fff;color:#244d79;border-radius:4px;padding:8px 7px;font:600 11px 'DM Sans',sans-serif}
+.deriv-auth-message{position:absolute;top:100%;right:12px;z-index:20;max-width:min(340px,90vw);padding:8px 10px;background:#fff8e8;border:1px solid #ead8a6;border-radius:4px;color:#785d21;font:11px 'DM Sans',sans-serif;box-shadow:0 4px 16px #00000012}
+.account-button:disabled{opacity:.65;cursor:wait}
+@media(max-width:600px){.deriv-account-select{max-width:125px;min-width:90px;padding:7px 4px;font-size:10px}.deriv-auth-control{gap:4px}}
