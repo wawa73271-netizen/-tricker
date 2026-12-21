@@ -17,6 +17,11 @@ export class DerivTickClient {
     private readonly onStatus: StatusHandler,
   ) {}
 
+  isActiveFor(symbol: string): boolean {
+    return !this.stopped && this.symbol === symbol && !!this.socket &&
+      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING);
+  }
+
   connect(): void {
     if (!this.stopped && this.socket &&
       (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) return;
