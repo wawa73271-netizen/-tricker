@@ -330,11 +330,15 @@ function App() {
         runtime.window.clear();
         const digits = history.map(tick => extractFinalDigit(tick.quote));
         digits.forEach(digit => runtime.window.pushDigit(digit));
-        if (runningRef.current && runtime.window.ready && !directionLockRef.current) {
+        if (runningRef.current && runtime.window.ready) {
           const settings = executionSettingsRef.current;
-          const leader = settings.tradeType === "Digits" && settings.digitContract === "Over / Under"
-            ? runtime.window.snapshot().overUnder?.leader : runtime.window.snapshot().evenOdd?.leader;
-          if (leader && leader !== "BALANCED") directionLockRef.current = leader;
+          if (settings.tradeType === "Digits" && settings.digitContract === "Over / Under" && !overUnderDirectionLockRef.current) {
+            const leader = runtime.window.snapshot().overUnder?.leader;
+            if (leader === "OVER_4" || leader === "UNDER_5") overUnderDirectionLockRef.current = leader;
+          } else if (settings.tradeType === "Digits" && settings.digitContract === "Even / Odd" && !evenOddDirectionLockRef.current) {
+            const leader = runtime.window.snapshot().evenOdd?.leader;
+            if (leader === "EVEN" || leader === "ODD") evenOddDirectionLockRef.current = leader;
+          }
         }
         setRecentParity(digits.slice(-100).map(digit => digit % 2 === 0 ? "E" : "O"));
         setRecentThreshold(digits.slice(-100).map(digit => digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"));
