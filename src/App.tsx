@@ -3,6 +3,9 @@ import AuthControl from "./components/AuthControl";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide } from "./core/deriv-trading";
+import { evaluateEvenOddEntry, evaluateOverUnderEntry } from "./core/digit-strategies";
+
+const LIVE_EXECUTION_VERIFIED = false; // Keep real purchases disabled until strategy CI passes.
 
 const MARKETS = [
   { label: "Volatility 10 Index", symbol: "R_10" },
@@ -216,54 +219,64 @@ function App() {
     if (settings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(settings.digitContract)) {
       if (!unsupportedModeNoticeRef.current) {
         unsupportedModeNoticeRef.current = true;
-        setAccountNotice("Live execution currently supports Digits · Even/Odd and Over/Under. Rise/Fall remains saved but is not enabled for live execution.");
+        setAccountNotice("Live execution supports Digits · Even/Odd and Over/Under only. Other strategy types remain analysis-only.");
+      }
+      return;
+    }
+    if (!LIVE_EXECUTION_VERIFIED) {
+      if (!unsupportedModeNoticeRef.current) {
+        unsupportedModeNoticeRef.current = true;
+        setAccountNotice("Live purchases are temporarily disabled while Even/Odd and Over/Under execution are independently verified.");
       }
       return;
     }
     unsupportedModeNoticeRef.current = false;
     const isOverUnder = settings.digitContract === "Over / Under";
-    const directionLockRef = (isOverUnder ? overUnderDirectionLockRef : evenOddDirectionLockRef) as unknown as { current: TradeSide | null };
-    const parityStreakRef = (isOverUnder ? overUnderStreakRef : evenOddStreakRef) as unknown as { current: { side: TradeSide | null; count: number } };
-    const selectedSide: TradeSide | null = isOverUnder
-      ? settings.contractSide === "Over 4" ? "OVER_4" : settings.contractSide === "Under 5" ? "UNDER_5" : null
-      : settings.contractSide === "Even" ? "EVEN" : settings.contractSide === "Odd" ? "ODD" : null;
-    const stats = runtime.window.snapshot();
-    if (!directionLockRef.current && runtime.window.ready) {
-      const leader = isOverUnder ? stats.overUnder?.leader : stats.evenOdd?.leader;
-      if (leader && leader !== "BALANCED") directionLockRef.current = leader;
+    let lockedSide: TradeSide | null = null;
+    if (isOverUnder) {
+      const selectedSide: OverUnderSide | null = settings.contractSide === "Over 4" ? "OVER_4" : settings.contractSide === "Under 5" ? "UNDER_5" : null;
+      if (!["Both", "Over 4", "Under 5"].includes(settings.contractSide)) return;
+      const decision = evaluateOverUnderEntry({
+        digit, entryCount: settings.entryCount, selectedSide,
+        lockedSide: overUnderDirectionLockRef.current, streak: overUnderStreakRef.current,
+        ready: runtime.window.ready, leader: runtime.window.snapshot().overUnder?.leader,
+        values: runtime.window.values,
+      });
+      overUnderDirectionLockRef.current = decision.lockedSide;
+      overUnderStreakRef.current = decision.streak;
+      if (!decision.shouldBuy || !decision.lockedSide) return;
+      lockedSide = decision.lockedSide;
+    } else {
+      const selectedSide: DigitSide | null = settings.contractSide === "Even" ? "EVEN" : settings.contractSide === "Odd" ? "ODD" : null;
+      if (!["Both", "Even", "Odd"].includes(settings.contractSide)) return;
+      const decision = evaluateEvenOddEntry({
+        digit, entryCount: settings.entryCount, selectedSide,
+        lockedSide: evenOddDirectionLockRef.current, streak: evenOddStreakRef.current,
+        ready: runtime.window.ready, leader: runtime.window.snapshot().evenOdd?.leader,
+        values: runtime.window.values,
+      });
+      evenOddDirectionLockRef.current = decision.lockedSide;
+      evenOddStreakRef.current = decision.streak;
+      if (!decision.shouldBuy || !decision.lockedSide) return;
+      lockedSide = decision.lockedSide;
     }
-    if (selectedSide) directionLockRef.current = selectedSide;
-    const lockedSide = directionLockRef.current;
     if (!lockedSide) return;
-    const currentSide: TradeSide = isOverUnder ? (digit > 4 ? "OVER_4" : "UNDER_5") : (digit % 2 === 0 ? "EVEN" : "ODD");
-    if (currentSide === lockedSide) {
-      parityStreakRef.current = { side: currentSide, count: 0 };
+    const client = tradingRef.current;
+    if (!client) {
+      setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing.");
       return;
     }
-    const nextCount = parityStreakRef.current.side === currentSide ? parityStreakRef.current.count + 1 : 1;
-    parityStreakRef.current = { side: currentSide, count: nextCount };
-    if (nextCount !== settings.entryCount) return;
-    if (settings.entryCount === 2) {
-      const values = runtime.window.values, ten = values.slice(-10), fifty = values.slice(-50);
-      if (ten.length < 10 || fifty.length < 50) return;
-      const lockedCount = (digits: readonly number[]) => digits.filter(value => {
-        const side = isOverUnder ? (value > 4 ? "OVER_4" : "UNDER_5") : (value % 2 === 0 ? "EVEN" : "ODD");
-        return side === lockedSide;
-      }).length;
-      if (lockedCount(ten) <= ten.length / 2 || lockedCount(fifty) <= fifty.length / 2) return;
-      const leader = isOverUnder ? runtime.window.snapshot().overUnder?.leader : runtime.window.snapshot().evenOdd?.leader;
-      if (leader !== lockedSide) return;
-    }
-    const client = tradingRef.current;
-    if (!client) { setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing."); return; }
     const signalSettings = executionSettingsRef.current;
     const quantity = Math.max(1, Math.min(100, Math.floor(signalSettings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
+    const placePurchase = () => isOverUnder
+      ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market)
+      : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market);
     const runSignalPurchases = async () => {
       if (mode === "FAST") {
         setPendingPurchaseRequests(previous => previous + quantity);
         const requests = Array.from({ length: quantity }, async (_, index) => {
-          try { await client.buyDigitContract(lockedSide, signalSettings.stake, market); }
+          try { await placePurchase(); }
           catch (error) {
             const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
             setAccountNotice("FAST purchase " + (index + 1) + "/" + quantity + " failed: " + message);
@@ -274,7 +287,7 @@ function App() {
         for (let index = 0; index < quantity; index += 1) {
           if (!runningRef.current || pausedRef.current) break;
           try {
-            const contractId = await client.buyDigitContract(lockedSide, signalSettings.stake, market);
+            const contractId = await placePurchase();
             await client.waitForContractSettlement(contractId);
           } catch (error) {
             setAccountNotice(error instanceof Error ? error.message : "Deriv purchase could not be completed.");
@@ -332,10 +345,10 @@ function App() {
         digits.forEach(digit => runtime.window.pushDigit(digit));
         if (runningRef.current && runtime.window.ready) {
           const settings = executionSettingsRef.current;
-          if (settings.tradeType === "Digits" && settings.digitContract === "Over / Under" && !overUnderDirectionLockRef.current) {
+          if (settings.tradeType === "Digits" && settings.digitContract === "Over / Under" && !overUnderDirectionLockRef.current && settings.contractSide === "Both") {
             const leader = runtime.window.snapshot().overUnder?.leader;
             if (leader === "OVER_4" || leader === "UNDER_5") overUnderDirectionLockRef.current = leader;
-          } else if (settings.tradeType === "Digits" && settings.digitContract === "Even / Odd" && !evenOddDirectionLockRef.current) {
+          } else if (settings.tradeType === "Digits" && settings.digitContract === "Even / Odd" && !evenOddDirectionLockRef.current && settings.contractSide === "Both") {
             const leader = runtime.window.snapshot().evenOdd?.leader;
             if (leader === "EVEN" || leader === "ODD") evenOddDirectionLockRef.current = leader;
           }
@@ -381,7 +394,8 @@ function App() {
         const leader = runtime.window.snapshot().overUnder?.leader;
         if (leader === "OVER_4" || leader === "UNDER_5") overUnderDirectionLockRef.current = leader;
       }
-    } else {
+    } else if (settings.tradeType === "Digits" && settings.digitContract === "Even / Odd") {
+      // Original Even/Odd lock: select the 1,000-tick parity leader once at Run.
       if (settings.contractSide === "Even") evenOddDirectionLockRef.current = "EVEN";
       else if (settings.contractSide === "Odd") evenOddDirectionLockRef.current = "ODD";
       else if (runtime.window.ready) {
