@@ -112,3 +112,19 @@
 .execution-setting .execution-switch{justify-content:flex-start}
 .execution-setting .execution-switch.is-fast{justify-content:flex-end}
 .execution-setting{display:grid;grid-template-columns:1fr 36px;grid-template-rows:15px 18px;align-content:center;padding:2px 10px;background:#f0f7f5;border-radius:3px}
+
+/* Simple account login */
+.topbar-actions{display:flex;align-items:center;gap:12px}
+.account-button{border:1px solid #d5dde5;background:#fff;color:#244d79;border-radius:4px;padding:8px 18px;font:600 12px 'DM Sans',sans-serif;cursor:pointer}
+.login-backdrop{position:fixed;inset:0;z-index:1000;background:#101c2b88;display:flex;align-items:center;justify-content:center;padding:18px}
+.login-card{position:relative;width:min(100%,390px);background:#fff;border-radius:8px;padding:28px;box-shadow:0 20px 70px #0003;color:#283442}
+.login-card h2{margin:8px 0;font-size:25px}
+.login-card p{font-size:13px;line-height:1.6;color:#687585}
+.login-card form{display:grid;gap:14px;margin:18px 0}
+.login-card label{display:grid;gap:7px;font-size:12px;font-weight:600}
+.login-card input{width:100%;box-sizing:border-box;border:1px solid #d6dee7;border-radius:4px;padding:11px;font:13px 'DM Sans',sans-serif}
+.login-card form button{min-height:40px}
+.login-card small{font-size:10px;color:#8993a0}
+.login-card .login-message{padding:10px;background:#f0f6fb;border-radius:4px;color:#315d83}
+.login-close{position:absolute;right:14px;top:10px;border:0;background:transparent;font-size:24px;color:#7c8793;cursor:pointer}
+@media(max-width:600px){.topbar-actions{gap:6px}.account-button{padding:7px 10px}}
