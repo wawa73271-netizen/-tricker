@@ -29,9 +29,9 @@ type JournalEntry = {
   candle: string; parityTouches: number; thresholdTouches: number; notes: string;
 };
 
-function createRuntime(): Runtime {
+function createRuntime(windowSize = 1_000): Runtime {
   return {
-    window: new TickWindow(),
+    window: new TickWindow(windowSize),
     parity: new TransitionTracker<"EVEN" | "ODD">(),
     threshold: new TransitionTracker<"OVER_4" | "UNDER_5">(),
     candle: new MinuteCandle(),
@@ -41,7 +41,10 @@ function createRuntime(): Runtime {
 }
 function App() {
   const [activeTab, setActiveTab] = useState<"builder" | "analyzer">("builder");
-  const [market, setMarket] = useState("R_50");
+  const [market, setMarket] = useState("R_75");
+  const [windowSize, setWindowSize] = useState(1_000);
+  const [lastQuote, setLastQuote] = useState("—");
+  const [recentParity, setRecentParity] = useState<string[]>([]);
   const [appId, setAppId] = useState(import.meta.env.VITE_DERIV_APP_ID ?? "");
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
   const [feedMessage, setFeedMessage] = useState("");
@@ -65,14 +68,20 @@ function App() {
   const runtimeFor = (symbol: string) => {
     let runtime = runtimesRef.current.get(symbol);
     if (!runtime) {
-      runtime = createRuntime();
+      runtime = createRuntime(windowSize);
       runtimesRef.current.set(symbol, runtime);
     }
     return runtime;
   };
   useEffect(() => () => clientRef.current?.disconnect(), []);
 
-  const selectedMarket = MARKETS.find((item) => item.symbol === market) ?? MARKETS[2];
+  const selectedMarket = MARKETS.find((item) => item.symbol === market) ?? MARKETS[3];
+  const changeWindowSize = (value: number) => {
+    const next = Math.max(10, Math.min(100_000, Math.floor(value || 1_000)));
+    disconnectFeed(); setWindowSize(next); runtimesRef.current.clear();
+    const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
+    setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); showRuntime(runtime);
+  };
   const disconnectFeed = () => {
     clientRef.current?.disconnect();
     clientRef.current = null;
@@ -104,6 +113,8 @@ function App() {
       try {
         if (pausedRef.current) return;
         const digit = extractFinalDigit(tick.quote);
+        setLastQuote(tick.quote);
+        setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-20));
         runtime.window.pushDigit(digit);
         runtime.candle.update(Number(tick.quote), tick.epoch);
         setLastDigit(digit);
@@ -195,12 +206,12 @@ function App() {
 
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
-        <label>TICK WINDOW<input value="1,000" readOnly aria-label="Tick window, 1,000 ticks"/></label>
+        <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={windowSize} onChange={e => changeWindowSize(Number(e.target.value))}/></label>
         <span className="analyzer-connection">{feedStatus.replace("_"," ")}</span>
       </section>
-      <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{candle?.close ?? "—"}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
+      <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{lastQuote}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
       <section className="analyzer-card digit-frequency">
-        <div className="analyzer-heading"><div><small>DIGIT ANALYSIS</small><h2>Digit frequency</h2></div><span>{tickCount.toLocaleString()} / 1,000 ticks</span></div>
+        <div className="analyzer-heading"><div><small>DIGIT ANALYSIS</small><h2>Digit frequency</h2></div><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} ticks</span></div>
         <div className="digit-row">{digitCounts.map((count,digit) => {
           const ranked=[...digitCounts.keys()].sort((a,b)=>digitCounts[b]-digitCounts[a] || a-b);
           const rank=ranked.indexOf(digit);
@@ -213,8 +224,8 @@ function App() {
         <article className="analyzer-card parity-card"><div className="analyzer-heading"><div><small>PARITY DISTRIBUTION</small><h2>Even</h2></div><b className="parity-percent">{parity?parity.percentages.EVEN.toFixed(1)+"%":"—"}</b></div><strong className="parity-total">{parity?.counts.EVEN.toLocaleString() ?? "—"} <small>occurrences</small></strong><div className="parity-track"><i className="even-fill" style={{width:(parity?.percentages.EVEN ?? 0)+"%"}}/></div><small className="parity-digits">Digits 0 · 2 · 4 · 6 · 8</small></article>
         <article className="analyzer-card parity-card"><div className="analyzer-heading"><div><small>PARITY DISTRIBUTION</small><h2>Odd</h2></div><b className="parity-percent">{parity?parity.percentages.ODD.toFixed(1)+"%":"—"}</b></div><strong className="parity-total">{parity?.counts.ODD.toLocaleString() ?? "—"} <small>occurrences</small></strong><div className="parity-track"><i className="odd-fill" style={{width:(parity?.percentages.ODD ?? 0)+"%"}}/></div><small className="parity-digits">Digits 1 · 3 · 5 · 7 · 9</small></article>
       </section>
-      <section className="analyzer-card recent-parity"><div className="analyzer-heading"><div><small>LIVE SEQUENCE</small><h2>Recent E/O</h2></div><span>Latest digits</span></div><div className="recent-circles">{lastDigit===null?<small>Waiting for live ticks</small>:<span className={lastDigit%2===0?"recent-even":"recent-odd"}>{lastDigit%2===0?"E":"O"}</span>}</div></section>
-      <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / 1,000 TICKS · ANALYSIS</span></footer>
+      <section className="analyzer-card recent-parity"><div className="analyzer-heading"><div><small>LIVE SEQUENCE</small><h2>Recent E/O</h2></div><span>{recentParity.length} latest ticks</span></div><div className="recent-circles">{recentParity.slice().reverse().map((item,index)=><span key={index} className={item==="E"?"recent-even":"recent-odd"}>{item}</span>)}{recentParity.length===0 && <small>Waiting for live ticks</small>}</div></section>
+      <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
     <TradingSidebar feedStatus={feedStatus} paused={paused} onRun={connectFeed} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => setJournal([])} />
