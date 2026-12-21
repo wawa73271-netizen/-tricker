@@ -33,7 +33,7 @@ export class TransitionTracker<T extends string> {
       previousPercentages,
       deltaPp,
       lowerSideGaining,
-      leaderChanged: this.previousLeader !== null && current.leader !== this.previousLeader,
+      leaderChanged: this.previousLeader !== null && this.previousLeader !== "BALANCED" && current.leader !== "BALANCED" && current.leader !== this.previousLeader,
       balanceObserved: current.leader === "BALANCED",
       gapNarrowing,
     };
