@@ -39,6 +39,8 @@ type TradeStats = {
 type TradeRecord = {
   contractId: number;
   side: TradeSide;
+  contractType: string;
+  barrier?: string;
   stake: number;
   status: "OPEN" | "WON" | "LOST";
   profit?: number;
@@ -122,11 +124,11 @@ function App() {
         if (message) setAccountNotice(message);
       },
       onBalance: (value, currency) => setAccountBalance({ value, currency }),
-      onPurchase: ({ contractId, buyPrice, side }) => {
+      onPurchase: ({ contractId, buyPrice, side, contractType, barrier }) => {
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
-        setTradeRecords(previous => [{ contractId, side, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
-        setAccountNotice("Purchase confirmed · #" + contractId);
+        setTradeRecords(previous => [{ contractId, side, contractType, barrier, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
+        setAccountNotice("Purchase confirmed · #" + contractId + " · " + contractType + (barrier ? " barrier " + barrier : ""));
       },
       onContract: (contract) => {
         if (!contract.is_sold) return;
@@ -590,7 +592,7 @@ function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequ
       </div>
       <p className="sidebar-note">{pendingPurchaseRequests > 0 ? pendingPurchaseRequests + " purchase request(s) awaiting Deriv confirmation · " : ""}{tradeStats.purchases ? "Confirmed contracts · " + tradeStats.purchases : "No confirmed purchases yet"}</p>
     </div>}
-    {tab==="transactions" && <div className="sidebar-tab-content">{tradeRecords.length ? tradeRecords.slice(0,30).map(record=><div className="sidebar-journal-item" key={record.contractId}><b>#{record.contractId} · {record.side}</b><span>{record.stake.toFixed(2)} USD · {record.status}</span>{record.profit !== undefined && <small className={record.profit >= 0 ? "profit-positive" : "profit-negative"}>{record.profit >= 0 ? "+" : ""}{record.profit.toFixed(2)} USD</small>}</div>) : <><strong>No transactions yet</strong><p>Confirmed purchases and settled results will appear here.</p></>}</div>}
+    {tab==="transactions" && <div className="sidebar-tab-content">{tradeRecords.length ? tradeRecords.slice(0,30).map(record=><div className="sidebar-journal-item" key={record.contractId}><b>#{record.contractId} · {record.contractType}{record.barrier ? " · " + record.barrier : ""}</b><span>{record.stake.toFixed(2)} USD · {record.status}</span>{record.profit !== undefined && <small className={record.profit >= 0 ? "profit-positive" : "profit-negative"}>{record.profit >= 0 ? "+" : ""}{record.profit.toFixed(2)} USD</small>}</div>) : <><strong>No transactions yet</strong><p>Confirmed purchases and settled results will appear here.</p></>}</div>}
     {tab==="journal" && <div className="sidebar-tab-content sidebar-journal">{journal.length ? journal.slice(0,12).map((entry,index)=><div className="sidebar-journal-item" key={entry.time+index}><b>{new Date(entry.time).toLocaleString()}</b><span>{entry.market}</span><small>Even/Odd: {entry.parity}</small></div>) : <><strong>No journal entries yet</strong><p>Your saved observations will appear here.</p></>}</div>}
     <div className="sidebar-bottom">
       {active && (paused ? <button className="sidebar-pause" onClick={onResume}>▶ Resume</button> : <button className="sidebar-pause" onClick={onPause}>Ⅱ Pause</button>)}
