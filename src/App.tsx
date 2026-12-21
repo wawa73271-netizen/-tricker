@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import AuthControl from "./components/AuthControl";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
-import { DerivTradingClient, type TradingStatus, type TradeSide } from "./core/deriv-trading";
+import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide } from "./core/deriv-trading";
 
 const MARKETS = [
   { label: "Volatility 10 Index", symbol: "R_10" },
@@ -87,8 +87,10 @@ function App() {
   const [tradingStatus, setTradingStatus] = useState<TradingStatus>("DISCONNECTED");
   const [accountBalance, setAccountBalance] = useState<{ value: number; currency: string } | null>(null);
   const tradingRef = useRef<DerivTradingClient | null>(null);
-  const directionLockRef = useRef<TradeSide | null>(null);
-  const parityStreakRef = useRef<{ side: TradeSide | null; count: number }>({ side: null, count: 0 });
+  const evenOddDirectionLockRef = useRef<DigitSide | null>(null);
+  const evenOddStreakRef = useRef<{ side: DigitSide | null; count: number }>({ side: null, count: 0 });
+  const overUnderDirectionLockRef = useRef<OverUnderSide | null>(null);
+  const overUnderStreakRef = useRef<{ side: OverUnderSide | null; count: number }>({ side: null, count: 0 });
   const runningRef = useRef(false);
   const pausedRef = useRef(false);
   const [paused, setPaused] = useState(false);
@@ -220,6 +222,8 @@ function App() {
     }
     unsupportedModeNoticeRef.current = false;
     const isOverUnder = settings.digitContract === "Over / Under";
+    const directionLockRef: { current: TradeSide | null } = isOverUnder ? overUnderDirectionLockRef : evenOddDirectionLockRef;
+    const parityStreakRef: { current: { side: TradeSide | null; count: number } } = isOverUnder ? overUnderStreakRef : evenOddStreakRef;
     const selectedSide: TradeSide | null = isOverUnder
       ? settings.contractSide === "Over 4" ? "OVER_4" : settings.contractSide === "Under 5" ? "UNDER_5" : null
       : settings.contractSide === "Even" ? "EVEN" : settings.contractSide === "Odd" ? "ODD" : null;
@@ -358,25 +362,27 @@ function App() {
     }));
   };
   const startRun = () => {
-    directionLockRef.current = null;
-    parityStreakRef.current = { side: null, count: 0 };
+    evenOddDirectionLockRef.current = null;
+    evenOddStreakRef.current = { side: null, count: 0 };
+    overUnderDirectionLockRef.current = null;
+    overUnderStreakRef.current = { side: null, count: 0 };
     runProfitRef.current = 0;
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
     const settings = executionSettingsRef.current;
     if (settings.tradeType === "Digits" && settings.digitContract === "Over / Under") {
-      if (settings.contractSide === "Over 4") directionLockRef.current = "OVER_4";
-      else if (settings.contractSide === "Under 5") directionLockRef.current = "UNDER_5";
+      if (settings.contractSide === "Over 4") overUnderDirectionLockRef.current = "OVER_4";
+      else if (settings.contractSide === "Under 5") overUnderDirectionLockRef.current = "UNDER_5";
       else if (runtime.window.ready) {
         const leader = runtime.window.snapshot().overUnder?.leader;
-        if (leader && leader !== "BALANCED") directionLockRef.current = leader;
+        if (leader === "OVER_4" || leader === "UNDER_5") overUnderDirectionLockRef.current = leader;
       }
     } else {
-      if (settings.contractSide === "Even") directionLockRef.current = "EVEN";
-      else if (settings.contractSide === "Odd") directionLockRef.current = "ODD";
+      if (settings.contractSide === "Even") evenOddDirectionLockRef.current = "EVEN";
+      else if (settings.contractSide === "Odd") evenOddDirectionLockRef.current = "ODD";
       else if (runtime.window.ready) {
         const leader = runtime.window.snapshot().evenOdd?.leader;
-        if (leader === "EVEN" || leader === "ODD") directionLockRef.current = leader;
+        if (leader === "EVEN" || leader === "ODD") evenOddDirectionLockRef.current = leader;
       }
     }
     updatePurchaseControl(false, true);
@@ -393,8 +399,10 @@ function App() {
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     if (symbol === market) return;
-    directionLockRef.current = null;
-    parityStreakRef.current = { side: null, count: 0 };
+    evenOddDirectionLockRef.current = null;
+    evenOddStreakRef.current = { side: null, count: 0 };
+    overUnderDirectionLockRef.current = null;
+    overUnderStreakRef.current = { side: null, count: 0 };
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
@@ -415,7 +423,14 @@ function App() {
         <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data · {feedStatus.replace("_", " ")}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
-      {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} onMarketChange={changeMarket} onSaveSettings={(settings) => { setExecutionSettings(settings); executionSettingsRef.current = settings; directionLockRef.current = null; }} /> : <>
+      {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} onMarketChange={changeMarket} onSaveSettings={(settings) => {
+        setExecutionSettings(settings);
+        executionSettingsRef.current = settings;
+        evenOddDirectionLockRef.current = null;
+        evenOddStreakRef.current = { side: null, count: 0 };
+        overUnderDirectionLockRef.current = null;
+        overUnderStreakRef.current = { side: null, count: 0 };
+      }} /> : <>
 
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
