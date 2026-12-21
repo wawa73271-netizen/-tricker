@@ -193,74 +193,28 @@ function App() {
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} onMarketChange={changeMarket} /> : <>
 
-      <section className="intro">
-        <div><p className="eyebrow">STANDALONE MARKET INTELLIGENCE</p><h1>Read the imbalance.<br/><em>Measure the transition.</em></h1><p className="muted">A 1,000-consecutive-tick framework for Even/Odd and Over 4/Under 5.</p></div>
+      <section className="analyzer-toolbar">
+        <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
+        <label>TICK WINDOW<input value="1,000" readOnly aria-label="Tick window, 1,000 ticks"/></label>
+        <span className="analyzer-connection">{feedStatus.replace("_"," ")}</span>
       </section>
-
-      <section className="toolbar panel">
-        <label>ONE MARKET AT A TIME<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map((item) => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
-        <label>DERIV APP ID<input value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="Enter public app ID" /></label>
-        <div className="sample"><span>ROLLING SAMPLE · LAST DIGIT {lastDigit ?? "—"}</span><strong>{tickCount.toLocaleString()} <small>/ 1,000 consecutive ticks</small></strong><div className="progress"><i style={{width: (tickCount / 10) + "%"}} /></div></div>
-        {feedStatus === "CONNECTED" || feedStatus === "RECONNECTING"
-          ? <button className="primary active" onClick={disconnectFeed}>Disconnect</button>
-          : <button className="primary active" onClick={connectFeed}>Connect Deriv feed</button>}
+      <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{candle?.close ?? "—"}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
+      <section className="analyzer-card digit-frequency">
+        <div className="analyzer-heading"><div><small>DIGIT ANALYSIS</small><h2>Digit frequency</h2></div><span>{tickCount.toLocaleString()} / 1,000 ticks</span></div>
+        <div className="digit-row">{digitCounts.map((count,digit) => {
+          const ranked=[...digitCounts.keys()].sort((a,b)=>digitCounts[b]-digitCounts[a] || a-b);
+          const rank=ranked.indexOf(digit);
+          const rankClass=rank===0?"rank-green":rank===1?"rank-blue":rank===9?"rank-red":rank===8?"rank-yellow":"";
+          return <div className="digit-item" key={digit}><span className={"digit-circle "+rankClass+(lastDigit===digit?" current-digit":"")}>{digit}</span><b>{count}</b><small>{tickCount?(count/tickCount*100).toFixed(1):"0.0"}%</small><span className="digit-rank">{rank===0?"GREEN":rank===1?"BLUE":rank===9?"RED":rank===8?"YELLOW":""}</span><div className="digit-bar"><i style={{width:(count/Math.max(1,...digitCounts)*100)+"%"}}/></div></div>;
+        })}</div>
+        <div className="analyzer-legend"><span><i className="rank-green"/> Most frequent</span><span><i className="rank-blue"/> Second</span><span><i className="rank-yellow"/> Second least</span><span><i className="rank-red"/> Least frequent</span></div>
       </section>
-
-      <section className="panel digit-frequency">
-        <div className="panel-heading"><div><span className="eyebrow">LAST 1,000 TICKS</span><h2>Digit frequency</h2></div><span className="tag">{tickCount.toLocaleString()} / 1,000</span></div>
-        <div className="digit-row">{digitCounts.map((count,digit)=><div className="digit-item" key={digit}><span className={"digit-circle " + (lastDigit===digit?"current-digit":"")}>{digit}</span><b>{count}</b><small>{tickCount ? (count/tickCount*100).toFixed(1) : "0.0"}%</small><div className="digit-bar"><i style={{height:(count/Math.max(1,...digitCounts)*100)+"%"}} /></div></div>)}</div>
+      <section className="parity-grid">
+        <article className="analyzer-card parity-card"><div className="analyzer-heading"><div><small>PARITY DISTRIBUTION</small><h2>Even</h2></div><b className="parity-percent">{parity?parity.percentages.EVEN.toFixed(1)+"%":"—"}</b></div><strong className="parity-total">{parity?.counts.EVEN.toLocaleString() ?? "—"} <small>occurrences</small></strong><div className="parity-track"><i className="even-fill" style={{width:(parity?.percentages.EVEN ?? 0)+"%"}}/></div><small className="parity-digits">Digits 0 · 2 · 4 · 6 · 8</small></article>
+        <article className="analyzer-card parity-card"><div className="analyzer-heading"><div><small>PARITY DISTRIBUTION</small><h2>Odd</h2></div><b className="parity-percent">{parity?parity.percentages.ODD.toFixed(1)+"%":"—"}</b></div><strong className="parity-total">{parity?.counts.ODD.toLocaleString() ?? "—"} <small>occurrences</small></strong><div className="parity-track"><i className="odd-fill" style={{width:(parity?.percentages.ODD ?? 0)+"%"}}/></div><small className="parity-digits">Digits 1 · 3 · 5 · 7 · 9</small></article>
       </section>
-      <section className="grid">
-        <article className="panel metric">
-          <div className="panel-heading"><div><span className="eyebrow">PARITY DISTRIBUTION</span><h2>Even / Odd</h2></div><span className="tag">LATEST 1,000</span></div>
-          <div className="empty-state">{ready && parity ? <><div className="live-pair">{parity.percentages.EVEN.toFixed(1)}% : {parity.percentages.ODD.toFixed(1)}%</div><strong>{parity.leader === "BALANCED" ? "50/50 balance" : parity.leader + " leading"}</strong><p>Gap {parity.gapPp.toFixed(1)} pp · {parity.counts.EVEN} even / {parity.counts.ODD} odd</p></> : <><div className="empty-number">{tickCount} / 1,000</div><strong>Collecting consecutive ticks</strong><p>Percentages appear only when the complete rolling sample is available.</p></>}</div>
-          <div className="legend"><span><i className="even"/> EVEN · 0,2,4,6,8</span><span><i className="odd"/> ODD · 1,3,5,7,9</span></div>
-        </article>
-        <article className="panel metric">
-          <div className="panel-heading"><div><span className="eyebrow">THRESHOLD DISTRIBUTION</span><h2>Over 4 / Under 5</h2></div><span className="tag">SAME 1,000</span></div>
-          <div className="empty-state">{ready && threshold ? <><div className="live-pair">{threshold.percentages.OVER_4.toFixed(1)}% : {threshold.percentages.UNDER_5.toFixed(1)}%</div><strong>{threshold.leader === "BALANCED" ? "50/50 balance" : threshold.leader.replace("_", " ") + " leading"}</strong><p>Gap {threshold.gapPp.toFixed(1)} pp · {threshold.counts.OVER_4} over 4 / {threshold.counts.UNDER_5} under 5</p></> : <><div className="empty-number">{tickCount} / 1,000</div><strong>Collecting consecutive ticks</strong><p>Over 4 = digits 5–9; Under 5 = digits 0–4.</p></>}</div>
-          <div className="legend"><span><i className="over"/> OVER 4 · 5–9</span><span><i className="under"/> UNDER 5 · 0–4</span></div>
-        </article>
-      </section>
-
-      <section className="grid lower">
-        <article className="panel">
-          <span className="eyebrow">PERCENTAGE TRANSITION</span><h2>Balance, narrowing & crossover</h2>
-          <TransitionLine label="Even / Odd" transition={parityTransition} first="EVEN" second="ODD"/>
-          <TransitionLine label="Over 4 / Under 5" transition={thresholdTransition} first="OVER_4" second="UNDER_5"/>
-          <div className="notice">{feedMessage || (ready ? "Read percentage changes together with candle behaviour and touch counts. Balance is an observation point, not an entry." : "Waiting for 1,000 consecutive ticks. No partial-sample percentage signals are displayed.")}</div>
-          <p className="muted small">The change shown is the percentage-point movement since the previous live tick update. A crossover is recorded when the leading side changes.</p>
-        </article>
-        <article className="panel">
-          <span className="eyebrow">FORMING ONE-MINUTE CANDLE</span><h2>Price movement</h2>
-          {candle ? <><div className="candle-direction">{candle.direction}</div><p className="muted small">O {candle.open} · H {candle.high} · L {candle.low} · C {candle.close}</p></> : <p className="muted">Waiting for live ticks to build the current candle.</p>}
-          <p className="notice">Candle direction is displayed as a separate observation. It does not automatically prove support for Even/Odd or Over 4/Under 5; assess whether it agrees with the percentage leader, moves against it, or gives a mixed message.</p>
-          <div className="check-row"><span>☑ Same market only</span><span>☑ Same 1,000-tick sample</span><span>☑ No candle-speed-only signal</span></div>
-        </article>
-      </section>
-
-      <section className="grid lower">
-        <TouchPanel title="Even / Odd lower-side touches" count={touchCounts.parity} onTouch={() => recordTouch("parity")} onReset={() => resetTouches("parity")}/>
-        <TouchPanel title="Over 4 / Under 5 lower-side touches" count={touchCounts.threshold} onTouch={() => recordTouch("threshold")} onReset={() => resetTouches("threshold")}/>
-      </section>
-      <p className="muted small touch-explain">Record one touch only when the lower-percentage side/level visibly meets your consistently applied platform criterion. The guide does not define a machine-readable price/level event, so these counters are manual. Start a fresh count for each new observation sequence. 0–3 = continuation watch; 4–6 = caution and wait for confirmation; 7+ = stand aside and reassess, never an automatic reversal entry.</p>
-
-      <section className="panel replay">
-        <div className="panel-heading"><div><span className="eyebrow">HISTORICAL REPLAY · RESEARCH ONLY</span><h2>Test recorded ticks against the same 1,000-tick rule</h2></div>{replayResult && <button className="secondary" onClick={exportReplay}>Export replay CSV</button>}</div>
-        <p className="muted small">Upload a CSV with headers epoch,quote (or time/price). Keep original tick order and decimal quote text. Replay does not invent trade entries or profits.</p>
-        <label className="upload-label">CHOOSE HISTORICAL TICK CSV<input type="file" accept=".csv,text/csv" onChange={(event) => loadHistoricalFile(event.target.files?.[0])}/></label>
-        {replayMessage && <div className="notice">{replayMessage}</div>}
-        {replayResult && <><div className="replay-stats"><div><b>{replayResult.totalTicks.toLocaleString()}</b><small>Total ticks</small></div><div><b>{replayResult.usableTicks.toLocaleString()}</b><small>Full-window observations</small></div><div><b>{replayResult.ignoredWarmupTicks.toLocaleString()}</b><small>Warm-up ticks</small></div><div><b>{replayResult.rows.filter((row) => row.evenOddGapPp === 0).length.toLocaleString()}</b><small>Exact parity balances</small></div></div>
-        <div className="replay-table-wrap"><table className="replay-table"><thead><tr><th>Tick</th><th>Even / Odd</th><th>Over 4 / Under 5</th><th>Gaps (pp)</th><th>Candle</th></tr></thead><tbody>{replayResult.rows.slice(-12).reverse().map((row) => <tr key={row.index}><td>{row.index}</td><td>{row.evenPercent.toFixed(1)} / {row.oddPercent.toFixed(1)}%</td><td>{row.over4Percent.toFixed(1)} / {row.under5Percent.toFixed(1)}%</td><td>{row.evenOddGapPp.toFixed(1)} / {row.overUnderGapPp.toFixed(1)}</td><td>{row.candle.direction}</td></tr>)}</tbody></table></div></>}
-      </section>
-      <section className="panel journal">
-        <div className="panel-heading"><div><span className="eyebrow">OBSERVATION JOURNAL</span><h2>Record both confirming and unsuccessful observations</h2></div><button className="secondary" onClick={exportJournal} disabled={!journal.length}>Export CSV</button></div>
-        <label className="journal-label">Notes for this observation<input value={journalNote} onChange={(e) => setJournalNote(e.target.value)} placeholder="What did the candle and percentage movement show?" /></label>
-        <button className="primary active" onClick={recordJournal}>Record current observation</button>
-        {journal.length ? <div className="journal-list">{journal.slice(0,8).map((item,index)=><div className="journal-item" key={item.time+index}><b>{new Date(item.time).toLocaleString()}</b><span>{item.market} · E/O {item.parity} · O4/U5 {item.threshold}</span><small>Candle {item.candle} · Touches {item.parityTouches}/{item.thresholdTouches} · {item.notes || "No note"}</small></div>)}</div> : <p className="muted small">No observations recorded yet. Record clear, unclear, successful and unsuccessful cases—not only examples that appear to confirm the rule.</p>}
-      </section>
-
-      <footer><span>TRICKER · {selectedMarket.label} · ONE MARKET AT A TIME</span><span>OBSERVATION / JOURNAL ONLY · NO LIVE PURCHASES</span></footer>
+      <section className="analyzer-card recent-parity"><div className="analyzer-heading"><div><small>LIVE SEQUENCE</small><h2>Recent E/O</h2></div><span>Latest digits</span></div><div className="recent-circles">{lastDigit===null?<small>Waiting for live ticks</small>:<span className={lastDigit%2===0?"recent-even":"recent-odd"}>{lastDigit%2===0?"E":"O"}</span>}</div></section>
+      <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / 1,000 TICKS · ANALYSIS</span></footer>
       </>}
     </main>
     <TradingSidebar feedStatus={feedStatus} paused={paused} onRun={connectFeed} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => setJournal([])} />
