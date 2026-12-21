@@ -352,7 +352,6 @@ function App() {
   const startRun = () => {
     directionLockRef.current = null;
     parityStreakRef.current = { side: null, count: 0 };
-    purchasesThisRunRef.current = 0;
     runProfitRef.current = 0;
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
