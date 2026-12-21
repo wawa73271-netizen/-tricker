@@ -45,6 +45,7 @@ function App() {
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
+  const feedWantedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
@@ -83,6 +84,7 @@ function App() {
     setDigitCounts(digitTotals);
   };
   const connectFeed = () => {
+    feedWantedRef.current = true;
     pausedRef.current = false;
     setPaused(false);
     if (!appId.trim()) {
@@ -98,8 +100,8 @@ function App() {
         const digit = extractFinalDigit(tick.quote);
         setLastQuote(tick.quote);
         setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
-        setRecentThreshold(items => [...items, digit < thresholdDigit ? "U" : digit === thresholdDigit ? "E" : "O"].slice(-20));
-        setRecentMatch(items => [...items, digit === matchDigit ? "M" : "D"].slice(-20));
+        setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
+        setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
         runtime.window.pushDigit(digit);
         setLastDigit(digit);
         showRuntime(runtime);
@@ -115,7 +117,10 @@ function App() {
   };
   const pauseFeed = () => { pausedRef.current = true; setPaused(true); };
   const resumeFeed = () => { pausedRef.current = false; setPaused(false); };
-  const stopFeed = () => { pausedRef.current = false; setPaused(false); disconnectFeed(); };
+  const stopFeed = () => { feedWantedRef.current = false; pausedRef.current = false; setPaused(false); disconnectFeed(); };
+  useEffect(() => {
+    if (feedWantedRef.current) connectFeed();
+  }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     disconnectFeed();
     setMarket(symbol);
