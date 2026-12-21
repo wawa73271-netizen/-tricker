@@ -28,7 +28,7 @@ export class DerivTickClient {
     private readonly symbol: string,
     private readonly onTick: TickHandler,
     private readonly onStatus: StatusHandler,
-    private readonly historyCount = 1_000,
+    private readonly historyCount: number,
     private readonly onHistory: HistoryHandler,
   ) {}
 
