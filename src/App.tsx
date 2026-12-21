@@ -243,22 +243,6 @@ function BotBuilder({market,onMarketChange}:{market:string;onMarketChange:(value
     </div>
   </section>;
 }
-function formatPair<T extends string>(percentages: Record<T, number>) {
-  const keys = Object.keys(percentages) as T[];
-  return keys.map((key) => percentages[key].toFixed(1) + "%").join(" / ");
-}
-function TransitionLine<T extends string>({label,transition,first,second}:{label:string;transition:PairTransition<T>|null;first:T;second:T}) {
-  if (!transition) return <div className="transition-row"><b>{label}</b><span>Waiting for 1,000 ticks</span></div>;
-  const delta = transition.deltaPp;
-  const movement = delta ? first + " " + signed(delta[first]) + " pp · " + second + " " + signed(delta[second]) + " pp" : "Baseline captured";
-  const flags = [transition.balanceObserved ? "50/50 balance" : "", transition.gapNarrowing ? "gap narrowing" : "", transition.lowerSideGaining ? "lower side gaining" : "", transition.leaderChanged ? "LEADER CROSSED" : ""].filter(Boolean);
-  return <div className="transition-row"><b>{label}</b><span>{movement}</span><small>{flags.join(" · ") || "No transition flag"}</small></div>;
-}
-function signed(value:number) { return (value > 0 ? "+" : "") + value.toFixed(2); }
-function TouchPanel({title,count,onTouch,onReset}:{title:string;count:number;onTouch:()=>void;onReset:()=>void}) {
-  const band = count <= 3 ? "0–3 · CONTINUATION WATCH" : count <= 6 ? "4–6 · CAUTION" : "7+ · STAND ASIDE / REASSESS";
-  return <article className="panel"><span className="eyebrow">MANUAL TOUCH COUNTER</span><h2>{title}</h2><div className="touch-count">{count}</div><b className="touch-band">{band}</b><p className="muted small">Count clear lower-percentage-side touches using one consistent visual criterion.</p><div className="button-row"><button className="primary active" onClick={onTouch}>+ Record touch</button><button className="secondary" onClick={onReset}>Reset sequence</button></div></article>;
-}
 export default App;
 
 
