@@ -1,65 +1,221 @@
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
-import type { User } from "@supabase/supabase-js";
-import { supabase } from "../lib/supabase";
+
+type DerivAccount = {
+  account_id?: string;
+  loginid?: string;
+  account_type?: string;
+  currency?: string;
+  balance?: number;
+  status?: string;
+};
+
+type TokenResult = { access_token: string; expires_in: number };
+const REDIRECT_URI = "https://tricker.wawa73271.workers.dev/auth/deriv/callback";
+const TOKEN_KEY = "tricker_deriv_session";
+const VERIFIER_KEY = "tricker_deriv_pkce_verifier";
+const STATE_KEY = "tricker_deriv_oauth_state";
+
+function base64Url(bytes: Uint8Array) {
+  let binary = "";
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function randomToken(size = 32) {
+  const bytes = new Uint8Array(size);
+  crypto.getRandomValues(bytes);
+  return base64Url(bytes);
+}
+
+async function createChallenge(verifier: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return base64Url(new Uint8Array(digest));
+}
+
+function getClientId() {
+  return (import.meta.env.VITE_DERIV_CLIENT_ID || import.meta.env.VITE_DERIV_APP_ID || "").trim();
+}
+
+function readSession(): { access_token: string; expires_at: number } | null {
+  try {
+    const value = sessionStorage.getItem(TOKEN_KEY);
+    if (!value) return null;
+    const session = JSON.parse(value) as { access_token: string; expires_at: number };
+    return session.access_token && session.expires_at > Date.now() ? session : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadAccounts(token: string): Promise<DerivAccount[]> {
+  const response = await fetch("https://api.derivws.com/trading/v1/options/accounts", {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const detail = result?.errors?.[0]?.message || "Could not load your Deriv accounts.";
+    throw new Error(detail);
+  }
+  const rows = result?.data;
+  return Array.isArray(rows) ? rows : rows ? [rows] : [];
+}
 
 export default function AuthControl() {
-  const [user, setUser] = useState<User | null>(null);
-  const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState("");
+  const [accounts, setAccounts] = useState<DerivAccount[]>([]);
+  const [selectedAccount, setSelectedAccount] = useState("");
+  const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
+  const finishLogin = async (token: string, expiresIn: number) => {
+    sessionStorage.setItem(TOKEN_KEY, JSON.stringify({
+      access_token: token,
+      expires_at: Date.now() + Math.max(60, expiresIn) * 1000,
+    }));
+    const available = await loadAccounts(token);
+    setAccounts(available);
+    setSelectedAccount(available[0]?.account_id || available[0]?.loginid || "");
+    setConnected(true);
+    setMessage(available.length ? "" : "Deriv approved access, but no trading accounts were returned.");
+  };
+
   useEffect(() => {
-    const client = supabase;
-    if (!client) return;
     let alive = true;
-    client.auth.getSession().then(({ data }) => {
-      if (!alive) return;
-      setUser(data.session?.user ?? null);
-      if (data.session?.user) void client.from("profiles").upsert({ user_id: data.session.user.id }, { onConflict: "user_id" });
-    });
-    const { data } = client.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      if (session?.user) void client.from("profiles").upsert({ user_id: session.user.id }, { onConflict: "user_id" });
-    });
-    return () => { alive = false; data.subscription.unsubscribe(); };
+    const url = new URL(window.location.href);
+    const isCallback = url.pathname === "/auth/deriv/callback";
+    const error = url.searchParams.get("error");
+    const code = url.searchParams.get("code");
+    const returnedState = url.searchParams.get("state");
+
+    const cleanCallbackUrl = () => {
+      window.history.replaceState({}, document.title, "/");
+    };
+
+    const restore = async () => {
+      if (isCallback) {
+        if (error) {
+          sessionStorage.removeItem(VERIFIER_KEY);
+          sessionStorage.removeItem(STATE_KEY);
+          cleanCallbackUrl();
+          if (alive) setMessage("Deriv login was cancelled or not approved.");
+          return;
+        }
+        const expectedState = sessionStorage.getItem(STATE_KEY);
+        const verifier = sessionStorage.getItem(VERIFIER_KEY);
+        if (!code || !returnedState || !expectedState || returnedState !== expectedState || !verifier) {
+          cleanCallbackUrl();
+          if (alive) setMessage("We could not verify this login. Please try again.");
+          return;
+        }
+        sessionStorage.removeItem(STATE_KEY);
+        sessionStorage.removeItem(VERIFIER_KEY);
+        cleanCallbackUrl();
+        if (alive) setBusy(true);
+        try {
+          const clientId = getClientId();
+          if (!clientId) throw new Error("Deriv login is not configured for this website yet.");
+          const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/deriv-oauth-exchange`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT_URI }),
+          });
+          const result = await response.json();
+          if (!response.ok || !result?.access_token) {
+            throw new Error(result?.error || "Deriv could not complete the login.");
+          }
+          await finishLogin(result.access_token, Number(result.expires_in) || 3600);
+        } catch (caught) {
+          if (alive) setMessage(caught instanceof Error ? caught.message : "Login could not be completed.");
+        } finally {
+          if (alive) setBusy(false);
+        }
+        return;
+      }
+
+      const session = readSession();
+      if (session) {
+        try {
+          const available = await loadAccounts(session.access_token);
+          if (!alive) return;
+          setAccounts(available);
+          setSelectedAccount(available[0]?.account_id || available[0]?.loginid || "");
+          setConnected(true);
+        } catch {
+          sessionStorage.removeItem(TOKEN_KEY);
+        }
+      }
+    };
+
+    void restore();
+    return () => { alive = false; };
   }, []);
 
-  async function login(event: FormEvent) {
-    event.preventDefault();
-    if (!supabase) { setMessage("Login setup is incomplete. Add the Supabase publishable key to the website settings."); return; }
-    setBusy(true); setMessage("");
-    const { error } = await supabase.auth.signInWithOtp({
-      email: email.trim(),
-      options: { emailRedirectTo: window.location.origin, shouldCreateUser: true },
-    });
-    setBusy(false);
-    setMessage(error ? error.message : "Check your email for your secure login link.");
+  async function login() {
+    const clientId = getClientId();
+    if (!clientId) {
+      setMessage("Deriv Login is not configured yet. Please contact the TRICKER administrator.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      const verifier = randomToken(48);
+      const state = randomToken(32);
+      const challenge = await createChallenge(verifier);
+      sessionStorage.setItem(VERIFIER_KEY, verifier);
+      sessionStorage.setItem(STATE_KEY, state);
+      const params = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: REDIRECT_URI,
+        scope: "trade",
+        state,
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+      });
+      window.location.assign(`https://auth.deriv.com/oauth2/auth?${params.toString()}`);
+    } catch {
+      setBusy(false);
+      setMessage("Could not start Deriv Login. Please try again.");
+    }
   }
 
-  async function logout() {
-    if (supabase) await supabase.auth.signOut();
-    setUser(null);
+  function logout() {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(VERIFIER_KEY);
+    sessionStorage.removeItem(STATE_KEY);
+    setAccounts([]);
+    setSelectedAccount("");
+    setConnected(false);
+    setMessage("");
   }
 
-  return <>
-    {user
-      ? <button className="account-button" onClick={logout}>Logout</button>
-      : <button className="account-button" onClick={() => { setOpen(true); setMessage(""); }}>Login</button>}
-    {open && <div className="login-backdrop" onClick={() => setOpen(false)}>
-      <section className="login-card" role="dialog" aria-modal="true" aria-labelledby="tricker-login-title" onClick={event => event.stopPropagation()}>
-        <button className="login-close" onClick={() => setOpen(false)} aria-label="Close">×</button>
-        <span className="eyebrow">WELCOME TO TRICKER</span>
-        <h2 id="tricker-login-title">Login</h2>
-        <p>Enter your email and we will send you a secure sign-in link.</p>
-        <form onSubmit={login}>
-          <label>Email address<input type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" /></label>
-          <button className="primary active" type="submit" disabled={busy}>{busy ? "Sending..." : "Send login link"}</button>
-        </form>
-        {message && <p className="login-message" role="status">{message}</p>}
-        <small>Your sign-in is handled securely by Supabase.</small>
-      </section>
-    </div>}
-  </>;
+  return (
+    <div className="deriv-auth-control">
+      {connected ? (
+        <>
+          {accounts.length > 0 && (
+            <select
+              className="deriv-account-select"
+              aria-label="Deriv account"
+              value={selectedAccount}
+              onChange={(event) => setSelectedAccount(event.target.value)}
+            >
+              {accounts.map((account, index) => {
+                const id = account.account_id || account.loginid || String(index);
+                const kind = account.account_type === "real" ? "Real" : "Demo";
+                return <option key={id} value={id}>{kind} · {id} · {account.currency || "USD"}</option>;
+              })}
+            </select>
+          )}
+          <button className="account-button" onClick={logout}>Logout</button>
+        </>
+      ) : (
+        <button className="account-button" onClick={login} disabled={busy}>
+          {busy ? "Connecting..." : "Login"}
+        </button>
+      )}
+      {message && <span className="deriv-auth-message" role="status">{message}</span>}
+    </div>
+  );
 }
