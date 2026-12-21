@@ -34,6 +34,13 @@ function App() {
   const [recentMatch, setRecentMatch] = useState<string[]>([]);
   const [thresholdDigit, setThresholdDigit] = useState(5);
   const [matchDigit, setMatchDigit] = useState(0);
+  const [showMoreParity, setShowMoreParity] = useState(false);
+  const [showMoreThreshold, setShowMoreThreshold] = useState(false);
+  const [showMoreMatch, setShowMoreMatch] = useState(false);
+  const thresholdDigitRef = useRef(thresholdDigit);
+  const matchDigitRef = useRef(matchDigit);
+  thresholdDigitRef.current = thresholdDigit;
+  matchDigitRef.current = matchDigit;
   const appId = import.meta.env.VITE_DERIV_APP_ID ?? "";
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
   const [paused, setPaused] = useState(false);
@@ -43,7 +50,6 @@ function App() {
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
   const [journal, setJournal] = useState<JournalEntry[]>([]);
-  const [journalNote, setJournalNote] = useState("");
   const clientRef = useRef<DerivTickClient | null>(null);
   const runtimesRef = useRef(new Map<string, Runtime>());
 
@@ -150,19 +156,19 @@ function App() {
         <div className="analyzer-legend"><span><i className="rank-green"/> Most frequent</span><span><i className="rank-blue"/> Second</span><span><i className="rank-yellow"/> Second least</span><span><i className="rank-red"/> Least frequent</span></div>
       </section>
       <section className="analyzer-card analysis-section">
-        <div className="analysis-title"><div><small>EVEN / ODD</small><h2>Even/Odd</h2></div><button className="more-button" onClick={()=>setRecentParity(items=>items.slice(-20))}>More</button></div>
+        <div className="analysis-title"><div><small>EVEN / ODD</small><h2>Even/Odd</h2></div><button className="more-button" onClick={()=>setShowMoreParity(v=>!v)}>{showMoreParity?"Less":"More"}</button></div>
         <div className="analysis-pair">
           <div className="analysis-stat"><div><span>Even</span><b>{parity?.counts.EVEN.toLocaleString() ?? "—"} <small>{parity?parity.percentages.EVEN.toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="even-fill" style={{width:(parity?.percentages.EVEN ?? 0)+"%"}}/></div></div>
           <div className="analysis-stat"><div><span>Odd</span><b>{parity?.counts.ODD.toLocaleString() ?? "—"} <small>{parity?parity.percentages.ODD.toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="odd-fill" style={{width:(parity?.percentages.ODD ?? 0)+"%"}}/></div></div>
         </div>
-        <div className="recent-line"><span>Recent E/O</span><div className="mini-circles">{recentParity.slice().reverse().map((v,i)=><i key={i} className={v==="E"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
+        <div className="recent-line"><span>Recent E/O</span><div className="mini-circles">{recentParity.slice(showMoreParity?-100:-10).reverse().map((v,i)=><i key={i} className={v==="E"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
       </section>
       <section className="analyzer-card analysis-section">
         <div className="analysis-title"><div><small>THRESHOLD DISTRIBUTION</small><h2>Over/Under</h2></div><label className="threshold-control">Threshold <select value={thresholdDigit} onChange={e=>setThresholdDigit(Number(e.target.value))}>{[1,2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
         <div className="analysis-triple">
           {[{name:"Under",count:underCount,color:"even-fill"},{name:"Equal",count:equalCount,color:"equal-fill"},{name:"Over",count:overCount,color:"odd-fill"}].map(item=><div className="analysis-stat" key={item.name}><div><span>{item.name}</span><b>{item.count.toLocaleString()} <small>{total?(item.count/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className={item.color} style={{width:(total?item.count/total*100:0)+"%"}}/></div></div>)}
         </div>
-        <div className="recent-line"><span>Recent U/E/O</span><div className="mini-circles">{recentThreshold.slice().reverse().map((v,i)=><i key={i} className={v==="U"?"recent-even":v==="E"?"recent-equal":"recent-odd"}>{v}</i>)}</div></div>
+        <div className="recent-line"><span>Recent U/E/O</span><div className="mini-circles">{recentThreshold.slice(showMoreThreshold?-100:-10).reverse().map((v,i)=><i key={i} className={v==="U"?"recent-even":v==="E"?"recent-equal":"recent-odd"}>{v}</i>)}</div></div>
       </section>
       <section className="analyzer-card analysis-section">
         <div className="analysis-title"><div><small>DIGIT COMPARISON</small><h2>Matches/Differs</h2></div><label className="threshold-control">Match digit <select value={matchDigit} onChange={e=>setMatchDigit(Number(e.target.value))}>{Array.from({length:10},(_,n)=><option key={n} value={n}>{n}</option>)}</select></label></div>
@@ -170,7 +176,7 @@ function App() {
           <div className="analysis-stat"><div><span>Matches · {matchDigit}</span><b>{matchCount.toLocaleString()} <small>{total?(matchCount/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="even-fill" style={{width:(total?matchCount/total*100:0)+"%"}}/></div></div>
           <div className="analysis-stat"><div><span>Differs</span><b>{(total-matchCount).toLocaleString()} <small>{total?((total-matchCount)/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="odd-fill" style={{width:(total?(total-matchCount)/total*100:0)+"%"}}/></div></div>
         </div>
-        <div className="recent-line"><span>Recent M/D</span><div className="mini-circles">{recentMatch.slice().reverse().map((v,i)=><i key={i} className={v==="M"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
+        <div className="recent-line"><span>Recent M/D</span><div className="mini-circles">{recentMatch.slice(showMoreMatch?-100:-10).reverse().map((v,i)=><i key={i} className={v==="M"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
       </section>
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
