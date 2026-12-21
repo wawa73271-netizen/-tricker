@@ -1,9 +1,9 @@
 import type { DigitSide, OverUnderSide } from "./deriv-trading";
 
-export type StrategyStreak = { side: DigitSide | OverUnderSide | null; count: number };
+export type StrategyStreak<T extends DigitSide | OverUnderSide = DigitSide | OverUnderSide> = { side: T | null; count: number };
 type Decision<T extends DigitSide | OverUnderSide> = {
   lockedSide: T | null;
-  streak: StrategyStreak;
+  streak: StrategyStreak<T>;
   shouldBuy: boolean;
 };
 
