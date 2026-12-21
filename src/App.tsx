@@ -118,7 +118,7 @@ function App() {
         const side = directionLockRef.current ?? "EVEN";
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
-        setTradeRecords(previous => [{ contractId, side, stake: stakeValue, status: "OPEN" }, ...previous].slice(0, 100));
+        setTradeRecords(previous => [{ contractId, side, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
         setAccountNotice("Purchase confirmed · #" + contractId);
       },
       onContract: (contract) => {
