@@ -23,6 +23,7 @@ type ExecutionSettings = {
   tradeType: string;
   digitContract: string;
   contractSide: string;
+  purchasesPerSignal: number;
 };
 type TradeStats = {
   purchases: number;
@@ -51,7 +52,10 @@ function createRuntime(windowSize = 1_000): Runtime {
 }
 function App() {
   const [activeTab, setActiveTab] = useState<"builder" | "analyzer">("builder");
-  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both" });
+  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", purchasesPerSignal: 1 });
+  const [executionMode, setExecutionMode] = useState<"FAST" | "NORMAL">("FAST");
+  const executionModeRef = useRef<"FAST" | "NORMAL">("FAST");
+  executionModeRef.current = executionMode;
   const executionSettingsRef = useRef(executionSettings);
   executionSettingsRef.current = executionSettings;
   const [tradeStats, setTradeStats] = useState<TradeStats>({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 });
@@ -86,8 +90,6 @@ function App() {
   const parityStreakRef = useRef<{ side: DigitSide | null; count: number }>({ side: null, count: 0 });
   const runningRef = useRef(false);
   const pausedRef = useRef(false);
-  const purchaseBusyRef = useRef(false);
-  const purchasesThisRunRef = useRef(0);
   const [paused, setPaused] = useState(false);
   const [runActive, setRunActive] = useState(false);
   const feedWantedRef = useRef(false);
@@ -114,8 +116,7 @@ function App() {
         if (message) setAccountNotice(message);
       },
       onBalance: (value, currency) => setAccountBalance({ value, currency }),
-      onPurchase: ({ contractId, buyPrice }) => {
-        const side = directionLockRef.current ?? "EVEN";
+      onPurchase: ({ contractId, buyPrice, side }) => {
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
         setTradeRecords(previous => [{ contractId, side, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
@@ -232,7 +233,7 @@ function App() {
     }
     const nextCount = parityStreakRef.current.side === currentSide ? parityStreakRef.current.count + 1 : 1;
     parityStreakRef.current = { side: currentSide, count: nextCount };
-    if (nextCount !== settings.entryCount || purchaseBusyRef.current || purchasesThisRunRef.current >= 7) return;
+    if (nextCount !== settings.entryCount) return;
     if (settings.entryCount === 2) {
       const values = runtime.window.values;
       const ten = values.slice(-10);
@@ -249,11 +250,30 @@ function App() {
       setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing.");
       return;
     }
-    purchaseBusyRef.current = true;
-    void client.buyEvenOdd(lockedSide, executionSettingsRef.current.stake, market)
-      .then(() => { purchasesThisRunRef.current += 1; })
-      .catch((error) => setAccountNotice(error instanceof Error ? error.message : "Deriv purchase could not be completed."))
-      .finally(() => { purchaseBusyRef.current = false; });
+    const signalSettings = executionSettingsRef.current;
+    const quantity = Math.max(1, Math.min(100, Math.floor(signalSettings.purchasesPerSignal || 1)));
+    const mode = executionModeRef.current;
+    const runSignalPurchases = async () => {
+      if (mode === "FAST") {
+        const results = await Promise.allSettled(Array.from({ length: quantity }, () =>
+          client.buyEvenOdd(lockedSide, signalSettings.stake, market)
+        ));
+        const failed = results.filter(result => result.status === "rejected").length;
+        if (failed) setAccountNotice(failed + " of " + quantity + " purchases failed for this signal.");
+      } else {
+        for (let index = 0; index < quantity; index += 1) {
+          if (!runningRef.current || pausedRef.current) break;
+          try {
+            const contractId = await client.buyEvenOdd(lockedSide, signalSettings.stake, market);
+            await client.waitForContractSettlement(contractId);
+          } catch (error) {
+            setAccountNotice(error instanceof Error ? error.message : "Deriv purchase could not be completed.");
+            break;
+          }
+        }
+      }
+    };
+    void runSignalPurchases().catch(error => setAccountNotice(error instanceof Error ? error.message : "Purchase batch failed."));
   };
 
   const showRuntime = (runtime: Runtime) => {
@@ -422,7 +442,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} />
+    <TradingSidebar executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} />
     </div>
   );
 }
@@ -437,6 +457,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
   const [stake,setStake] = useState(String(initialSettings.stake));
   const [target,setTarget] = useState(String(initialSettings.profitTarget));
   const [stopLoss,setStopLoss] = useState(String(initialSettings.lossLimit));
+  const [purchasesPerSignal,setPurchasesPerSignal] = useState(String(initialSettings.purchasesPerSignal));
   const [entryRule,setEntryRule] = useState(initialSettings.entryCount === 2 ? "2 consecutive opposite results (confirmed by 10/50-tick trend)" : initialSettings.entryCount + " consecutive opposite results");
   const [sellRule,setSellRule] = useState("At contract expiry");
   const [restartRule,setRestartRule] = useState("Continue after result");
@@ -472,6 +493,8 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
           <label>Stake (USD) <input type="number" min="0.35" step="0.01" value={stake} onChange={e=>{setStake(e.target.value);setSaved(false)}} /></label>
           <label>Profit target (USD) <input type="number" min="0" step="0.01" value={target} onChange={e=>{setTarget(e.target.value);setSaved(false)}} /></label>
           <label>Loss limit (USD) <input type="number" min="0" step="0.01" value={stopLoss} onChange={e=>{setStopLoss(e.target.value);setSaved(false)}} /></label>
+          <label>Purchases per signal <select value={purchasesPerSignal} onChange={e=>{setPurchasesPerSignal(e.target.value);setSaved(false)}}>{[1,2,3,4,5,7,10,15,20].map(value=><option key={value} value={value}>{value} {value===1?"purchase":"purchases"}</option>)}</select></label>
+          <p className="builder-help">Each valid signal can initiate this many purchases. FAST starts the purchases concurrently; NORMAL waits for each contract to settle before starting the next purchase in that signal's batch.</p>
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
       </>}
@@ -480,7 +503,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div></article>}
       {section==="Utility" && <article className="builder-card wide-card"><h3>Utility</h3><div className="builder-rule"><b>Reset setup</b><p>Restore the recommended starting values for the Even / Odd strategy.</p><button className="builder-action" onClick={quickStrategy}>Reset to quick strategy</button></div></article>}
-      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0)return;const entryCount:2|3|4=entryRule.startsWith("2")?2:entryRule.startsWith("4")?4:3;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,tradeType,digitContract,contractSide});setSaved(true);}}>Save setup</button></div>
+      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryCount:2|3|4=entryRule.startsWith("2")?2:entryRule.startsWith("4")?4:3;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,tradeType,digitContract,contractSide,purchasesPerSignal:quantity});setSaved(true);}}>Save setup</button></div>
     </div>
   </section>;
 }
@@ -488,20 +511,20 @@ export default App;
 
 
 type SidebarProps = {
+  executionMode: "FAST" | "NORMAL"; onExecutionModeChange: (mode: "FAST" | "NORMAL") => void;
   collapsed: boolean; onToggleCollapse: () => void;
   feedStatus: FeedStatus; running: boolean; paused: boolean; onRun: () => void; onPause: () => void;
   onResume: () => void; onStop: () => void; journal: JournalEntry[]; onReset: () => void;
   tradeStats: TradeStats; tradeRecords: TradeRecord[];
 };
-function TradingSidebar({collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords}:SidebarProps) {
+function TradingSidebar({executionMode,onExecutionModeChange,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
-  const [fastExecution,setFastExecution] = useState(true);
   const active = running;
   return <aside className={`trade-sidebar${collapsed ? " is-collapsed" : ""}`}>
     <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "‹" : "›"}<span>{collapsed ? "Expand" : "Collapse"}</span></button>
     <div className="sidebar-controls">
       <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
-      <button className="execution-setting" onClick={()=>setFastExecution(value=>!value)} aria-label="Change execution speed"><small>Execution</small><b>{fastExecution?"FAST":"NORMAL"}</b><span className={"execution-switch "+(fastExecution?"is-fast":"")}><i/></span></button>
+      <button className="execution-setting" onClick={()=>onExecutionModeChange(executionMode==="FAST"?"NORMAL":"FAST")} aria-label="Change execution speed"><small>Execution</small><b>{executionMode}</b><span className={"execution-switch "+(executionMode==="FAST"?"is-fast":"")}><i/></span></button>
     </div>
     <div className="sidebar-tabs">
       <button className={tab==="summary"?"selected":""} onClick={()=>setTab("summary")}>Summary</button>
