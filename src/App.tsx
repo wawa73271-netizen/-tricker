@@ -30,8 +30,8 @@ type JournalEntry = {
 function createRuntime(): Runtime {
   return {
     window: new TickWindow(),
-    parity: new TransitionTracker(),
-    threshold: new TransitionTracker(),
+    parity: new TransitionTracker<"EVEN" | "ODD">(),
+    threshold: new TransitionTracker<"OVER_4" | "UNDER_5">(),
     candle: new MinuteCandle(),
     parityTouches: new TouchCounter(),
     thresholdTouches: new TouchCounter(),
@@ -39,7 +39,6 @@ function createRuntime(): Runtime {
 }
 function App() {
   const [market, setMarket] = useState("R_50");
-  const [mode, setMode] = useState<"OBSERVE" | "DEMO">("OBSERVE");
   const [appId, setAppId] = useState(import.meta.env.VITE_DERIV_APP_ID ?? "");
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
   const [feedMessage, setFeedMessage] = useState("");
@@ -157,7 +156,6 @@ function App() {
 
       <section className="intro">
         <div><p className="eyebrow">STANDALONE MARKET INTELLIGENCE</p><h1>Read the imbalance.<br/><em>Measure the transition.</em></h1><p className="muted">A 1,000-consecutive-tick framework for Even/Odd and Over 4/Under 5.</p></div>
-        <div className="mode-switch"><button className={mode === "OBSERVE" ? "selected" : ""} onClick={() => setMode("OBSERVE")}>Observe</button><button className={mode === "DEMO" ? "selected" : ""} onClick={() => setMode("DEMO")}>Demo journal</button></div>
       </section>
 
       <section className="toolbar panel">
@@ -216,7 +214,7 @@ function App() {
   );
 }
 
-function formatPair(percentages: Record<string, number>) {
+function formatPair<T extends string>(percentages: Record<T, number>) {
   const values = Object.values(percentages);
   return values.map((value) => value.toFixed(1) + "%").join(" / ");
 }
