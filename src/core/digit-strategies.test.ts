@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { evaluateEvenOddEntry, evaluateOverUnderEntry, type StrategyStreak } from "./digit-strategies";
+import type { DigitSide, OverUnderSide } from "./deriv-trading";
 
-const empty: StrategyStreak = { side: null, count: 0 };
+const emptyEO: StrategyStreak<DigitSide> = { side: null, count: 0 };
+const emptyOU: StrategyStreak<OverUnderSide> = { side: null, count: 0 };
 
 describe("independent digit entry strategies", () => {
   it("locks Even/Odd to its own leader and signals after the configured opposite streak", () => {
     const first = evaluateEvenOddEntry({
-      digit: 1, entryCount: 3, selectedSide: null, lockedSide: null, streak: empty,
+      digit: 1, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyEO,
       ready: true, leader: "EVEN", values: Array(100).fill(2),
     });
     expect(first.lockedSide).toBe("EVEN");
@@ -24,11 +26,11 @@ describe("independent digit entry strategies", () => {
 
   it("keeps Over/Under direction and streak independent from Even/Odd", () => {
     const evenOdd = evaluateEvenOddEntry({
-      digit: 1, entryCount: 3, selectedSide: null, lockedSide: null, streak: empty,
+      digit: 1, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyEO,
       ready: true, leader: "EVEN", values: Array(100).fill(2),
     });
     const overUnder = evaluateOverUnderEntry({
-      digit: 8, entryCount: 3, selectedSide: null, lockedSide: null, streak: empty,
+      digit: 8, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyOU,
       ready: true, leader: "UNDER_5", values: Array(100).fill(1),
     });
     expect(evenOdd.lockedSide).toBe("EVEN");
