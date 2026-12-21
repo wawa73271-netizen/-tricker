@@ -11,14 +11,15 @@ export default function AuthControl() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
     let alive = true;
-    supabase.auth.getSession().then(({ data }) => {
+    client.auth.getSession().then(({ data }) => {
       if (!alive) return;
       setUser(data.session?.user ?? null);
-      if (data.session?.user) void supabase.from("profiles").upsert({ user_id: data.session.user.id }, { onConflict: "user_id" });
+      if (data.session?.user) void client.from("profiles").upsert({ user_id: data.session.user.id }, { onConflict: "user_id" });
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data } = client.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
       if (session?.user) void supabase.from("profiles").upsert({ user_id: session.user.id }, { onConflict: "user_id" });
     });
