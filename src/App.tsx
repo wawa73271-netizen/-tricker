@@ -60,6 +60,7 @@ function App() {
   executionSettingsRef.current = executionSettings;
   const [tradeStats, setTradeStats] = useState<TradeStats>({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 });
   const [tradeRecords, setTradeRecords] = useState<TradeRecord[]>([]);
+  const [pendingPurchaseRequests, setPendingPurchaseRequests] = useState(0);
   const settledContractsRef = useRef(new Set<number>());
   const runProfitRef = useRef(0);
   const unsupportedModeNoticeRef = useRef(false);
@@ -255,11 +256,20 @@ function App() {
     const mode = executionModeRef.current;
     const runSignalPurchases = async () => {
       if (mode === "FAST") {
-        const results = await Promise.allSettled(Array.from({ length: quantity }, () =>
-          client.buyEvenOdd(lockedSide, signalSettings.stake, market)
-        ));
-        const failed = results.filter(result => result.status === "rejected").length;
-        if (failed) setAccountNotice(failed + " of " + quantity + " purchases failed for this signal.");
+        // FAST dispatches every purchase independently. The tick handler is not
+        // held open while Deriv confirmations arrive; each request tracks itself.
+        setPendingPurchaseRequests(previous => previous + quantity);
+        const requests = Array.from({ length: quantity }, async (_, index) => {
+          try {
+            await client.buyEvenOdd(lockedSide, signalSettings.stake, market);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
+            setAccountNotice("FAST purchase " + (index + 1) + "/" + quantity + " failed: " + message);
+          } finally {
+            setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
+          }
+        });
+        void Promise.all(requests);
       } else {
         for (let index = 0; index < quantity; index += 1) {
           if (!runningRef.current || pausedRef.current) break;
@@ -441,7 +451,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} />
+    <TradingSidebar executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} />
     </div>
   );
 }
@@ -493,7 +503,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
           <label>Profit target (USD) <input type="number" min="0" step="0.01" value={target} onChange={e=>{setTarget(e.target.value);setSaved(false)}} /></label>
           <label>Loss limit (USD) <input type="number" min="0" step="0.01" value={stopLoss} onChange={e=>{setStopLoss(e.target.value);setSaved(false)}} /></label>
           <label>Purchases per signal <select value={purchasesPerSignal} onChange={e=>{setPurchasesPerSignal(e.target.value);setSaved(false)}}>{[1,2,3,4,5,7,10,15,20].map(value=><option key={value} value={value}>{value} {value===1?"purchase":"purchases"}</option>)}</select></label>
-          <p className="builder-help">Each valid signal can initiate this many purchases. FAST starts the purchases concurrently; NORMAL waits for each contract to settle before starting the next purchase in that signal's batch.</p>
+          <p className="builder-help">Each valid signal can initiate this many purchases. FAST dispatches all purchases independently and keeps processing new signals while Deriv confirmations arrive in the background. NORMAL waits for each contract to settle before starting the next purchase in that signal's batch. All accepted purchases are confirmed and tracked individually.</p>
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
       </>}
@@ -511,12 +521,13 @@ export default App;
 
 type SidebarProps = {
   executionMode: "FAST" | "NORMAL"; onExecutionModeChange: (mode: "FAST" | "NORMAL") => void;
+  pendingPurchaseRequests: number;
   collapsed: boolean; onToggleCollapse: () => void;
   feedStatus: FeedStatus; running: boolean; paused: boolean; onRun: () => void; onPause: () => void;
   onResume: () => void; onStop: () => void; journal: JournalEntry[]; onReset: () => void;
   tradeStats: TradeStats; tradeRecords: TradeRecord[];
 };
-function TradingSidebar({executionMode,onExecutionModeChange,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords}:SidebarProps) {
+function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const active = running;
   return <aside className={`trade-sidebar${collapsed ? " is-collapsed" : ""}`}>
@@ -536,7 +547,7 @@ function TradingSidebar({executionMode,onExecutionModeChange,collapsed,onToggleC
         <div><b>Total stake</b><span>{tradeStats.totalStake.toFixed(2)} USD</span></div><div><b>Total payout</b><span>{tradeStats.totalPayout.toFixed(2)} USD</span></div><div><b>Purchases</b><span>{tradeStats.purchases}</span></div>
         <div><b>Contracts lost</b><span>{tradeStats.losses}</span></div><div><b>Contracts won</b><span>{tradeStats.wins}</span></div><div><b>Total profit/loss</b><span className={tradeStats.netProfit >= 0 ? "profit-positive" : "profit-negative"}>{tradeStats.netProfit >= 0 ? "+" : ""}{tradeStats.netProfit.toFixed(2)} USD</span></div>
       </div>
-      <p className="sidebar-note">{tradeStats.purchases ? "Live contract activity · " + tradeStats.purchases + " purchase(s)" : "No purchases recorded in this session yet"}</p>
+      <p className="sidebar-note">{pendingPurchaseRequests > 0 ? pendingPurchaseRequests + " purchase request(s) awaiting Deriv confirmation · " : ""}{tradeStats.purchases ? "Confirmed contracts · " + tradeStats.purchases : "No confirmed purchases yet"}</p>
     </div>}
     {tab==="transactions" && <div className="sidebar-tab-content">{tradeRecords.length ? tradeRecords.slice(0,30).map(record=><div className="sidebar-journal-item" key={record.contractId}><b>#{record.contractId} · {record.side}</b><span>{record.stake.toFixed(2)} USD · {record.status}</span>{record.profit !== undefined && <small className={record.profit >= 0 ? "profit-positive" : "profit-negative"}>{record.profit >= 0 ? "+" : ""}{record.profit.toFixed(2)} USD</small>}</div>) : <><strong>No transactions yet</strong><p>Confirmed purchases and settled results will appear here.</p></>}</div>}
     {tab==="journal" && <div className="sidebar-tab-content sidebar-journal">{journal.length ? journal.slice(0,12).map((entry,index)=><div className="sidebar-journal-item" key={entry.time+index}><b>{new Date(entry.time).toLocaleString()}</b><span>{entry.market}</span><small>Even/Odd: {entry.parity}</small></div>) : <><strong>No journal entries yet</strong><p>Your saved observations will appear here.</p></>}</div>}
