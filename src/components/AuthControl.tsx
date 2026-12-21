@@ -41,8 +41,13 @@ function readSession(): { access_token: string; expires_at: number } | null {
     const value = sessionStorage.getItem(TOKEN_KEY);
     if (!value) return null;
     const session = JSON.parse(value) as { access_token: string; expires_at: number };
-    return session.access_token && session.expires_at > Date.now() ? session : null;
+    if (!session.access_token || !Number.isFinite(session.expires_at) || session.expires_at <= Date.now()) {
+      sessionStorage.removeItem(TOKEN_KEY);
+      return null;
+    }
+    return session;
   } catch {
+    sessionStorage.removeItem(TOKEN_KEY);
     return null;
   }
 }
@@ -184,19 +189,25 @@ export default function AuthControl() {
   }
 
   function logout() {
+    // Clear this browser session first. Notify the app so any account-bound
+    // execution controller can immediately block new purchases. Public
+    // market-data observation is intentionally left running.
     sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(VERIFIER_KEY);
     sessionStorage.removeItem(STATE_KEY);
     setAccounts([]);
     setSelectedAccount("");
     setConnected(false);
-    setMessage("");
+    setBusy(false);
+    setMessage("You are signed out. Live market analysis will continue.");
+    window.dispatchEvent(new Event("tricker:account-logout"));
   }
 
   return (
     <div className="deriv-auth-control">
       {connected ? (
         <>
+          <span className="deriv-auth-message" role="status">Deriv account · Signed in</span>
           {accounts.length > 0 && (
             <select
               className="deriv-account-select"
@@ -214,9 +225,12 @@ export default function AuthControl() {
           <button className="account-button" onClick={logout}>Logout</button>
         </>
       ) : (
-        <button className="account-button" onClick={login} disabled={busy}>
-          {busy ? "Connecting..." : "Login"}
-        </button>
+        <>
+          <span className="deriv-auth-message" role="status">Deriv account · Not signed in</span>
+          <button className="account-button" onClick={login} disabled={busy}>
+            {busy ? "Connecting..." : "Login"}
+          </button>
+        </>
       )}
       {message && <span className="deriv-auth-message" role="status">{message}</span>}
     </div>

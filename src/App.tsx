@@ -45,6 +45,7 @@ function App() {
   matchDigitRef.current = matchDigit;
   const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
   const [feedMessage, setFeedMessage] = useState("");
+  const [accountNotice, setAccountNotice] = useState("");
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   const feedWantedRef = useRef(false);
@@ -64,6 +65,17 @@ function App() {
     }
     return runtime;
   };
+  useEffect(() => {
+    const handleAccountLogout = () => {
+      // Account sign-out must never stop the independent public tick feed.
+      // Account-bound trading controllers can subscribe to this same event
+      // and must reject all new purchases after it fires.
+      setAccountNotice("Signed out · Market analysis continues");
+    };
+    window.addEventListener("tricker:account-logout", handleAccountLogout);
+    return () => window.removeEventListener("tricker:account-logout", handleAccountLogout);
+  }, []);
+
   useEffect(() => {
     // Start public market observation automatically. It does not require a
     // Deriv account login and never places a purchase.
@@ -178,7 +190,7 @@ function App() {
     <div className={`app-layout${sidebarCollapsed ? " sidebar-collapsed" : ""}`}><main className="shell workspace-main">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
-        <div className="topbar-actions"><span className="status" title={feedMessage}><i /> {feedStatus.replace("_", " ")}</span><AuthControl /></div>
+        <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data · {feedStatus.replace("_", " ")}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} onMarketChange={changeMarket} /> : <>
