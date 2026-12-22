@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import AuthControl from "./components/AuthControl";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
-import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonSide } from "./core/deriv-trading";
-import { evaluateEvenOddEntry, evaluateOverUnderEntry, evaluateDigitComparisonEntry, type DigitComparisonStreak } from "./core/digit-strategies";
+import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonSide, type DigitComparisonQuote } from "./core/deriv-trading";
+import { evaluateEvenOddEntry, evaluateOverUnderEntry } from "./core/digit-strategies";
 
 const LIVE_EXECUTION_VERIFIED = true;
-const DIGIT_COMPARISON_LIVE_VERIFIED = true;
 
 const MARKETS = [
   { label: "Volatility 10 Index", symbol: "R_10" },
@@ -98,7 +97,10 @@ function App() {
   const evenOddStreakRef = useRef<{ side: DigitSide | null; count: number }>({ side: null, count: 0 });
   const overUnderDirectionLockRef = useRef<OverUnderSide | null>(null);
   const overUnderStreakRef = useRef<{ side: OverUnderSide | null; count: number }>({ side: null, count: 0 });
-  const digitComparisonStreakRef = useRef<DigitComparisonStreak>({ side: null, count: 0 });
+  const digitComparisonSelectionRef = useRef<DigitComparisonQuote | null>(null);
+  const digitComparisonScanStartedRef = useRef(false);
+  const digitComparisonPurchaseStartedRef = useRef(false);
+  const [digitComparisonSelection, setDigitComparisonSelection] = useState<DigitComparisonQuote | null>(null);
   const runningRef = useRef(false);
   const pausedRef = useRef(false);
   const [paused, setPaused] = useState(false);
@@ -210,7 +212,6 @@ function App() {
   const changeWindowSize = (value: number) => {
     const next = Math.max(10, Math.min(100_000, Math.floor(Number.isFinite(value) && value > 0 ? value : 1_000)));
     setWindowSizeInput(String(next));
-    digitComparisonStreakRef.current = { side: null, count: 0 };
     disconnectFeed(); setWindowSize(next); runtimesRef.current.clear();
     const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
     setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]); showRuntime(runtime);
@@ -219,6 +220,105 @@ function App() {
     clientRef.current?.disconnect();
     clientRef.current = null;
   };
+
+  const dispatchDigitComparisonPurchases = async (
+    selection: DigitComparisonQuote,
+    settings: ExecutionSettings,
+    client: DerivTradingClient,
+  ) => {
+    const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
+    const mode = executionModeRef.current;
+    const buyOne = async (index: number) => {
+      // Use the exact ranked quote for the first contract. Additional FAST/NORMAL
+      // purchases obtain fresh quotes for the same locked side and digit.
+      if (index === 0) {
+        try { return await client.buyDigitComparisonFromQuote(selection); }
+        catch { return client.buyDigitComparison(selection.side, selection.digit, settings.stake, market); }
+      }
+      return client.buyDigitComparison(selection.side, selection.digit, settings.stake, market);
+    };
+    if (mode === "FAST") {
+      setPendingPurchaseRequests(previous => previous + quantity);
+      const requests = Array.from({ length: quantity }, async (_, index) => {
+        try { await buyOne(index); }
+        catch (error) {
+          const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
+          setAccountNotice("FAST comparison purchase " + (index + 1) + "/" + quantity + " failed: " + message);
+        } finally {
+          setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
+        }
+      });
+      void Promise.all(requests);
+      return;
+    }
+    for (let index = 0; index < quantity; index += 1) {
+      if (!runningRef.current || pausedRef.current) break;
+      try {
+        const contractId = await buyOne(index);
+        await client.waitForContractSettlement(contractId);
+      } catch (error) {
+        setAccountNotice(error instanceof Error ? error.message : "Comparison purchase could not be completed.");
+        break;
+      }
+    }
+  };
+
+  const prepareDigitComparisonRun = async (runtime: Runtime) => {
+    if (!runningRef.current || pausedRef.current || digitComparisonPurchaseStartedRef.current) return;
+    const existing = digitComparisonSelectionRef.current;
+    const client = tradingRef.current;
+    if (existing) {
+      if (!digitComparisonScanStartedRef.current && client) return;
+      if (!digitComparisonPurchaseStartedRef.current && client && runningRef.current && !pausedRef.current) {
+        digitComparisonPurchaseStartedRef.current = true;
+        await dispatchDigitComparisonPurchases(existing, executionSettingsRef.current, client);
+      }
+      return;
+    }
+    if (digitComparisonScanStartedRef.current || !runtime.window.ready) return;
+    const sample = runtime.window.values.slice(-1_000);
+    if (sample.length !== 1_000) return;
+    if (!client) {
+      setAccountNotice("Sign in to Deriv before running automatic Matches/Differs selection. Market analysis continues.");
+      return;
+    }
+    digitComparisonScanStartedRef.current = true;
+    try {
+      const counts = Array(10).fill(0) as number[];
+      sample.forEach(value => { counts[value] += 1; });
+      const settings = executionSettingsRef.current;
+      const candidates = settings.contractSide === "Both"
+        ? undefined
+        : [{ side: settings.contractSide === "Matches" ? "MATCHES" as const : "DIFFERS" as const, digit: settings.comparisonDigit }];
+      setAccountNotice("Comparing all available Matches/Differs quotes against the latest 1,000 ticks...");
+      const ranked = await client.rankDigitComparisonQuotes(settings.stake, market, counts, candidates);
+      if (!runningRef.current) return;
+      const best = ranked[0];
+      if (!best) throw new Error("Deriv did not return a usable Matches/Differs quote.");
+      digitComparisonSelectionRef.current = best;
+      setDigitComparisonSelection(best);
+      if (best.expectedProfit <= 0) {
+        digitComparisonPurchaseStartedRef.current = true;
+        setAccountNotice("No positive expected-value Matches/Differs quote was found. No purchase was placed. Best estimate: " +
+          best.side + " digit " + best.digit + " · " + (best.estimatedWinProbability * 100).toFixed(1) +
+          "% estimated win · " + best.expectedProfit.toFixed(2) + " expected net per contract.");
+        return;
+      }
+      if (pausedRef.current) {
+        setAccountNotice("Selected " + best.side + " digit " + best.digit + ". Purchases are waiting while paused.");
+        return;
+      }
+      digitComparisonPurchaseStartedRef.current = true;
+      setAccountNotice("Auto-selected " + best.side + " digit " + best.digit + " · estimated win " +
+        (best.estimatedWinProbability * 100).toFixed(1) + "% · expected net " +
+        best.expectedProfit.toFixed(2) + " per contract. Sending configured purchase batch.");
+      await dispatchDigitComparisonPurchases(best, settings, client);
+    } catch (error) {
+      digitComparisonScanStartedRef.current = false;
+      setAccountNotice(error instanceof Error ? error.message : "Automatic Matches/Differs selection failed.");
+    }
+  };
+
   const considerEntry = (digit: number, runtime: Runtime) => {
     if (!runningRef.current || pausedRef.current) return;
     const settings = executionSettingsRef.current;
@@ -238,11 +338,8 @@ function App() {
     }
     const isOverUnder = settings.digitContract === "Over / Under";
     const isDigitComparison = settings.digitContract === "Matches / Differs";
-    if (isDigitComparison && !DIGIT_COMPARISON_LIVE_VERIFIED) {
-      if (!unsupportedModeNoticeRef.current) {
-        unsupportedModeNoticeRef.current = true;
-        setAccountNotice("Digit Comparison is implemented but live purchases remain disabled until its contract and execution tests are verified.");
-      }
+    if (isDigitComparison) {
+      void prepareDigitComparisonRun(runtime);
       return;
     }
     let lockedSide: TradeSide | null = null;
@@ -406,8 +503,11 @@ function App() {
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
     overUnderStreakRef.current = { side: null, count: 0 };
-    digitComparisonStreakRef.current = { side: null, count: 0 };
     runProfitRef.current = 0;
+    digitComparisonSelectionRef.current = null;
+    digitComparisonScanStartedRef.current = false;
+    digitComparisonPurchaseStartedRef.current = false;
+    setDigitComparisonSelection(null);
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
     const settings = executionSettingsRef.current;
@@ -429,6 +529,9 @@ function App() {
     }
     updatePurchaseControl(false, true);
     connectFeed();
+    if (settings.tradeType === "Digits" && settings.digitContract === "Matches / Differs") {
+      void prepareDigitComparisonRun(runtime);
+    }
   };
   const pauseFeed = () => updatePurchaseControl(true, true);
   const resumeFeed = () => updatePurchaseControl(false, true);
@@ -445,7 +548,6 @@ function App() {
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
     overUnderStreakRef.current = { side: null, count: 0 };
-    digitComparisonStreakRef.current = { side: null, count: 0 };
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
@@ -513,6 +615,7 @@ function App() {
           <div className="analysis-stat"><div><span>Matches · {matchDigit}</span><b>{matchCount.toLocaleString()} <small>{total?(matchCount/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="even-fill" style={{width:(total?matchCount/total*100:0)+"%"}}/></div></div>
           <div className="analysis-stat"><div><span>Differs</span><b>{(total-matchCount).toLocaleString()} <small>{total?((total-matchCount)/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="odd-fill" style={{width:(total?(total-matchCount)/total*100:0)+"%"}}/></div></div>
         </div>
+        {digitComparisonSelection && <div className="builder-rule"><b>Last automatic selection</b><p>{digitComparisonSelection.side} · digit {digitComparisonSelection.digit} · estimated win {(digitComparisonSelection.estimatedWinProbability*100).toFixed(1)}% · expected net {digitComparisonSelection.expectedProfit.toFixed(2)} per contract.</p></div>}
         <div className="recent-line"><span>Recent M/D</span><div className="mini-circles">{recentMatch.slice(showMoreMatch?-100:-10).reverse().map((v,i)=><i key={i} className={v==="M"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
       </section>
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
@@ -559,11 +662,11 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
         <article className="builder-card"><h3>1. Trade parameters</h3>
           <label>Market <select value={market} onChange={e=>{onMarketChange(e.target.value);setSaved(false)}}>{MARKETS.map(item=><option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
           <label>Trade type <select value={tradeType} onChange={e=>{setTradeType(e.target.value);setSaved(false)}}><option>Digits</option><option>Rise / Fall</option></select></label>
-          {tradeType==="Digits" && <label>Digit contract <select value={digitContract} onChange={e=>{const next=e.target.value;setDigitContract(next);setContractSide(next==="Matches / Differs"?"Matches":"Both");setSaved(false)}}><option>Even / Odd</option><option>Over / Under</option><option>Matches / Differs</option></select></label>}
-          {tradeType==="Digits" && <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}>{digitContract==="Over / Under" ? <><option value="Both">Both</option><option value="Over 4">Over 4 (digits 5–9)</option><option value="Under 5">Under 5 (digits 0–4)</option></> : digitContract==="Matches / Differs" ? <><option value="Matches">Matches</option><option value="Differs">Differs</option></> : <><option value="Both">Both</option><option>Even</option><option>Odd</option></>}</select></label>}
-          {tradeType==="Digits" && digitContract==="Matches / Differs" && <label>Match digit <select value={matchDigit} onChange={e=>{onMatchDigitChange(Number(e.target.value));setSaved(false)}}>{Array.from({length:10},(_,digit)=><option key={digit} value={digit}>{digit}</option>)}</select></label>}
+          {tradeType==="Digits" && <label>Digit contract <select value={digitContract} onChange={e=>{const next=e.target.value;setDigitContract(next);setContractSide("Both");setSaved(false)}}><option>Even / Odd</option><option>Over / Under</option><option>Matches / Differs</option></select></label>}
+          {tradeType==="Digits" && <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}>{digitContract==="Over / Under" ? <><option value="Both">Both</option><option value="Over 4">Over 4 (digits 5–9)</option><option value="Under 5">Under 5 (digits 0–4)</option></> : digitContract==="Matches / Differs" ? <><option value="Both">Both · Auto select</option><option value="Matches">Matches only</option><option value="Differs">Differs only</option></> : <><option value="Both">Both</option><option>Even</option><option>Odd</option></>}</select></label>}
+          {tradeType==="Digits" && digitContract==="Matches / Differs" && contractSide!=="Both" && <label>Match digit <select value={matchDigit} onChange={e=>{onMatchDigitChange(Number(e.target.value));setSaved(false)}}>{Array.from({length:10},(_,digit)=><option key={digit} value={digit}>{digit}</option>)}</select></label>}
           <label>Analysis sample <select value={sampleSize} onChange={e=>setSampleSize(e.target.value)}><option>1,000 ticks</option></select></label>
-          <p className="builder-help">{digitContract==="Matches / Differs" ? "Digit Comparison uses the selected prediction digit and its recent match/differ pattern; a 2-tick entry also requires 10- and 50-tick confirmation." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment."}</p>
+          <p className="builder-help">{digitContract==="Matches / Differs" ? "Both automatically compares all 20 Matches/Differs contracts using the latest 1,000 ticks and live Deriv payouts, then locks the best positive expected-value side and digit for this run. Matches-only/Differs-only use your selected digit." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment."}</p>
         </article>
         <article className="builder-card"><h3>2. Run once at start</h3><div className="builder-rule"><b>Check market before starting</b><p>Wait for a complete 1,000-tick sample before showing parity and threshold percentages.</p><span className="rule-status">ON · REQUIRED</span></div></article>
         <article className="builder-card"><h3>3. Trade options</h3>
@@ -575,7 +678,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
       </>}
-      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>Choose the pattern to watch before a possible entry.</p><label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results (confirmed by 10/50-tick trend)</option></select></label><div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. Shorter observations do not replace the main sample.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">{digitContract==="Over / Under" ? "Over 4 buys DIGITOVER with barrier 4 (winning digits 5–9); Under 5 buys DIGITUNDER with barrier 5 (winning digits 0–4). The 1,000-tick Over/Under leader locks direction. A 3- or 4-tick opposite-side run triggers a purchase of the locked side. A 2-tick trigger additionally requires the 10- and 50-tick windows and 1,000-tick leader to agree." : digitContract==="Matches / Differs" ? "Matches buys DIGITMATCH using the selected digit as its barrier and wins when the contract-ending digit equals it. Differs buys DIGITDIFF with the same barrier and wins when the ending digit is not that digit. Matches entries trigger after the configured run of non-matching ticks; Differs entries trigger after the configured run of matching ticks. A 2-tick trigger also requires the 10- and 50-tick windows to agree. This branch is enabled after its independent contract mapping and entry-rule tests passed." : "The selected 2-, 3-, or 4-result trigger is applied to new Even / Odd purchases after you save. Rise / Fall remains saved but is not connected to live execution."}</p></article>}
+      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>Choose the pattern to watch before a possible entry.</p>{digitContract!=="Matches / Differs" && <label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results (confirmed by 10/50-tick trend)</option></select></label>}<div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. Shorter observations do not replace the main sample.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">{digitContract==="Over / Under" ? "Over 4 buys DIGITOVER with barrier 4 (winning digits 5–9); Under 5 buys DIGITUNDER with barrier 5 (winning digits 0–4). The 1,000-tick Over/Under leader locks direction. A 3- or 4-tick opposite-side run triggers a purchase of the locked side. A 2-tick trigger additionally requires the 10- and 50-tick windows and 1,000-tick leader to agree." : digitContract==="Matches / Differs" ? "On Run, Both requests live quotes for all 10 DIGITMATCH and all 10 DIGITDIFF barriers. It estimates win probability from the last 1,000 consecutive digits, calculates expected net profit from each actual quote, and selects the highest positive expected-value candidate. The selected side and digit are locked for that run and the configured purchase batch is sent immediately. No invented streak or extra confirmation rule is used. A negative best expected value means no purchase." : "The selected 2-, 3-, or 4-result trigger is applied to new Even / Odd purchases after you save. Rise / Fall remains saved but is not connected to live execution."}</p></article>}
       {section==="Sell conditions (optional)" && <article className="builder-card wide-card"><h3>5. Sell conditions</h3><label>Close rule <select value={sellRule} onChange={e=>{setSellRule(e.target.value);setSaved(false)}}><option>At contract expiry</option><option>When profit target is reached</option><option>When loss limit is reached</option></select></label><div className="builder-rule"><b>Important</b><p>Contract settlement and early selling depend on the contract type supported by Deriv. No sell request is sent from this setup yet.</p></div></article>}
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div><div className="builder-rule"><b>Digit Matches / Differs</b><p>Track how often the selected digit appears. Matches uses DIGITMATCH; Differs uses DIGITDIFF; both send the selected digit as the Deriv barrier.</p></div></article>}
