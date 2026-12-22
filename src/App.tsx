@@ -343,14 +343,7 @@ function App() {
       return;
     }
     let lockedSide: TradeSide | null = null;
-    if (isDigitComparison) {
-      const selectedSide: DigitComparisonSide | null = settings.contractSide === "Matches" ? "MATCHES" : settings.contractSide === "Differs" ? "DIFFERS" : null;
-      if (!selectedSide) return;
-      const decision = evaluateDigitComparisonEntry({ digit, matchDigit: settings.comparisonDigit, selectedSide, entryCount: settings.entryCount, streak: digitComparisonStreakRef.current, values: runtime.window.values });
-      digitComparisonStreakRef.current = decision.streak;
-      if (!decision.shouldBuy) return;
-      lockedSide = selectedSide;
-    } else if (isOverUnder) {
+    if (isOverUnder) {
       const selectedSide: OverUnderSide | null = settings.contractSide === "Over 4" ? "OVER_4" : settings.contractSide === "Under 5" ? "UNDER_5" : null;
       if (!["Both", "Over 4", "Under 5"].includes(settings.contractSide)) return;
       const decision = evaluateOverUnderEntry({
@@ -575,7 +568,6 @@ function App() {
         evenOddStreakRef.current = { side: null, count: 0 };
         overUnderDirectionLockRef.current = null;
         overUnderStreakRef.current = { side: null, count: 0 };
-        digitComparisonStreakRef.current = { side: null, count: 0 };
       }} /> : <>
 
       <section className="analyzer-toolbar">
