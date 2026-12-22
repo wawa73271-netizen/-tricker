@@ -1,11 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { evaluateEvenOddEntry, evaluateOverUnderEntry, type StrategyStreak } from "./digit-strategies";
+import { classifyOverUnderDigit, evaluateEvenOddEntry, evaluateOverUnderEntry, type StrategyStreak } from "./digit-strategies";
 import type { DigitSide, OverUnderSide } from "./deriv-trading";
 
 const emptyEO: StrategyStreak<DigitSide> = { side: null, count: 0 };
 const emptyOU: StrategyStreak<OverUnderSide> = { side: null, count: 0 };
 
 describe("independent digit entry strategies", () => {
+  it("classifies the Over 4 / Under 5 boundary exactly", () => {
+    expect(classifyOverUnderDigit(4)).toBe("UNDER_5");
+    expect(classifyOverUnderDigit(5)).toBe("OVER_4");
+    expect(classifyOverUnderDigit(0)).toBe("UNDER_5");
+    expect(classifyOverUnderDigit(9)).toBe("OVER_4");
+    expect(() => classifyOverUnderDigit(10)).toThrow();
+  });
+
+  it("signals an Over/Under purchase after the configured opposite-side streak", () => {
+    const first = evaluateOverUnderEntry({
+      digit: 2, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyOU,
+      ready: true, leader: "OVER_4", values: Array(100).fill(8),
+    });
+    const second = evaluateOverUnderEntry({
+      digit: 3, entryCount: 3, selectedSide: null, lockedSide: first.lockedSide, streak: first.streak,
+      ready: true, leader: "OVER_4", values: Array(100).fill(8),
+    });
+    const third = evaluateOverUnderEntry({
+      digit: 4, entryCount: 3, selectedSide: null, lockedSide: second.lockedSide, streak: second.streak,
+      ready: true, leader: "OVER_4", values: Array(100).fill(8),
+    });
+    expect(third.lockedSide).toBe("OVER_4");
+    expect(third.shouldBuy).toBe(true);
+  });
   it("locks Even/Odd to its own leader and signals after the configured opposite streak", () => {
     const first = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyEO,
