@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDigitContractSpec } from "./deriv-trading";
+import { getDigitContractSpec, calculateDigitComparisonExpectedValue } from "./deriv-trading";
 
 describe("Deriv digit contract mapping", () => {
   it.each([
@@ -22,5 +22,21 @@ describe("Deriv digit comparison contract mapping", () => {
   it("rejects a missing or invalid comparison digit", () => {
     expect(() => getDigitContractSpec("MATCHES")).toThrow();
     expect(() => getDigitContractSpec("DIFFERS", 10)).toThrow();
+  });
+});
+
+describe("Matches/Differs expected-value calculation", () => {
+  it("uses the observed match frequency for Matches and its complement for Differs", () => {
+    const matches = calculateDigitComparisonExpectedValue("MATCHES", 100, 1_000, 1, 9);
+    const differs = calculateDigitComparisonExpectedValue("DIFFERS", 100, 1_000, 1, 1.2);
+    expect(matches.estimatedWinProbability).toBeCloseTo(0.1);
+    expect(matches.expectedProfit).toBeCloseTo(-0.1);
+    expect(differs.estimatedWinProbability).toBeCloseTo(0.9);
+    expect(differs.expectedProfit).toBeCloseTo(0.08);
+  });
+
+  it("rejects invalid probabilities and quotes", () => {
+    expect(() => calculateDigitComparisonExpectedValue("MATCHES", 1_001, 1_000, 1, 2)).toThrow();
+    expect(() => calculateDigitComparisonExpectedValue("DIFFERS", 100, 1_000, 0, 2)).toThrow();
   });
 });
