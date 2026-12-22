@@ -60,6 +60,26 @@ describe("independent digit entry strategies", () => {
     expect(decision.shouldBuy).toBe(true);
   });
 
+  it("continues counting the gaining-side streak after switching before the trigger", () => {
+    const values = [...Array(175).fill(2), ...Array(25).fill(1)];
+    const first = evaluateEvenOddEntry({
+      digit: 1, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
+      streak: emptyEO, ready: true, leader: "EVEN", values,
+    });
+    const second = evaluateEvenOddEntry({
+      digit: 3, entryCount: 3, selectedSide: null, lockedSide: first.lockedSide,
+      streak: first.streak, ready: true, leader: "ODD", values,
+    });
+    const third = evaluateEvenOddEntry({
+      digit: 5, entryCount: 3, selectedSide: null, lockedSide: second.lockedSide,
+      streak: second.streak, ready: true, leader: "ODD", values,
+    });
+    expect(first.lockedSide).toBe("ODD");
+    expect(first.streak).toEqual({ side: "ODD", count: 1 });
+    expect(second.streak).toEqual({ side: "ODD", count: 2 });
+    expect(third.shouldBuy).toBe(true);
+  });
+
   it("does not change a manually selected Even/Odd direction", () => {
     const values = [...Array(175).fill(2), ...Array(25).fill(1)];
     const decision = evaluateEvenOddEntry({
