@@ -136,13 +136,7 @@ export class DerivTradingClient {
         estimatedWinProbability, expectedProfit, expectedReturn: expectedProfit / askPrice,
       };
     });
-    const settled = await Promise.allSettled(requests);
-    const quotes = settled.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
-    if (!quotes.length) {
-      const failure = settled.find(result => result.status === "rejected");
-      throw new Error(failure?.status === "rejected" && failure.reason instanceof Error
-        ? failure.reason.message : "Deriv did not return any valid Matches/Differs quotes.");
-    }
+    const quotes = await Promise.all(requests);
     return quotes.sort((a, b) => b.expectedProfit - a.expectedProfit);
   }
 
