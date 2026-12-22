@@ -1,4 +1,4 @@
-import type { DigitSide, OverUnderSide } from "./deriv-trading";
+import type { DigitSide, OverUnderSide, DigitComparisonSide } from "./deriv-trading";
 
 export type StrategyStreak<T extends DigitSide | OverUnderSide = DigitSide | OverUnderSide> = { side: T | null; count: number };
 type Decision<T extends DigitSide | OverUnderSide> = {
@@ -75,4 +75,33 @@ export function evaluateOverUnderEntry(input: CommonInput<OverUnderSide>): Decis
     classifyOverUnderDigit,
     (leader): leader is OverUnderSide => leader === "OVER_4" || leader === "UNDER_5",
   );
+}
+
+
+export type DigitComparisonStreak = { side: "OPPOSITE" | null; count: number };
+export type DigitComparisonDecision = { streak: DigitComparisonStreak; shouldBuy: boolean };
+
+/**
+ * Trigger a selected Matches/Differs contract after the configured run of
+ * the opposite outcome. MATCHES: consecutive non-matching digits.
+ * DIFFERS: consecutive matching digits.
+ */
+export function evaluateDigitComparisonEntry(input: {
+  digit: number;
+  matchDigit: number;
+  selectedSide: DigitComparisonSide;
+  entryCount: 2 | 3 | 4;
+  streak: DigitComparisonStreak;
+}): DigitComparisonDecision {
+  if (!Number.isInteger(input.digit) || input.digit < 0 || input.digit > 9) {
+    throw new RangeError("Tick digit must be an integer from 0 to 9.");
+  }
+  if (!Number.isInteger(input.matchDigit) || input.matchDigit < 0 || input.matchDigit > 9) {
+    throw new RangeError("Comparison digit must be an integer from 0 to 9.");
+  }
+  const isMatch = input.digit === input.matchDigit;
+  const isOppositeOutcome = input.selectedSide === "MATCHES" ? !isMatch : isMatch;
+  if (!isOppositeOutcome) return { streak: { side: null, count: 0 }, shouldBuy: false };
+  const count = input.streak.side === "OPPOSITE" ? input.streak.count + 1 : 1;
+  return { streak: { side: "OPPOSITE", count }, shouldBuy: count === input.entryCount };
 }
