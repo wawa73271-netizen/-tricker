@@ -6,7 +6,6 @@ type Decision<T extends DigitSide | OverUnderSide> = {
   streak: StrategyStreak<T>;
   shouldBuy: boolean;
 };
-
 type CommonInput<T extends DigitSide | OverUnderSide> = {
   digit: number;
   entryCount: 2 | 3 | 4;
@@ -32,10 +31,33 @@ function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
   return hasLead(ten) && hasLead(fifty) && leader === lockedSide;
 }
 
+/**
+ * A safety veto, not a direction switch: pause a 3/4-streak entry only when
+ * all three recent windows (200/100/50) show the locked side losing share
+ * from the older half to the newer half. The 1,000-tick lock remains intact.
+ */
+function hasConfirmedParityReversal(
+  lockedSide: DigitSide,
+  values: readonly number[],
+): boolean {
+  for (const size of [200, 100, 50]) {
+    const window = values.slice(-size);
+    if (window.length < size) return false;
+    const midpoint = size / 2;
+    const older = window.slice(0, midpoint);
+    const newer = window.slice(midpoint);
+    const share = (digits: readonly number[]) =>
+      digits.filter(digit => (digit % 2 === 0 ? "EVEN" : "ODD") === lockedSide).length / digits.length;
+    if (!(share(newer) < share(older))) return false;
+  }
+  return true;
+}
+
 function evaluate<T extends DigitSide | OverUnderSide>(
   input: CommonInput<T>,
   classify: (digit: number) => T,
   validLeader: (leader: CommonInput<T>["leader"]) => leader is T,
+  options: { guardParityReversal?: boolean } = {},
 ): Decision<T> {
   let lockedSide = input.selectedSide ?? input.lockedSide;
   if (!lockedSide && input.ready && validLeader(input.leader)) lockedSide = input.leader;
@@ -48,17 +70,30 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   const count = input.streak.side === currentSide ? input.streak.count + 1 : 1;
   const streak = { side: currentSide, count };
   if (count !== input.entryCount) return { lockedSide, streak, shouldBuy: false };
-  const shouldBuy = input.entryCount !== 2 ||
-    confirmTwoTickEntry(lockedSide, input.values, input.leader, classify);
-  return { lockedSide, streak, shouldBuy };
+
+  if (input.entryCount === 2) {
+    return {
+      lockedSide,
+      streak,
+      shouldBuy: confirmTwoTickEntry(lockedSide, input.values, input.leader, classify),
+    };
+  }
+
+  // Keep the configured 3/4 opposite-streak trigger, but veto it when the
+  // 200/100/50 windows all show deterioration in the locked parity.
+  const reversal = options.guardParityReversal === true &&
+    (lockedSide === "EVEN" || lockedSide === "ODD") &&
+    hasConfirmedParityReversal(lockedSide, input.values);
+  return { lockedSide, streak, shouldBuy: !reversal };
 }
 
-/** Original Even/Odd direction and entry rules, isolated from Over/Under. */
+/** Original Even/Odd direction lock and opposite-streak entry rules. */
 export function evaluateEvenOddEntry(input: CommonInput<DigitSide>): Decision<DigitSide> {
   return evaluate(
     input,
     digit => digit % 2 === 0 ? "EVEN" : "ODD",
     (leader): leader is DigitSide => leader === "EVEN" || leader === "ODD",
+    { guardParityReversal: true },
   );
 }
 
@@ -77,15 +112,10 @@ export function evaluateOverUnderEntry(input: CommonInput<OverUnderSide>): Decis
   );
 }
 
-
 export type DigitComparisonStreak = { side: "OPPOSITE" | null; count: number };
 export type DigitComparisonDecision = { streak: DigitComparisonStreak; shouldBuy: boolean };
 
-/**
- * Trigger a selected Matches/Differs contract after the configured run of
- * the opposite outcome. MATCHES: consecutive non-matching digits.
- * DIFFERS: consecutive matching digits.
- */
+/** Trigger Matches/Differs after the configured run of the opposite outcome. */
 export function evaluateDigitComparisonEntry(input: {
   digit: number;
   matchDigit: number;
