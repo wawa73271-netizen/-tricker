@@ -248,7 +248,7 @@ function App() {
     if (isDigitComparison) {
       const selectedSide: DigitComparisonSide | null = settings.contractSide === "Matches" ? "MATCHES" : settings.contractSide === "Differs" ? "DIFFERS" : null;
       if (!selectedSide) return;
-      const decision = evaluateDigitComparisonEntry({ digit, matchDigit: settings.comparisonDigit, selectedSide, entryCount: settings.entryCount, streak: digitComparisonStreakRef.current });
+      const decision = evaluateDigitComparisonEntry({ digit, matchDigit: settings.comparisonDigit, selectedSide, entryCount: settings.entryCount, streak: digitComparisonStreakRef.current, values: runtime.window.values });
       digitComparisonStreakRef.current = decision.streak;
       if (!decision.shouldBuy) return;
       lockedSide = selectedSide;
@@ -563,7 +563,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
           {tradeType==="Digits" && <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}>{digitContract==="Over / Under" ? <><option value="Both">Both</option><option value="Over 4">Over 4 (digits 5–9)</option><option value="Under 5">Under 5 (digits 0–4)</option></> : digitContract==="Matches / Differs" ? <><option value="Matches">Matches</option><option value="Differs">Differs</option></> : <><option value="Both">Both</option><option>Even</option><option>Odd</option></>}</select></label>}
           {tradeType==="Digits" && digitContract==="Matches / Differs" && <label>Comparison digit <select value={comparisonDigit} onChange={e=>{setComparisonDigit(e.target.value);setSaved(false)}}>{Array.from({length:10},(_,digit)=><option key={digit} value={digit}>{digit}</option>)}</select></label>}
           <label>Analysis sample <select value={sampleSize} onChange={e=>setSampleSize(e.target.value)}><option>1,000 ticks</option></select></label>
-          <p className="builder-help">The strategy uses the same latest 1,000 consecutive ticks for its starting market assessment.</p>
+          <p className="builder-help">{digitContract==="Matches / Differs" ? "Digit Comparison uses the selected prediction digit and its recent match/differ pattern; a 2-tick entry also requires 10- and 50-tick confirmation." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment."}</p>
         </article>
         <article className="builder-card"><h3>2. Run once at start</h3><div className="builder-rule"><b>Check market before starting</b><p>Wait for a complete 1,000-tick sample before showing parity and threshold percentages.</p><span className="rule-status">ON · REQUIRED</span></div></article>
         <article className="builder-card"><h3>3. Trade options</h3>
