@@ -526,7 +526,7 @@ function App() {
     updatePurchaseControl(false, true);
     connectFeed();
     if (settings.tradeType === "Digits" && settings.digitContract === "Matches / Differs") {
-      void prepareDigitComparisonRun(runtime);
+      void prepareDigitComparisonRun();
     }
   };
   const pauseFeed = () => updatePurchaseControl(true, true);
