@@ -265,7 +265,7 @@ function App() {
     }
   };
 
-  const prepareDigitComparisonRun = async (runtime: Runtime) => {
+  const prepareDigitComparisonRun = async () => {
     if (!runningRef.current || pausedRef.current || digitComparisonPurchaseStartedRef.current) return;
     const existing = digitComparisonSelectionRef.current;
     const client = tradingRef.current;
@@ -341,7 +341,7 @@ function App() {
     const isOverUnder = settings.digitContract === "Over / Under";
     const isDigitComparison = settings.digitContract === "Matches / Differs";
     if (isDigitComparison) {
-      void prepareDigitComparisonRun(runtime);
+      void prepareDigitComparisonRun();
       return;
     }
     let lockedSide: TradeSide | null = null;
