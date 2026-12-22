@@ -3,6 +3,11 @@ export type DigitSide = "EVEN" | "ODD";
 export type OverUnderSide = "OVER_4" | "UNDER_5";
 export type DigitComparisonSide = "MATCHES" | "DIFFERS";
 export type TradeSide = DigitSide | OverUnderSide | DigitComparisonSide;
+export type DigitComparisonQuote = {
+  side: DigitComparisonSide; digit: number; proposalId: string;
+  askPrice: number; payout: number; estimatedWinProbability: number;
+  expectedProfit: number; expectedReturn: number;
+};
 export type TradingAccount = { accountId: string; currency: string; accountType: string };
 export type DigitContractSpec = { side: TradeSide; contractType: "DIGITEVEN" | "DIGITODD" | "DIGITOVER" | "DIGITUNDER" | "DIGITMATCH" | "DIGITDIFF"; barrier?: string };
 export function getDigitContractSpec(side: TradeSide, comparisonDigit?: number): DigitContractSpec {
@@ -89,6 +94,77 @@ export class DerivTradingClient {
 
   async buyDigitComparison(side: DigitComparisonSide, comparisonDigit: number, stake: number, symbol: string): Promise<number> {
     return this.buyDigitContract(side, stake, symbol, comparisonDigit);
+  }
+
+  /** Rank candidate contracts using empirical probability from exactly 1,000 ticks and live Deriv quotes. */
+  async rankDigitComparisonQuotes(
+    stake: number, symbol: string, digitCounts: readonly number[],
+    candidates: readonly { side: DigitComparisonSide; digit: number }[] =
+      Array.from({ length: 10 }, (_, digit) => [
+        { side: "MATCHES" as const, digit }, { side: "DIFFERS" as const, digit },
+      ]).flat(),
+  ): Promise<DigitComparisonQuote[]> {
+    if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
+    if (digitCounts.length !== 10 || digitCounts.some(count => !Number.isFinite(count) || count < 0)) {
+      throw new Error("Digit comparison requires ten valid digit counts.");
+    }
+    const sampleSize = digitCounts.reduce((sum, count) => sum + count, 0);
+    if (sampleSize !== 1_000) throw new Error("Digit comparison requires exactly 1,000 consecutive ticks.");
+    const account = this.account;
+    if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
+    const requests = candidates.map(async ({ side, digit }): Promise<DigitComparisonQuote> => {
+      const spec = getDigitContractSpec(side, digit);
+      const response = await this.request("proposal", {
+        proposal: 1, amount: stake, basis: "stake", contract_type: spec.contractType,
+        barrier: spec.barrier, currency: account.currency, duration: 1,
+        duration_unit: "t", underlying_symbol: symbol,
+      });
+      const proposal = response?.proposal;
+      if (!proposal?.id) throw new Error("Deriv did not return a valid quote for " + side + " digit " + digit + ".");
+      if (proposal.contract_type && proposal.contract_type !== spec.contractType) throw new Error("Deriv returned a mismatched contract type.");
+      if (proposal.barrier !== undefined && String(proposal.barrier) !== String(digit)) throw new Error("Deriv returned a mismatched barrier.");
+      const askPrice = Number(proposal.ask_price);
+      const payout = Number(proposal.payout);
+      if (!Number.isFinite(askPrice) || askPrice <= 0 || !Number.isFinite(payout) || payout <= 0) {
+        throw new Error("Deriv returned incomplete pricing for " + side + " digit " + digit + ".");
+      }
+      const matchProbability = digitCounts[digit] / sampleSize;
+      const estimatedWinProbability = side === "MATCHES" ? matchProbability : 1 - matchProbability;
+      const expectedProfit = estimatedWinProbability * payout - askPrice;
+      return {
+        side, digit, proposalId: String(proposal.id), askPrice, payout,
+        estimatedWinProbability, expectedProfit, expectedReturn: expectedProfit / askPrice,
+      };
+    });
+    const settled = await Promise.allSettled(requests);
+    const quotes = settled.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+    if (!quotes.length) {
+      const failure = settled.find(result => result.status === "rejected");
+      throw new Error(failure?.status === "rejected" && failure.reason instanceof Error
+        ? failure.reason.message : "Deriv did not return any valid Matches/Differs quotes.");
+    }
+    return quotes.sort((a, b) => b.expectedProfit - a.expectedProfit);
+  }
+
+  /** Buy the exact quote chosen by the automatic comparison scan. */
+  async buyDigitComparisonFromQuote(quote: DigitComparisonQuote): Promise<number> {
+    if (!quote?.proposalId || !Number.isFinite(quote.askPrice) || quote.askPrice <= 0) throw new Error("The selected Matches/Differs quote is invalid.");
+    if (!this.account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
+    const spec = getDigitContractSpec(quote.side, quote.digit);
+    const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice });
+    const contractId = Number(bought?.buy?.contract_id);
+    if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the selected Matches/Differs purchase.");
+    this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
+    this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout, side: quote.side, contractType: spec.contractType, barrier: spec.barrier });
+    void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
+      .then(result => {
+        if (result?.proposal_open_contract) {
+          this.verifyContractDetails(result.proposal_open_contract);
+          this.onContract(result.proposal_open_contract);
+          this.resolveSettlement(result.proposal_open_contract);
+        }
+      }).catch(() => undefined);
+    return contractId;
   }
 
   private async buyDigitContract(side: TradeSide, stake: number, symbol: string, comparisonDigit?: number): Promise<number> {
