@@ -277,7 +277,7 @@ function App() {
       }
       return;
     }
-    if (digitComparisonScanStartedRef.current || !runtime.window.ready) return;
+    if (digitComparisonScanStartedRef.current) return;
     const sample = digitComparisonHistoryRef.current.slice(-1_000);
     if (sample.length !== 1_000) return;
     if (!client) {
@@ -502,7 +502,6 @@ function App() {
     overUnderDirectionLockRef.current = null;
     overUnderStreakRef.current = { side: null, count: 0 };
     runProfitRef.current = 0;
-    digitComparisonHistoryRef.current = [];
     digitComparisonSelectionRef.current = null;
     digitComparisonScanStartedRef.current = false;
     digitComparisonPurchaseStartedRef.current = false;
@@ -678,7 +677,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
           <label>Profit target (USD) <input type="number" min="0" step="0.01" value={target} onChange={e=>{setTarget(e.target.value);setSaved(false)}} /></label>
           <label>Loss limit (USD) <input type="number" min="0" step="0.01" value={stopLoss} onChange={e=>{setStopLoss(e.target.value);setSaved(false)}} /></label>
           <label>Purchases per signal <select value={purchasesPerSignal} onChange={e=>{setPurchasesPerSignal(e.target.value);setSaved(false)}}>{[1,2,3,4,5,7,10,15,20].map(value=><option key={value} value={value}>{value} {value===1?"purchase":"purchases"}</option>)}</select></label>
-          <p className="builder-help">Each valid signal can initiate this many purchases. FAST dispatches all purchases independently and keeps processing new signals while Deriv confirmations arrive in the background. NORMAL waits for each contract to settle before starting the next purchase in that signal's batch. All accepted purchases are confirmed and tracked individually.</p>
+          <p className="builder-help">This quantity is used for each purchase batch. FAST dispatches all purchases independently; NORMAL waits for each contract to settle before the next purchase. For Matches/Differs, the selected side and digit are priced on Run and this batch is sent immediately once a positive expected-value quote is found. Each contract is confirmed and tracked individually.</p>
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
       </>}
