@@ -92,6 +92,7 @@ export function evaluateDigitComparisonEntry(input: {
   selectedSide: DigitComparisonSide;
   entryCount: 2 | 3 | 4;
   streak: DigitComparisonStreak;
+  values: readonly number[];
 }): DigitComparisonDecision {
   if (!Number.isInteger(input.digit) || input.digit < 0 || input.digit > 9) {
     throw new RangeError("Tick digit must be an integer from 0 to 9.");
@@ -103,5 +104,12 @@ export function evaluateDigitComparisonEntry(input: {
   const isOppositeOutcome = input.selectedSide === "MATCHES" ? !isMatch : isMatch;
   if (!isOppositeOutcome) return { streak: { side: null, count: 0 }, shouldBuy: false };
   const count = input.streak.side === "OPPOSITE" ? input.streak.count + 1 : 1;
-  return { streak: { side: "OPPOSITE", count }, shouldBuy: count === input.entryCount };
+  const recentTen = input.values.slice(-10);
+  const recentFifty = input.values.slice(-50);
+  const confirmed = input.entryCount !== 2 || (
+    recentTen.length === 10 && recentFifty.length === 50 &&
+    recentTen.filter(value => (input.selectedSide === "MATCHES" ? value !== input.matchDigit : value === input.matchDigit)).length > 5 &&
+    recentFifty.filter(value => (input.selectedSide === "MATCHES" ? value !== input.matchDigit : value === input.matchDigit)).length > 25
+  );
+  return { streak: { side: "OPPOSITE", count }, shouldBuy: count === input.entryCount && confirmed };
 }
