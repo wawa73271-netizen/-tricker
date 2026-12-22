@@ -235,7 +235,6 @@ function App() {
       }
       return;
     }
-    unsupportedModeNoticeRef.current = false;
     const isOverUnder = settings.digitContract === "Over / Under";
     const isDigitComparison = settings.digitContract === "Matches / Differs";
     if (isDigitComparison && !DIGIT_COMPARISON_LIVE_VERIFIED) {
@@ -280,6 +279,7 @@ function App() {
       if (!decision.shouldBuy || !decision.lockedSide) return;
       lockedSide = decision.lockedSide;
     }
+    unsupportedModeNoticeRef.current = false;
     if (!lockedSide) return;
     const client = tradingRef.current;
     if (!client) {
@@ -444,6 +444,7 @@ function App() {
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
     overUnderStreakRef.current = { side: null, count: 0 };
+    digitComparisonStreakRef.current = { side: null, count: 0 };
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
