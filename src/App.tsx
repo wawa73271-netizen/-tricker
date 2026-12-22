@@ -227,17 +227,26 @@ function App() {
     selection: DigitComparisonQuote,
     settings: ExecutionSettings,
     client: DerivTradingClient,
+    digitCounts: number[],
   ) => {
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
+    const buyFreshPositiveQuote = async () => {
+      const fresh = await client.rankDigitComparisonQuotes(settings.stake, market, digitCounts, [
+        { side: selection.side, digit: selection.digit },
+      ]);
+      const quote = fresh[0];
+      if (!quote || quote.expectedProfit <= 0) {
+        throw new Error("The locked Matches/Differs candidate no longer has positive expected value at the refreshed Deriv quote.");
+      }
+      return client.buyDigitComparisonFromQuote(quote);
+    };
     const buyOne = async (index: number) => {
-      // Use the exact ranked quote for the first contract. Additional FAST/NORMAL
-      // purchases obtain fresh quotes for the same locked side and digit.
       if (index === 0) {
         try { return await client.buyDigitComparisonFromQuote(selection); }
-        catch { return client.buyDigitComparison(selection.side, selection.digit, settings.stake, market); }
+        catch { return buyFreshPositiveQuote(); }
       }
-      return client.buyDigitComparison(selection.side, selection.digit, settings.stake, market);
+      return buyFreshPositiveQuote();
     };
     if (mode === "FAST") {
       setPendingPurchaseRequests(previous => previous + quantity);
@@ -273,7 +282,7 @@ function App() {
       if (!digitComparisonScanStartedRef.current && client) return;
       if (!digitComparisonPurchaseStartedRef.current && client && runningRef.current && !pausedRef.current) {
         digitComparisonPurchaseStartedRef.current = true;
-        await dispatchDigitComparisonPurchases(existing, executionSettingsRef.current, client);
+        await dispatchDigitComparisonPurchases(existing, executionSettingsRef.current, client, digitComparisonHistoryRef.current.slice(-1_000).reduce((counts, digit) => { counts[digit] += 1; return counts; }, Array(10).fill(0) as number[]));
       }
       return;
     }
@@ -314,7 +323,7 @@ function App() {
       setAccountNotice("Auto-selected " + best.side + " digit " + best.digit + " · estimated win " +
         (best.estimatedWinProbability * 100).toFixed(1) + "% · expected net " +
         best.expectedProfit.toFixed(2) + " per contract. Sending configured purchase batch.");
-      await dispatchDigitComparisonPurchases(best, settings, client);
+      await dispatchDigitComparisonPurchases(best, settings, client, counts);
     } catch (error) {
       digitComparisonScanStartedRef.current = false;
       setAccountNotice(error instanceof Error ? error.message : "Automatic Matches/Differs selection failed.");
