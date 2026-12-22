@@ -49,15 +49,25 @@ describe("independent digit entry strategies", () => {
   });
 
 
-  it("vetoes a 3-tick Even entry when 200/100/50 all show the locked side losing share", () => {
+  it("switches to the gaining parity and buys it on the third opposite tick when 200/100/50 confirm the shift", () => {
     const values = [...Array(175).fill(2), ...Array(25).fill(1)];
     const decision = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
       streak: { side: "ODD", count: 2 }, ready: true, leader: "EVEN", values,
     });
-    expect(decision.lockedSide).toBe("EVEN");
+    expect(decision.lockedSide).toBe("ODD");
     expect(decision.streak).toEqual({ side: "ODD", count: 3 });
-    expect(decision.shouldBuy).toBe(false);
+    expect(decision.shouldBuy).toBe(true);
+  });
+
+  it("does not change a manually selected Even/Odd direction", () => {
+    const values = [...Array(175).fill(2), ...Array(25).fill(1)];
+    const decision = evaluateEvenOddEntry({
+      digit: 1, entryCount: 3, selectedSide: "EVEN", lockedSide: "EVEN",
+      streak: { side: "ODD", count: 2 }, ready: true, leader: "ODD", values,
+    });
+    expect(decision.lockedSide).toBe("EVEN");
+    expect(decision.shouldBuy).toBe(true);
   });
 
   it("keeps Over/Under direction and streak independent from Even/Odd", () => {

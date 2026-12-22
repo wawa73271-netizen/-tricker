@@ -32,9 +32,9 @@ function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
 }
 
 /**
- * A safety veto, not a direction switch: pause a 3/4-streak entry only when
- * all three recent windows (200/100/50) show the locked side losing share
- * from the older half to the newer half. The 1,000-tick lock remains intact.
+ * Confirm a genuine parity shift only when the locked side loses share
+ * from the older half to the newer half in each of the 200/100/50 windows.
+ * This is used only for auto-selected Even/Odd ("Both"), never manual sides.
  */
 function hasConfirmedParityReversal(
   lockedSide: DigitSide,
@@ -64,6 +64,25 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   if (!lockedSide) return { lockedSide: null, streak: input.streak, shouldBuy: false };
 
   const currentSide = classify(input.digit);
+  const adaptiveParity = options.guardParityReversal === true &&
+    input.selectedSide === null &&
+    (lockedSide === "EVEN" || lockedSide === "ODD");
+  const reversalConfirmed = adaptiveParity && hasConfirmedParityReversal(lockedSide as DigitSide, input.values);
+
+  // If the opposite side is now the confirmed gaining side, transfer the
+  // auto-selected direction. A streak already at its configured trigger can
+  // buy the newly supported side immediately; otherwise begin a fresh streak.
+  if (reversalConfirmed && currentSide !== lockedSide) {
+    const count = input.streak.side === currentSide ? input.streak.count + 1 : 1;
+    const streak = { side: currentSide, count };
+    if (count !== input.entryCount) {
+      return { lockedSide: currentSide, streak: { side: null, count: 0 }, shouldBuy: false };
+    }
+    const confirmed = input.entryCount !== 2 ||
+      confirmTwoTickEntry(currentSide as T, input.values, input.leader, classify);
+    return { lockedSide: currentSide, streak, shouldBuy: confirmed };
+  }
+
   if (currentSide === lockedSide) {
     return { lockedSide, streak: { side: currentSide, count: 0 }, shouldBuy: false };
   }
@@ -79,12 +98,9 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     };
   }
 
-  // Keep the configured 3/4 opposite-streak trigger, but veto it when the
-  // 200/100/50 windows all show deterioration in the locked parity.
-  const reversal = options.guardParityReversal === true &&
-    (lockedSide === "EVEN" || lockedSide === "ODD") &&
-    hasConfirmedParityReversal(lockedSide, input.values);
-  return { lockedSide, streak, shouldBuy: !reversal };
+  // For a manual side, preserve the selected direction. Auto-selected
+  // Even/Odd direction changes are handled above when reversal is confirmed.
+  return { lockedSide, streak, shouldBuy: true };
 }
 
 /** Original Even/Odd direction lock and opposite-streak entry rules. */
