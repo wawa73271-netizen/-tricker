@@ -62,11 +62,17 @@ export function evaluateEvenOddEntry(input: CommonInput<DigitSide>): Decision<Di
   );
 }
 
+/** Deriv DIGITOVER barrier 4 wins on 5–9; DIGITUNDER barrier 5 wins on 0–4. */
+export function classifyOverUnderDigit(digit: number): OverUnderSide {
+  if (!Number.isInteger(digit) || digit < 0 || digit > 9) throw new RangeError("Digit must be an integer from 0 to 9.");
+  return digit > 4 ? "OVER_4" : "UNDER_5";
+}
+
 /** Independent Over 4 / Under 5 direction and entry rules. */
 export function evaluateOverUnderEntry(input: CommonInput<OverUnderSide>): Decision<OverUnderSide> {
   return evaluate(
     input,
-    digit => digit > 4 ? "OVER_4" : "UNDER_5",
+    classifyOverUnderDigit,
     (leader): leader is OverUnderSide => leader === "OVER_4" || leader === "UNDER_5",
   );
 }
