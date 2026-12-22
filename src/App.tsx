@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import AuthControl from "./components/AuthControl";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
-import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonSide, type DigitComparisonQuote } from "./core/deriv-trading";
+import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
 import { evaluateEvenOddEntry, evaluateOverUnderEntry } from "./core/digit-strategies";
 
 const LIVE_EXECUTION_VERIFIED = true;
@@ -382,11 +382,9 @@ function App() {
     const signalSettings = executionSettingsRef.current;
     const quantity = Math.max(1, Math.min(100, Math.floor(signalSettings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
-    const placePurchase = () => isDigitComparison
-      ? client.buyDigitComparison(lockedSide as DigitComparisonSide, signalSettings.comparisonDigit, signalSettings.stake, market)
-      : isOverUnder
-        ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market)
-        : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market);
+    const placePurchase = () => isOverUnder
+      ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market)
+      : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market);
     const runSignalPurchases = async () => {
       if (mode === "FAST") {
         setPendingPurchaseRequests(previous => previous + quantity);
