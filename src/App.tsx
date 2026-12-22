@@ -465,7 +465,7 @@ function App() {
         <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data · {feedStatus.replace("_", " ")}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
-      {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} onMarketChange={changeMarket} onSaveSettings={(settings) => {
+      {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
         setExecutionSettings(settings);
         executionSettingsRef.current = settings;
         evenOddDirectionLockRef.current = null;
@@ -522,13 +522,12 @@ function App() {
   );
 }
 
-function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{market:string;initialSettings:ExecutionSettings;onMarketChange:(value:string)=>void;onSaveSettings:(settings:ExecutionSettings)=>void}) {
+function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMarketChange,onSaveSettings}:{market:string;initialSettings:ExecutionSettings;matchDigit:number;onMatchDigitChange:(digit:number)=>void;onMarketChange:(value:string)=>void;onSaveSettings:(settings:ExecutionSettings)=>void}) {
   const [section,setSection] = useState("Trade parameters");
   const [search,setSearch] = useState("");
   const [tradeType,setTradeType] = useState(initialSettings.tradeType);
   const [digitContract,setDigitContract] = useState(initialSettings.digitContract);
   const [contractSide,setContractSide] = useState(initialSettings.contractSide);
-  const [comparisonDigit,setComparisonDigit] = useState(String(initialSettings.comparisonDigit));
   const [sampleSize,setSampleSize] = useState("1,000 ticks");
   const [stake,setStake] = useState(String(initialSettings.stake));
   const [target,setTarget] = useState(String(initialSettings.profitTarget));
@@ -541,7 +540,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
   const sections = ["Trade parameters","Purchase conditions","Sell conditions (optional)","Restart trading conditions","Analysis","Utility"];
   const visibleSections = sections.filter(item=>item.toLowerCase().includes(search.toLowerCase()));
   const quickStrategy = () => {
-    setTradeType("Digits"); setDigitContract("Even / Odd"); setContractSide("Both"); setComparisonDigit("0");
+    setTradeType("Digits"); setDigitContract("Even / Odd"); setContractSide("Both"); onMatchDigitChange(0);
     setSampleSize("1,000 ticks"); setEntryRule("3 consecutive opposite results");
     setSection("Trade parameters"); setSaved(false);
   };
@@ -561,7 +560,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
           <label>Trade type <select value={tradeType} onChange={e=>{setTradeType(e.target.value);setSaved(false)}}><option>Digits</option><option>Rise / Fall</option></select></label>
           {tradeType==="Digits" && <label>Digit contract <select value={digitContract} onChange={e=>{const next=e.target.value;setDigitContract(next);setContractSide(next==="Matches / Differs"?"Matches":"Both");setSaved(false)}}><option>Even / Odd</option><option>Over / Under</option><option>Matches / Differs</option></select></label>}
           {tradeType==="Digits" && <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}>{digitContract==="Over / Under" ? <><option value="Both">Both</option><option value="Over 4">Over 4 (digits 5–9)</option><option value="Under 5">Under 5 (digits 0–4)</option></> : digitContract==="Matches / Differs" ? <><option value="Matches">Matches</option><option value="Differs">Differs</option></> : <><option value="Both">Both</option><option>Even</option><option>Odd</option></>}</select></label>}
-          {tradeType==="Digits" && digitContract==="Matches / Differs" && <label>Comparison digit <select value={comparisonDigit} onChange={e=>{setComparisonDigit(e.target.value);setSaved(false)}}>{Array.from({length:10},(_,digit)=><option key={digit} value={digit}>{digit}</option>)}</select></label>}
+          {tradeType==="Digits" && digitContract==="Matches / Differs" && <label>Match digit <select value={matchDigit} onChange={e=>{onMatchDigitChange(Number(e.target.value));setSaved(false)}}>{Array.from({length:10},(_,digit)=><option key={digit} value={digit}>{digit}</option>)}</select></label>}
           <label>Analysis sample <select value={sampleSize} onChange={e=>setSampleSize(e.target.value)}><option>1,000 ticks</option></select></label>
           <p className="builder-help">{digitContract==="Matches / Differs" ? "Digit Comparison uses the selected prediction digit and its recent match/differ pattern; a 2-tick entry also requires 10- and 50-tick confirmation." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment."}</p>
         </article>
@@ -580,7 +579,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div><div className="builder-rule"><b>Digit Matches / Differs</b><p>Track how often the selected digit appears. Matches uses DIGITMATCH; Differs uses DIGITDIFF; both send the selected digit as the Deriv barrier.</p></div></article>}
       {section==="Utility" && <article className="builder-card wide-card"><h3>Utility</h3><div className="builder-rule"><b>Reset setup</b><p>Restore the recommended starting values for the Even / Odd strategy.</p><button className="builder-action" onClick={quickStrategy}>Reset to quick strategy</button></div></article>}
-      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryCount:2|3|4=entryRule.startsWith("2")?2:entryRule.startsWith("4")?4:3;const comparisonDigitValue=Number(comparisonDigit);if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity});setSaved(true);}}>Save setup</button></div>
+      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryCount:2|3|4=entryRule.startsWith("2")?2:entryRule.startsWith("4")?4:3;const comparisonDigitValue=matchDigit;if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity});setSaved(true);}}>Save setup</button></div>
     </div>
   </section>;
 }
