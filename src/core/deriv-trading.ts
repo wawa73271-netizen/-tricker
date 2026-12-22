@@ -8,6 +8,22 @@ export type DigitComparisonQuote = {
   askPrice: number; payout: number; estimatedWinProbability: number;
   expectedProfit: number; expectedReturn: number;
 };
+
+export function calculateDigitComparisonExpectedValue(
+  side: DigitComparisonSide, matchingTicks: number, sampleSize: number,
+  askPrice: number, payout: number,
+): { estimatedWinProbability: number; expectedProfit: number; expectedReturn: number } {
+  if (!Number.isFinite(matchingTicks) || !Number.isInteger(matchingTicks) || matchingTicks < 0 ||
+      !Number.isFinite(sampleSize) || !Number.isInteger(sampleSize) || sampleSize <= 0 ||
+      matchingTicks > sampleSize || !Number.isFinite(askPrice) || askPrice <= 0 ||
+      !Number.isFinite(payout) || payout <= 0) {
+    throw new RangeError("Invalid digit comparison probability or quote values.");
+  }
+  const matchProbability = matchingTicks / sampleSize;
+  const estimatedWinProbability = side === "MATCHES" ? matchProbability : 1 - matchProbability;
+  const expectedProfit = estimatedWinProbability * payout - askPrice;
+  return { estimatedWinProbability, expectedProfit, expectedReturn: expectedProfit / askPrice };
+}
 export type TradingAccount = { accountId: string; currency: string; accountType: string };
 export type DigitContractSpec = { side: TradeSide; contractType: "DIGITEVEN" | "DIGITODD" | "DIGITOVER" | "DIGITUNDER" | "DIGITMATCH" | "DIGITDIFF"; barrier?: string };
 export function getDigitContractSpec(side: TradeSide, comparisonDigit?: number): DigitContractSpec {
@@ -128,13 +144,8 @@ export class DerivTradingClient {
       if (!Number.isFinite(askPrice) || askPrice <= 0 || !Number.isFinite(payout) || payout <= 0) {
         throw new Error("Deriv returned incomplete pricing for " + side + " digit " + digit + ".");
       }
-      const matchProbability = digitCounts[digit] / sampleSize;
-      const estimatedWinProbability = side === "MATCHES" ? matchProbability : 1 - matchProbability;
-      const expectedProfit = estimatedWinProbability * payout - askPrice;
-      return {
-        side, digit, proposalId: String(proposal.id), askPrice, payout,
-        estimatedWinProbability, expectedProfit, expectedReturn: expectedProfit / askPrice,
-      };
+      const estimate = calculateDigitComparisonExpectedValue(side, digitCounts[digit], sampleSize, askPrice, payout);
+      return { side, digit, proposalId: String(proposal.id), askPrice, payout, ...estimate };
     });
     const quotes = await Promise.all(requests);
     return quotes.sort((a, b) => b.expectedProfit - a.expectedProfit);
