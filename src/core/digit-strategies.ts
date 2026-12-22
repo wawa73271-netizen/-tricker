@@ -76,7 +76,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     const count = input.streak.side === currentSide ? input.streak.count + 1 : 1;
     const streak = { side: currentSide, count };
     if (count !== input.entryCount) {
-      return { lockedSide: currentSide, streak: { side: null, count: 0 }, shouldBuy: false };
+      return { lockedSide: currentSide, streak, shouldBuy: false };
     }
     const confirmed = input.entryCount !== 2 ||
       confirmTwoTickEntry(currentSide as T, input.values, input.leader, classify);
@@ -84,6 +84,15 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   }
 
   if (currentSide === lockedSide) {
+    // After an adaptive switch, continue counting the gaining side until its
+    // configured run length is reached instead of clearing it on every tick.
+    if (adaptiveParity && input.streak.side === currentSide && input.streak.count > 0) {
+      const count = input.streak.count + 1;
+      const streak = { side: currentSide, count };
+      const confirmed = count === input.entryCount && (input.entryCount !== 2 ||
+        confirmTwoTickEntry(lockedSide, input.values, input.leader, classify));
+      return { lockedSide, streak, shouldBuy: confirmed };
+    }
     return { lockedSide, streak: { side: currentSide, count: 0 }, shouldBuy: false };
   }
   const count = input.streak.side === currentSide ? input.streak.count + 1 : 1;
