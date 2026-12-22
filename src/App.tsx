@@ -97,6 +97,7 @@ function App() {
   const evenOddStreakRef = useRef<{ side: DigitSide | null; count: number }>({ side: null, count: 0 });
   const overUnderDirectionLockRef = useRef<OverUnderSide | null>(null);
   const overUnderStreakRef = useRef<{ side: OverUnderSide | null; count: number }>({ side: null, count: 0 });
+  const digitComparisonHistoryRef = useRef<number[]>([]);
   const digitComparisonSelectionRef = useRef<DigitComparisonQuote | null>(null);
   const digitComparisonScanStartedRef = useRef(false);
   const digitComparisonPurchaseStartedRef = useRef(false);
@@ -211,6 +212,7 @@ function App() {
   const selectedMarket = MARKETS.find((item) => item.symbol === market) ?? MARKETS[3];
   const changeWindowSize = (value: number) => {
     const next = Math.max(10, Math.min(100_000, Math.floor(Number.isFinite(value) && value > 0 ? value : 1_000)));
+    digitComparisonHistoryRef.current = [];
     setWindowSizeInput(String(next));
     disconnectFeed(); setWindowSize(next); runtimesRef.current.clear();
     const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
@@ -276,7 +278,7 @@ function App() {
       return;
     }
     if (digitComparisonScanStartedRef.current || !runtime.window.ready) return;
-    const sample = runtime.window.values.slice(-1_000);
+    const sample = digitComparisonHistoryRef.current.slice(-1_000);
     if (sample.length !== 1_000) return;
     if (!client) {
       setAccountNotice("Sign in to Deriv before running automatic Matches/Differs selection. Market analysis continues.");
@@ -437,6 +439,8 @@ function App() {
           setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
           setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
           runtime.window.pushDigit(digit);
+          digitComparisonHistoryRef.current.push(digit);
+          if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
           considerEntry(digit, runtime);
           setLastDigit(digit);
           showRuntime(runtime);
@@ -455,6 +459,7 @@ function App() {
         // previous window instead of appending overlapping history twice.
         runtime.window.clear();
         const digits = history.map(tick => extractFinalDigit(tick.quote));
+        digitComparisonHistoryRef.current = digits.slice(-1_000);
         digits.forEach(digit => runtime.window.pushDigit(digit));
         if (runningRef.current && runtime.window.ready) {
           const settings = executionSettingsRef.current;
@@ -497,6 +502,7 @@ function App() {
     overUnderDirectionLockRef.current = null;
     overUnderStreakRef.current = { side: null, count: 0 };
     runProfitRef.current = 0;
+    digitComparisonHistoryRef.current = [];
     digitComparisonSelectionRef.current = null;
     digitComparisonScanStartedRef.current = false;
     digitComparisonPurchaseStartedRef.current = false;
@@ -541,6 +547,11 @@ function App() {
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
     overUnderStreakRef.current = { side: null, count: 0 };
+    digitComparisonHistoryRef.current = [];
+    digitComparisonSelectionRef.current = null;
+    digitComparisonScanStartedRef.current = false;
+    digitComparisonPurchaseStartedRef.current = false;
+    setDigitComparisonSelection(null);
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
@@ -551,7 +562,8 @@ function App() {
   const underCount = digitCounts.slice(0, thresholdDigit).reduce((a,b)=>a+b,0);
   const equalCount = digitCounts[thresholdDigit] ?? 0;
   const overCount = digitCounts.slice(thresholdDigit+1).reduce((a,b)=>a+b,0);
-  const matchCount = digitCounts[matchDigit] ?? 0;
+  const displayedMatchDigit = digitComparisonSelection?.digit ?? matchDigit;
+  const matchCount = digitCounts[displayedMatchDigit] ?? 0;
   const total = tickCount;
 
   return (
@@ -604,10 +616,10 @@ function App() {
       <section className="analyzer-card analysis-section">
         <div className="analysis-title"><div><small>DIGIT COMPARISON</small><h2>Matches/Differs</h2></div><button className="more-button" onClick={()=>setShowMoreMatch(v=>!v)}>{showMoreMatch?"Less":"More"}</button><label className="threshold-control">Match digit <select value={matchDigit} onChange={e=>setMatchDigit(Number(e.target.value))}>{Array.from({length:10},(_,n)=><option key={n} value={n}>{n}</option>)}</select></label></div>
         <div className="analysis-pair">
-          <div className="analysis-stat"><div><span>Matches · {matchDigit}</span><b>{matchCount.toLocaleString()} <small>{total?(matchCount/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="even-fill" style={{width:(total?matchCount/total*100:0)+"%"}}/></div></div>
+          <div className="analysis-stat"><div><span>Matches · {displayedMatchDigit}</span><b>{matchCount.toLocaleString()} <small>{total?(matchCount/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="even-fill" style={{width:(total?matchCount/total*100:0)+"%"}}/></div></div>
           <div className="analysis-stat"><div><span>Differs</span><b>{(total-matchCount).toLocaleString()} <small>{total?((total-matchCount)/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="odd-fill" style={{width:(total?(total-matchCount)/total*100:0)+"%"}}/></div></div>
         </div>
-        {digitComparisonSelection && <div className="builder-rule"><b>Last automatic selection</b><p>{digitComparisonSelection.side} · digit {digitComparisonSelection.digit} · estimated win {(digitComparisonSelection.estimatedWinProbability*100).toFixed(1)}% · expected net {digitComparisonSelection.expectedProfit.toFixed(2)} per contract.</p></div>}
+        {digitComparisonSelection && <div className="builder-rule"><b>Last automatic selection</b><p>{digitComparisonSelection.side} · digit {digitComparisonSelection.digit} · estimated win {(digitComparisonSelection.estimatedWinProbability*100).toFixed(1)}% · quote {digitComparisonSelection.askPrice.toFixed(2)} → payout {digitComparisonSelection.payout.toFixed(2)} · expected net {digitComparisonSelection.expectedProfit.toFixed(2)} per contract.</p></div>}
         <div className="recent-line"><span>Recent M/D</span><div className="mini-circles">{recentMatch.slice(showMoreMatch?-100:-10).reverse().map((v,i)=><i key={i} className={v==="M"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
       </section>
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
