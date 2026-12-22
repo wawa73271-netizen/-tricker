@@ -210,6 +210,7 @@ function App() {
   const changeWindowSize = (value: number) => {
     const next = Math.max(10, Math.min(100_000, Math.floor(Number.isFinite(value) && value > 0 ? value : 1_000)));
     setWindowSizeInput(String(next));
+    digitComparisonStreakRef.current = { side: null, count: 0 };
     disconnectFeed(); setWindowSize(next); runtimesRef.current.clear();
     const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
     setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]); showRuntime(runtime);
