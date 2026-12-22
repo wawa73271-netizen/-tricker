@@ -536,7 +536,7 @@ function BotBuilder({market,initialSettings,onMarketChange,onSaveSettings}:{mark
           <label>Market <select value={market} onChange={e=>{onMarketChange(e.target.value);setSaved(false)}}>{MARKETS.map(item=><option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
           <label>Trade type <select value={tradeType} onChange={e=>{setTradeType(e.target.value);setSaved(false)}}><option>Digits</option><option>Rise / Fall</option></select></label>
           {tradeType==="Digits" && <label>Digit contract <select value={digitContract} onChange={e=>{setDigitContract(e.target.value);setContractSide("Both");setSaved(false)}}><option>Even / Odd</option><option>Over / Under</option></select></label>}
-          <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}><option>Both</option>{digitContract==="Over / Under" ? <><option>Over 4 (digits 5–9)</option><option>Under 5 (digits 0–4)</option></> : <><option>Even</option><option>Odd</option></>}</select></label>
+          <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}><option>Both</option>{digitContract==="Over / Under" ? <><option value="Over 4">Over 4 (digits 5–9)</option><option value="Under 5">Under 5 (digits 0–4)</option></> : <><option>Even</option><option>Odd</option></>}</select></label>
           <label>Analysis sample <select value={sampleSize} onChange={e=>setSampleSize(e.target.value)}><option>1,000 ticks</option></select></label>
           <p className="builder-help">The strategy uses the same latest 1,000 consecutive ticks for its starting market assessment.</p>
         </article>
