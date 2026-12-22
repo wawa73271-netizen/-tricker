@@ -1,15 +1,22 @@
 export type TradingStatus = "DISCONNECTED" | "AUTHENTICATING" | "CONNECTED" | "RECONNECTING" | "ERROR";
 export type DigitSide = "EVEN" | "ODD";
 export type OverUnderSide = "OVER_4" | "UNDER_5";
-export type TradeSide = DigitSide | OverUnderSide;
+export type DigitComparisonSide = "MATCHES" | "DIFFERS";
+export type TradeSide = DigitSide | OverUnderSide | DigitComparisonSide;
 export type TradingAccount = { accountId: string; currency: string; accountType: string };
-export type DigitContractSpec = { side: TradeSide; contractType: "DIGITEVEN" | "DIGITODD" | "DIGITOVER" | "DIGITUNDER"; barrier?: "4" | "5" };
-export function getDigitContractSpec(side: TradeSide): DigitContractSpec {
+export type DigitContractSpec = { side: TradeSide; contractType: "DIGITEVEN" | "DIGITODD" | "DIGITOVER" | "DIGITUNDER" | "DIGITMATCH" | "DIGITDIFF"; barrier?: string };
+export function getDigitContractSpec(side: TradeSide, comparisonDigit?: number): DigitContractSpec {
   switch (side) {
     case "EVEN": return { side, contractType: "DIGITEVEN" };
     case "ODD": return { side, contractType: "DIGITODD" };
     case "OVER_4": return { side, contractType: "DIGITOVER", barrier: "4" };
     case "UNDER_5": return { side, contractType: "DIGITUNDER", barrier: "5" };
+    case "MATCHES":
+    case "DIFFERS":
+      if (!Number.isInteger(comparisonDigit) || comparisonDigit! < 0 || comparisonDigit! > 9) {
+        throw new RangeError("Comparison digit must be an integer from 0 to 9.");
+      }
+      return { side, contractType: side === "MATCHES" ? "DIGITMATCH" : "DIGITDIFF", barrier: String(comparisonDigit) };
   }
 }
 
@@ -80,11 +87,15 @@ export class DerivTradingClient {
     return this.buyDigitContract(side, stake, symbol);
   }
 
-  private async buyDigitContract(side: TradeSide, stake: number, symbol: string): Promise<number> {
+  async buyDigitComparison(side: DigitComparisonSide, comparisonDigit: number, stake: number, symbol: string): Promise<number> {
+    return this.buyDigitContract(side, stake, symbol, comparisonDigit);
+  }
+
+  private async buyDigitContract(side: TradeSide, stake: number, symbol: string, comparisonDigit?: number): Promise<number> {
     const account = this.account;
     if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
-    const spec = getDigitContractSpec(side);
+    const spec = getDigitContractSpec(side, comparisonDigit);
     const proposalRequest = {
       proposal: 1, amount: stake, basis: "stake",
       contract_type: spec.contractType,
