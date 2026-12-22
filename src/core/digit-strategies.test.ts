@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyOverUnderDigit, evaluateEvenOddEntry, evaluateOverUnderEntry, type StrategyStreak } from "./digit-strategies";
+import { classifyOverUnderDigit, evaluateEvenOddEntry, evaluateOverUnderEntry, evaluateDigitComparisonEntry, type StrategyStreak, type DigitComparisonStreak } from "./digit-strategies";
 import type { DigitSide, OverUnderSide } from "./deriv-trading";
 
 const emptyEO: StrategyStreak<DigitSide> = { side: null, count: 0 };
@@ -79,5 +79,24 @@ describe("independent digit entry strategies", () => {
       values: Array(60).fill(8),
     });
     expect(decision.shouldBuy).toBe(false);
+  });
+});
+
+describe("digit comparison entry rules", () => {
+  const empty: DigitComparisonStreak = { side: null, count: 0 };
+  it("triggers Matches after the configured consecutive non-matches", () => {
+    const first = evaluateDigitComparisonEntry({ digit: 7, matchDigit: 0, selectedSide: "MATCHES", entryCount: 3, streak: empty });
+    const second = evaluateDigitComparisonEntry({ digit: 4, matchDigit: 0, selectedSide: "MATCHES", entryCount: 3, streak: first.streak });
+    const third = evaluateDigitComparisonEntry({ digit: 9, matchDigit: 0, selectedSide: "MATCHES", entryCount: 3, streak: second.streak });
+    expect(third.shouldBuy).toBe(true);
+  });
+  it("triggers Differs after the configured consecutive matches", () => {
+    const first = evaluateDigitComparisonEntry({ digit: 5, matchDigit: 5, selectedSide: "DIFFERS", entryCount: 2, streak: empty });
+    const second = evaluateDigitComparisonEntry({ digit: 5, matchDigit: 5, selectedSide: "DIFFERS", entryCount: 2, streak: first.streak });
+    expect(second.shouldBuy).toBe(true);
+  });
+  it("resets the opposite streak when the target outcome occurs", () => {
+    const result = evaluateDigitComparisonEntry({ digit: 3, matchDigit: 3, selectedSide: "MATCHES", entryCount: 3, streak: { side: "OPPOSITE", count: 2 } });
+    expect(result).toEqual({ streak: { side: null, count: 0 }, shouldBuy: false });
   });
 });
