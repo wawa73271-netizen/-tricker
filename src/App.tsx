@@ -579,6 +579,10 @@ function App() {
         evenOddStreakRef.current = { side: null, count: 0 };
         overUnderDirectionLockRef.current = null;
         overUnderStreakRef.current = { side: null, count: 0 };
+        digitComparisonSelectionRef.current = null;
+        digitComparisonScanStartedRef.current = false;
+        digitComparisonPurchaseStartedRef.current = false;
+        setDigitComparisonSelection(null);
       }} /> : <>
 
       <section className="analyzer-toolbar">
