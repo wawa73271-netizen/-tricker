@@ -213,6 +213,10 @@ function App() {
   const changeWindowSize = (value: number) => {
     const next = Math.max(10, Math.min(100_000, Math.floor(Number.isFinite(value) && value > 0 ? value : 1_000)));
     digitComparisonHistoryRef.current = [];
+    digitComparisonSelectionRef.current = null;
+    digitComparisonScanStartedRef.current = false;
+    digitComparisonPurchaseStartedRef.current = false;
+    setDigitComparisonSelection(null);
     setWindowSizeInput(String(next));
     disconnectFeed(); setWindowSize(next); runtimesRef.current.clear();
     const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
