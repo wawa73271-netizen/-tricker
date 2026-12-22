@@ -84,25 +84,23 @@ describe("independent digit entry strategies", () => {
 
 describe("digit comparison entry rules", () => {
   const empty: DigitComparisonStreak = { side: null, count: 0 };
+  const values = Array(50).fill(4);
   it("triggers Matches after the configured consecutive non-matches", () => {
-    const first = evaluateDigitComparisonEntry({ digit: 7, matchDigit: 0, selectedSide: "MATCHES", entryCount: 3, streak: empty, values: Array(60).fill(1) });
-    const second = evaluateDigitComparisonEntry({ digit: 4, matchDigit: 0, selectedSide: "MATCHES", entryCount: 3, streak: first.streak, values: Array(60).fill(1) });
-    const third = evaluateDigitComparisonEntry({ digit: 9, matchDigit: 0, selectedSide: "MATCHES", entryCount: 3, streak: second.streak });
+    const first = evaluateDigitComparisonEntry({ digit: 7, matchDigit: 0, selectedSide: "MATCHES", entryCount: 3, streak: empty, values });
+    const second = evaluateDigitComparisonEntry({ digit: 4, matchDigit: 0, selectedSide: "MATCHES", entryCount: 3, streak: first.streak, values });
+    const third = evaluateDigitComparisonEntry({ digit: 9, matchDigit: 0, selectedSide: "MATCHES", entryCount: 3, streak: second.streak, values });
     expect(third.shouldBuy).toBe(true);
   });
-  it("triggers Differs after the configured consecutive matches", () => {
+  it("triggers Differs after the configured consecutive matches with 10/50 confirmation", () => {
     const first = evaluateDigitComparisonEntry({ digit: 5, matchDigit: 5, selectedSide: "DIFFERS", entryCount: 2, streak: empty, values: Array(50).fill(5) });
-    const second = evaluateDigitComparisonEntry({ digit: 5, matchDigit: 5, selectedSide: "DIFFERS", entryCount: 2, streak: first.streak });
+    const second = evaluateDigitComparisonEntry({ digit: 5, matchDigit: 5, selectedSide: "DIFFERS", entryCount: 2, streak: first.streak, values: Array(50).fill(5) });
     expect(second.shouldBuy).toBe(true);
   });
   it("resets the opposite streak when the target outcome occurs", () => {
-    const result = evaluateDigitComparisonEntry({ digit: 3, matchDigit: 3, selectedSide: "MATCHES", entryCount: 3, streak: { side: "OPPOSITE", count: 2 }, values: Array(60).fill(3) });
+    const result = evaluateDigitComparisonEntry({ digit: 3, matchDigit: 3, selectedSide: "MATCHES", entryCount: 3, streak: { side: "OPPOSITE", count: 2 }, values });
     expect(result).toEqual({ streak: { side: null, count: 0 }, shouldBuy: false });
   });
-});
-
   it("requires 10/50 trend agreement for a two-tick Matches signal", () => {
-    const values = Array(50).fill(4);
     const result = evaluateDigitComparisonEntry({ digit: 7, matchDigit: 0, selectedSide: "MATCHES", entryCount: 2, streak: { side: "OPPOSITE", count: 1 }, values });
     expect(result.shouldBuy).toBe(true);
     const rejected = evaluateDigitComparisonEntry({ digit: 7, matchDigit: 0, selectedSide: "MATCHES", entryCount: 2, streak: { side: "OPPOSITE", count: 1 }, values: Array(50).fill(0) });
