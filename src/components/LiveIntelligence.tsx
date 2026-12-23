@@ -23,16 +23,23 @@ type Props = {
   streak: { side: string | null; count: number };
   entryCount: number;
   events: DecisionEvent[];
+  values: number[];
 };
 
 const pct = (value?: number) => value === undefined ? "—" : value.toFixed(1) + "%";
 
-export default function LiveIntelligence({ market, feedStatus, running, paused, tickCount, windowSize, lastDigit, snapshot, recentParity, direction, streak, entryCount, events }: Props) {
+export default function LiveIntelligence({ market, feedStatus, running, paused, tickCount, windowSize, lastDigit, snapshot, recentParity, direction, streak, entryCount, events, values }: Props) {
   const parity = snapshot.evenOdd;
   const even = parity?.percentages.EVEN ?? 0;
   const odd = parity?.percentages.ODD ?? 0;
   const readiness = Math.min(100, tickCount / Math.max(1, windowSize) * 100);
   const currentStatus = events[0];
+  const windows = [200, 100, 50].map(size => {
+    const sample = values.slice(-size);
+    const evenCount = sample.filter(value => value % 2 === 0).length;
+    const evenShare = sample.length ? evenCount / sample.length * 100 : 0;
+    return { size, evenShare, oddShare: sample.length ? 100 - evenShare : 0, ready: sample.length === size };
+  });
   return <div className="intelligence-page">
     <div className="intel-hero">
       <div><div className="intel-eyebrow">TRICKER / DECISION ENGINE</div><h1>Live Intelligence</h1><p>See the market evidence, entry signals and reasons behind every decision.</p></div>
@@ -60,6 +67,8 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
         <div className="intel-streak-track">{Array.from({length: entryCount}, (_, i) => <i key={i} className={i < streak.count ? "filled" : ""}/>)}</div>
       </section>
     </div>
+    <div className="intel-section-title"><div><span>MOMENTUM WINDOWS</span><h2>Short-term direction evidence</h2></div><small>Live rolling calculations</small></div>
+    <div className="intel-window-grid">{windows.map(window => <section className="intel-card intel-window-card" key={window.size}><div className="intel-card-head"><span>{window.size}-TICK WINDOW</span><b>{window.ready ? "LIVE" : "COLLECTING"}</b></div><div className="intel-window-values"><strong className="even-text">{window.ready ? window.evenShare.toFixed(1) + "%" : "—"}</strong><strong className="odd-text">{window.ready ? window.oddShare.toFixed(1) + "%" : "—"}</strong></div><div className="intel-window-bar"><i style={{width: window.evenShare + "%"}}/><i style={{width: window.oddShare + "%"}}/></div><div className="intel-window-foot"><span>EVEN</span><span>ODD</span></div></section>)}</div>
     <div className="intel-section-title"><div><span>LIVE MARKET PULSE</span><h2>Recent parity sequence</h2></div><small>Newest tick at right</small></div>
     <section className="intel-card intel-pulse-card">
       <div className="intel-pulse">{recentParity.slice(-40).map((side, i) => <div key={i} className={side === "E" ? "pulse-even" : "pulse-odd"}><span>{side}</span></div>)}</div>
