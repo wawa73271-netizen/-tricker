@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateConditionalParity, hasAdaptiveParityReversal, wilsonLowerBound } from "./even-odd-intelligence";
+import { estimateConditionalParity, hasAdaptiveParityReversal, hasMinimumParityImbalance, wilsonLowerBound } from "./even-odd-intelligence";
 
 describe("Even/Odd statistical intelligence", () => {
   it("estimates next parity after an exact opposite streak without overlapping samples", () => {
@@ -12,6 +12,11 @@ describe("Even/Odd statistical intelligence", () => {
 
   it("returns zero lower confidence bound when there are no observations", () => {
     expect(wilsonLowerBound(0, 0)).toBe(0);
+  });
+
+  it("requires a 3-percentage-point minimum lead before Both locks a direction", () => {
+    expect(hasMinimumParityImbalance([...Array(510).fill(2), ...Array(490).fill(1)])).toBe(false);
+    expect(hasMinimumParityImbalance([...Array(520).fill(2), ...Array(480).fill(1)])).toBe(true);
   });
 
   it("keeps the initial direction unless the 200/100 windows show a sustained shift", () => {
