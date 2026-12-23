@@ -4,6 +4,7 @@ import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/im
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
 import { evaluateEvenOddEntry, evaluateOverUnderEntry } from "./core/digit-strategies";
+import { hasMinimumParityImbalance } from "./core/even-odd-intelligence";
 
 const LIVE_EXECUTION_VERIFIED = true;
 
@@ -572,7 +573,7 @@ function App() {
           } else if (settings.tradeType === "Digits" && settings.digitContract === "Even / Odd" && !evenOddDirectionLockRef.current && settings.contractSide === "Both") {
             const parityAssessment = runtime.window.snapshot().evenOdd;
             const leader = parityAssessment?.leader;
-            if (parityAssessment && parityAssessment.gapPp >= 3 && (leader === "EVEN" || leader === "ODD")) {
+            if (parityAssessment && hasMinimumParityImbalance(runtime.window.values) && (leader === "EVEN" || leader === "ODD")) {
               evenOddDirectionLockRef.current = leader;
             }
           }
