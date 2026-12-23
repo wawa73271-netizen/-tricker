@@ -61,22 +61,19 @@ export function wilsonLowerBound(successes: number, samples: number, z = 1.96): 
   return Math.max(0, (center - margin) / denominator);
 }
 
-/** Return the 1,000-tick leader only when its lead is at least 3 percentage points. */
+/** Use the 1,000-tick majority as a starting reference; a near tie is normal. */
 export function getInitialParityLeader(values: readonly number[]): ParitySide | null {
   if (values.length < 1_000) return null;
   const sample = values.slice(-1_000);
   const even = sample.filter(value => value % 2 === 0).length;
   const odd = sample.length - even;
-  if (Math.abs(even - odd) / sample.length < 0.03) return null;
+  if (even === odd) return null;
   return even > odd ? "EVEN" : "ODD";
 }
 
-/** Require a meaningful full-sample lead before Both establishes its first direction. */
-export function hasMinimumParityImbalance(values: readonly number[], minimumGap = 0.03): boolean {
-  if (values.length < 1_000) return false;
-  const sample = values.slice(-1_000);
-  const evenShare = sample.filter(value => value % 2 === 0).length / sample.length;
-  return Math.abs(evenShare - 0.5) >= minimumGap / 2;
+/** A complete sample is enough to establish a starting side unless exactly tied. */
+export function hasMinimumParityImbalance(values: readonly number[], _minimumGap = 0): boolean {
+  return getInitialParityLeader(values) !== null;
 }
 
 function sideShare(values: readonly number[], side: ParitySide): number {
