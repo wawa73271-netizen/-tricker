@@ -39,7 +39,9 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
     const sample = values.slice(-size);
     const evenCount = sample.filter(value => value % 2 === 0).length;
     const evenShare = sample.length ? evenCount / sample.length * 100 : 0;
-    return { size, evenShare, oddShare: sample.length ? 100 - evenShare : 0, ready: sample.length === size };
+    const oddShare = sample.length ? 100 - evenShare : 0;
+    const leader = evenShare > 50 ? "EVEN" : oddShare > 50 ? "ODD" : "BALANCED";
+    return { size, evenShare, oddShare, leader, ready: sample.length === size };
   });
   return <div className="intelligence-page">
     <div className="intel-hero">
@@ -69,7 +71,10 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
       </section>
     </div>
     <div className="intel-section-title"><div><span>MOMENTUM WINDOWS</span><h2>Short-term direction evidence</h2></div><small>Live rolling calculations</small></div>
-    <div className="intel-window-grid">{windows.map(window => <section className="intel-card intel-window-card" key={window.size}><div className="intel-card-head"><span>{window.size}-TICK WINDOW</span><b>{window.ready ? "LIVE" : "COLLECTING"}</b></div><div className="intel-window-values"><strong className="even-text">{window.ready ? window.evenShare.toFixed(1) + "%" : "—"}</strong><strong className="odd-text">{window.ready ? window.oddShare.toFixed(1) + "%" : "—"}</strong></div><div className="intel-window-bar"><i style={{width: window.evenShare + "%"}}/><i style={{width: window.oddShare + "%"}}/></div><div className="intel-window-foot"><span>EVEN</span><span>ODD</span></div></section>)}</div>
+    <div className="intel-window-grid">{windows.map(window => <section className="intel-card intel-window-card" key={window.size}><div className="intel-card-head"><span>{window.size}-TICK WINDOW</span><b>{window.ready ? "LIVE" : "COLLECTING"}</b></div><div className={"intel-window-values" + (window.ready ? " has-signal" : "")}>
+        <strong className="even-text"><span className={"intel-window-signal even" + (window.leader === "EVEN" ? " rising" : window.leader === "ODD" ? " falling" : " balanced")} aria-label={window.leader === "EVEN" ? "Even rising" : window.leader === "ODD" ? "Even falling" : "Even balanced"}>{window.leader === "EVEN" ? "↗" : window.leader === "ODD" ? "↘" : "↔"}</span>{window.ready ? window.evenShare.toFixed(1) + "%" : "—"}</strong>
+        <strong className="odd-text"><span className={"intel-window-signal odd" + (window.leader === "ODD" ? " rising" : window.leader === "EVEN" ? " falling" : " balanced")} aria-label={window.leader === "ODD" ? "Odd rising" : window.leader === "EVEN" ? "Odd falling" : "Odd balanced"}>{window.leader === "ODD" ? "↗" : window.leader === "EVEN" ? "↘" : "↔"}</span>{window.ready ? window.oddShare.toFixed(1) + "%" : "—"}</strong>
+      </div><div className="intel-window-bar"><i style={{width: window.evenShare + "%"}}/><i style={{width: window.oddShare + "%"}}/></div><div className="intel-window-foot"><span>EVEN</span><span>ODD</span></div></section>)}</div>
     <div className="intel-section-title"><div><span>LIVE MARKET PULSE</span><h2>Recent parity sequence</h2></div><small>Newest tick at right</small></div>
     <section className="intel-card intel-pulse-card">
       <div className="intel-pulse">{recentParity.slice(-40).map((side, i) => <div key={i} className={side === "E" ? "pulse-even" : "pulse-odd"}><span>{side}</span></div>)}</div>
