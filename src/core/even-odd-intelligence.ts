@@ -89,6 +89,8 @@ export type ParityMomentum = {
   window50Share: number;
   /** Percentage-point change: newest 20 ticks versus the preceding 30. */
   changePp: number;
+  /** Weighted momentum score, centered at zero; positive favours this side. */
+  momentumScore: number;
   gaining: boolean;
 };
 
@@ -117,6 +119,15 @@ export function getParityMomentum(
   const preceding30Share = sideShare(values.slice(-50, -20), side);
   const changePp = (window20Share - preceding30Share) * 100;
 
+  // Recent side advantage carries the most weight; acceleration is next;
+  // the 50-tick context tempers the score without acting as a hard veto.
+  // The score is expressed in percentage points around a neutral baseline.
+  const momentumScore = 100 * (
+    0.55 * (window20Share - 0.5) +
+    0.30 * (changePp / 100) +
+    0.15 * (window50Share - 0.5)
+  );
+
   return {
     side,
     window20Share,
@@ -124,17 +135,16 @@ export function getParityMomentum(
     window40Share,
     window50Share,
     changePp,
-    gaining: window50Share > 0.5 &&
-      window20Share > 0.5 &&
-      changePp >= 5,
+    momentumScore,
+    gaining: window20Share > 0.5 && changePp > 0 && momentumScore > 0,
   };
 }
 
 /**
- * AUTO may change direction when the candidate side is gaining in the
- * newest 20 ticks relative to the preceding 30, with the full 50-tick
- * context still favoring it. The 1,000-tick sample is only the starting
- * reference and does not veto a live momentum shift.
+ * AUTO may change direction when recent advantage and acceleration combine
+ * into a positive momentum score. The latest 50 ticks contribute context,
+ * but do not veto an emerging reversal. The 1,000-tick sample is only the
+ * starting reference and does not veto a live momentum shift.
  */
 export function hasAdaptiveParityReversal(
   lockedSide: ParitySide,
