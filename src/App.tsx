@@ -434,6 +434,13 @@ function App() {
       void prepareDigitComparisonRun();
       return;
     }
+    if (!isOverUnder && runtime.window.values.length < 1_000) {
+      if (!unsupportedModeNoticeRef.current) {
+        unsupportedModeNoticeRef.current = true;
+        setAccountNotice("Even/Odd entries are waiting for the complete 1,000-tick probability sample.");
+      }
+      return;
+    }
     let lockedSide: TradeSide | null = null;
     if (isOverUnder) {
       const selectedSide: OverUnderSide | null = settings.contractSide === "Over 4" ? "OVER_4" : settings.contractSide === "Under 5" ? "UNDER_5" : null;
