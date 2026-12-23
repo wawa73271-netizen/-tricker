@@ -48,7 +48,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   input: CommonInput<T>,
   classify: (digit: number) => T,
   validLeader: (leader: CommonInput<T>["leader"]) => leader is T,
-  options: { guardParityReversal?: boolean } = {},
+  options: { guardParityReversal?: boolean; returnTouchEntry?: boolean } = {},
 ): Decision<T> {
   let lockedSide = input.selectedSide ?? input.lockedSide;
   const initialParityLeader = options.guardParityReversal === true ? getInitialParityLeader(input.values) : null;
@@ -65,6 +65,31 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     input.selectedSide === null &&
     (lockedSide === "EVEN" || lockedSide === "ODD");
   const reversalConfirmed = adaptiveParity && hasConfirmedParityReversal(lockedSide as DigitSide, input.values);
+
+  // Even/Odd buys on the first return tick after the configured opposite run.
+  if (options.returnTouchEntry === true) {
+    let switchedThisTick = false;
+    if (reversalConfirmed) {
+      const newSide = (lockedSide === "EVEN" ? "ODD" : "EVEN") as T;
+      if (newSide !== lockedSide) {
+        lockedSide = newSide;
+        switchedThisTick = true;
+      }
+    }
+    const oppositeSide = (lockedSide === "EVEN" ? "ODD" : "EVEN") as T;
+    if (currentSide === lockedSide) {
+      const qualifiedReturn = !switchedThisTick &&
+        input.streak.side === oppositeSide &&
+        input.streak.count === input.entryCount;
+      const confirmed = qualifiedReturn && (input.entryCount !== 2 ||
+        confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify, !adaptiveParity));
+      return { lockedSide, streak: { side: null, count: 0 }, shouldBuy: confirmed };
+    }
+    const count = !switchedThisTick && input.streak.side === currentSide
+      ? input.streak.count + 1
+      : 1;
+    return { lockedSide, streak: { side: currentSide, count }, shouldBuy: false };
+  }
 
   // A confirmed reversal changes the auto-selected direction even when
   // the latest tick still belongs to the previous leader. Only count a new
@@ -119,7 +144,7 @@ export function evaluateEvenOddEntry(input: CommonInput<DigitSide>): Decision<Di
     input,
     digit => digit % 2 === 0 ? "EVEN" : "ODD",
     (leader): leader is DigitSide => leader === "EVEN" || leader === "ODD",
-    { guardParityReversal: true },
+    { guardParityReversal: true, returnTouchEntry: true },
   );
 }
 
