@@ -148,6 +148,7 @@ function App() {
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
         setTradeRecords(previous => [{ contractId, side, contractType, barrier, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
+        recordDecision({ title: "Purchase confirmed · #" + contractId, detail: side + " contract accepted by Deriv at " + stakeValue.toFixed(2) + " " + (accountBalance?.currency ?? "") + ".", status: "BUY", metrics: [contractType, barrier ? "Barrier " + barrier : "Digit contract"] });
         setAccountNotice("Purchase confirmed · #" + contractId + " · " + contractType + (barrier ? " barrier " + barrier : ""));
       },
       onContract: (contract) => {
