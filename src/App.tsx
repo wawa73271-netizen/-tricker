@@ -4,7 +4,7 @@ import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/im
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
 import { evaluateEvenOddEntry, evaluateOverUnderEntry } from "./core/digit-strategies";
-import { hasMinimumParityImbalance } from "./core/even-odd-intelligence";
+import { getInitialParityLeader } from "./core/even-odd-intelligence";
 
 const LIVE_EXECUTION_VERIFIED = true;
 
@@ -571,11 +571,8 @@ function App() {
             const leader = runtime.window.snapshot().overUnder?.leader;
             if (leader === "OVER_4" || leader === "UNDER_5") overUnderDirectionLockRef.current = leader;
           } else if (settings.tradeType === "Digits" && settings.digitContract === "Even / Odd" && !evenOddDirectionLockRef.current && settings.contractSide === "Both") {
-            const parityAssessment = runtime.window.snapshot().evenOdd;
-            const leader = parityAssessment?.leader;
-            if (parityAssessment && hasMinimumParityImbalance(runtime.window.values) && (leader === "EVEN" || leader === "ODD")) {
-              evenOddDirectionLockRef.current = leader;
-            }
+            const leader = getInitialParityLeader(runtime.window.values);
+            if (leader) evenOddDirectionLockRef.current = leader;
           }
         }
         setRecentParity(digits.slice(-100).map(digit => digit % 2 === 0 ? "E" : "O"));
@@ -628,11 +625,8 @@ function App() {
       if (settings.contractSide === "Even") evenOddDirectionLockRef.current = "EVEN";
       else if (settings.contractSide === "Odd") evenOddDirectionLockRef.current = "ODD";
       else if (runtime.window.ready) {
-        const parityAssessment = runtime.window.snapshot().evenOdd;
-        const leader = parityAssessment?.leader;
-        if (parityAssessment && parityAssessment.gapPp >= 3 && (leader === "EVEN" || leader === "ODD")) {
-          evenOddDirectionLockRef.current = leader;
-        }
+        const leader = getInitialParityLeader(runtime.window.values);
+        if (leader) evenOddDirectionLockRef.current = leader;
       }
     }
     updatePurchaseControl(false, true);
