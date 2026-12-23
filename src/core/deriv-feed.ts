@@ -11,18 +11,27 @@ type DerivMessage = {
   pip_size?: number;
 };
 
+const CONNECT_TIMEOUT_MS = 10_000;
+const HISTORY_TIMEOUT_MS = 15_000;
+const STALE_TICK_TIMEOUT_MS = 45_000;
+const STABLE_CONNECTION_MS = 60_000;
+const MAX_BUFFERED_TICKS = 1_000;
+
 /**
- * Public market-data feed. The public endpoint needs no account token.
- * A history subscription seeds the rolling window and then streams new ticks.
- * On reconnect, the fresh history snapshot replaces the old window so overlap
- * cannot double-count ticks. Live tick events are never deduplicated by
- * epoch+quote because multiple genuine ticks can share both values.
+ * Public market-data feed. Each connection is seeded from fresh history before
+ * buffered live ticks are delivered. A stalled or failed connection retries
+ * with bounded exponential backoff and jitter.
  */
 export class DerivTickClient {
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private phaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private staleTimer: ReturnType<typeof setTimeout> | null = null;
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
   private attempts = 0;
+  private historyLoaded = false;
+  private bufferedTicks: DerivTick[] = [];
 
   constructor(
     private readonly symbol: string,
@@ -41,13 +50,18 @@ export class DerivTickClient {
     if (!this.stopped && this.socket &&
       (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) return;
     this.stopped = false;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     this.openSocket();
   }
 
   disconnect(): void {
     this.stopped = true;
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = null;
+    this.attempts = 0;
+    this.clearTimer("reconnect");
+    this.clearSocketTimers();
+    this.bufferedTicks = [];
+    this.historyLoaded = false;
     const current = this.socket;
     this.socket = null;
     if (current && current.readyState < WebSocket.CLOSING) current.close(1000, "User disconnected");
@@ -55,23 +69,42 @@ export class DerivTickClient {
   }
 
   private openSocket(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.reconnectTimer) return;
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) return;
     this.onStatus(this.attempts ? "RECONNECTING" : "CONNECTING");
+    this.historyLoaded = false;
+    this.bufferedTicks = [];
 
-    const socket = new WebSocket("wss://api.derivws.com/trading/v1/options/ws/public");
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket("wss://api.derivws.com/trading/v1/options/ws/public");
+    } catch (error) {
+      this.scheduleReconnect(error instanceof Error ? error.message : "Could not open market connection.");
+      return;
+    }
     this.socket = socket;
+    this.phaseTimer = setTimeout(() => {
+      this.failConnection(socket, "Market connection timed out.");
+    }, CONNECT_TIMEOUT_MS);
 
     socket.onopen = () => {
       if (this.socket !== socket || this.stopped) return;
-      socket.send(JSON.stringify({
-        ticks_history: this.symbol,
-        adjust_start_time: 1,
-        count: this.historyCount,
-        end: "latest",
-        style: "ticks",
-        subscribe: 1,
-      }));
+      this.clearTimer("phase");
+      this.phaseTimer = setTimeout(() => {
+        this.failConnection(socket, "Market history request timed out.");
+      }, HISTORY_TIMEOUT_MS);
+      try {
+        socket.send(JSON.stringify({
+          ticks_history: this.symbol,
+          adjust_start_time: 1,
+          count: this.historyCount,
+          end: "latest",
+          style: "ticks",
+          subscribe: 1,
+        }));
+      } catch (error) {
+        this.failConnection(socket, error instanceof Error ? error.message : "Could not request market history.");
+      }
     };
 
     socket.onmessage = (event: MessageEvent<string>) => {
@@ -79,14 +112,11 @@ export class DerivTickClient {
       try {
         const message = JSON.parse(event.data) as DerivMessage;
         if (message.error) {
-          this.stopped = true;
-          this.socket = null;
-          this.onStatus("ERROR", message.error.message ?? "Deriv rejected the market-data request.");
-          socket.close(1000, "Market-data request rejected");
+          this.failConnection(socket, message.error.message ?? "Deriv rejected the market-data request.");
           return;
         }
 
-        if (message.history?.prices && message.history.times) {
+        if (message.history?.prices && message.history.times && !this.historyLoaded) {
           const { prices, times } = message.history;
           const historyTicks = prices
             .map((price, index) => ({
@@ -99,58 +129,116 @@ export class DerivTickClient {
             .sort((a, b) => a.epoch - b.epoch);
 
           if (!historyTicks.length) {
-            this.stopped = true;
-            this.socket = null;
-            this.onStatus("ERROR", "Deriv connected but returned no historical ticks for this market.");
-            socket.close(1000, "No history returned");
+            this.failConnection(socket, "Deriv returned no valid historical ticks for this market.");
             return;
           }
+
           this.onHistory(historyTicks);
-          this.attempts = 0;
+          this.historyLoaded = true;
+          this.clearTimer("phase");
           this.onStatus("CONNECTED");
+          const latestHistoryEpoch = historyTicks[historyTicks.length - 1].epoch;
+          const bufferedTicks = this.bufferedTicks;
+          this.bufferedTicks = [];
+          for (const tick of bufferedTicks) {
+            if (tick.epoch >= latestHistoryEpoch) this.onTick(tick);
+          }
+          this.armStaleTickTimeout(socket);
+          this.clearTimer("stable");
+          this.stableTimer = setTimeout(() => {
+            if (this.socket === socket && this.historyLoaded) this.attempts = 0;
+          }, STABLE_CONNECTION_MS);
         }
 
         if (message.tick && message.tick.quote !== undefined &&
             message.tick.epoch !== undefined &&
             (message.tick.symbol === undefined || message.tick.symbol === this.symbol)) {
-          this.onTick({
+          const tick = {
             symbol: message.tick.symbol ?? this.symbol,
             quote: this.formatQuote(message.tick.quote, message.tick.pip_size ?? message.pip_size),
             epoch: message.tick.epoch,
-          });
-          this.attempts = 0;
+          };
+          if (!Number.isFinite(tick.epoch)) throw new Error("Deriv returned an invalid tick timestamp.");
+          if (!this.historyLoaded) {
+            if (this.bufferedTicks.length >= MAX_BUFFERED_TICKS) {
+              this.failConnection(socket, "Too many ticks arrived before market history was loaded.");
+              return;
+            }
+            this.bufferedTicks.push(tick);
+            return;
+          }
+          this.onTick(tick);
+          this.armStaleTickTimeout(socket);
           this.onStatus("CONNECTED");
         }
-      } catch {
-        this.stopped = true;
-        this.socket = null;
-        this.onStatus("ERROR", "Could not process the market data received from Deriv. Restart the feed to try again.");
-        socket.close(1000, "Invalid market data");
+      } catch (error) {
+        this.failConnection(socket, error instanceof Error
+          ? error.message
+          : "Could not process market data received from Deriv.");
       }
     };
 
     socket.onerror = () => {
-      if (this.socket === socket && !this.stopped) {
-        this.onStatus("ERROR", "Market connection error. The feed will retry if the connection closes.");
-      }
+      this.failConnection(socket, "Market connection error. Retrying automatically.");
     };
 
     socket.onclose = () => {
       if (this.socket !== socket) return;
       this.socket = null;
-      if (this.stopped) return;
-      this.attempts += 1;
-      const delay = Math.min(30_000, 1_000 * 2 ** Math.min(this.attempts - 1, 5));
-      this.onStatus("RECONNECTING", "Market connection closed. Retrying shortly.");
-      this.reconnectTimer = setTimeout(() => {
-        this.reconnectTimer = null;
-        this.openSocket();
-      }, delay);
+      this.clearSocketTimers();
+      this.bufferedTicks = [];
+      this.historyLoaded = false;
+      if (!this.stopped) this.scheduleReconnect("Market connection closed. Retrying automatically.");
     };
   }
 
+  private armStaleTickTimeout(socket: WebSocket): void {
+    this.clearTimer("stale");
+    this.staleTimer = setTimeout(() => {
+      this.failConnection(socket, "Market data stopped arriving. Reconnecting automatically.");
+    }, STALE_TICK_TIMEOUT_MS);
+  }
+
+  private failConnection(socket: WebSocket, message: string): void {
+    if (this.socket !== socket || this.stopped) return;
+    this.socket = null;
+    this.clearSocketTimers();
+    this.bufferedTicks = [];
+    this.historyLoaded = false;
+    this.scheduleReconnect(message);
+    if (socket.readyState < WebSocket.CLOSING) socket.close(4000, "Market feed recovery");
+  }
+
+  private scheduleReconnect(message: string): void {
+    if (this.stopped || this.reconnectTimer) return;
+    this.attempts = Math.min(this.attempts + 1, 1_000);
+    const baseDelay = Math.min(30_000, 1_000 * 2 ** Math.min(this.attempts - 1, 5));
+    const delay = Math.round(baseDelay * (0.8 + Math.random() * 0.4));
+    this.onStatus(this.attempts >= 5 ? "ERROR" : "RECONNECTING", message);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.openSocket();
+    }, delay);
+  }
+
+  private clearSocketTimers(): void {
+    this.clearTimer("phase");
+    this.clearTimer("stale");
+    this.clearTimer("stable");
+  }
+
+  private clearTimer(timer: "reconnect" | "phase" | "stale" | "stable"): void {
+    const handle = this[`${timer}Timer`];
+    if (handle) clearTimeout(handle);
+    this[`${timer}Timer`] = null;
+  }
+
   private formatQuote(value: number | string, pipSize?: number): string {
-    if (typeof value === "string") return value;
+    if (typeof value === "string") {
+      if (!value.trim()) throw new Error("Deriv returned an empty market quote.");
+      return value;
+    }
+    if (!Number.isFinite(value)) throw new Error("Deriv returned an invalid market quote.");
     const decimals = Math.max(0, Math.min(10, pipSize ?? 2));
     return value.toFixed(decimals);
   }

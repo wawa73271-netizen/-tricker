@@ -88,7 +88,11 @@ function App() {
   const matchDigitRef = useRef(matchDigit);
   thresholdDigitRef.current = thresholdDigit;
   matchDigitRef.current = matchDigit;
-  const [feedStatus, setFeedStatus] = useState<FeedStatus>("DISCONNECTED");
+  const [displayFeedStatus, setDisplayFeedStatus] = useState<FeedStatus | null>("DISCONNECTED");
+  const feedStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedPersistentErrorRef = useRef(false);
+  const feedHealthyRef = useRef(false);
+  const marketFeedGenerationRef = useRef(0);
   const [feedMessage, setFeedMessage] = useState("");
   const [accountNotice, setAccountNotice] = useState("");
   const [tradingStatus, setTradingStatus] = useState<TradingStatus>("DISCONNECTED");
@@ -207,6 +211,8 @@ function App() {
     connectFeed();
     return () => {
       feedWantedRef.current = false;
+      if (feedStatusTimerRef.current) clearTimeout(feedStatusTimerRef.current);
+      feedStatusTimerRef.current = null;
       clientRef.current?.disconnect();
       clientRef.current = null;
     };
@@ -235,13 +241,21 @@ function App() {
     settings: ExecutionSettings,
     client: DerivTradingClient,
     digitCounts: number[],
+    feedGeneration: number,
   ) => {
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
+    const ensureFeedHealthy = () => {
+      if (!feedHealthyRef.current || marketFeedGenerationRef.current !== feedGeneration) {
+        throw new Error("Market data changed during recovery. Waiting for a fresh signal.");
+      }
+    };
     const buyFreshPositiveQuote = async () => {
+      ensureFeedHealthy();
       const fresh = await client.rankDigitComparisonQuotes(settings.stake, market, digitCounts, [
         { side: selection.side, digit: selection.digit },
       ]);
+      ensureFeedHealthy();
       const quote = fresh[0];
       if (!quote || quote.expectedProfit <= 0) {
         throw new Error("The locked Matches/Differs candidate no longer has positive expected value at the refreshed Deriv quote.");
@@ -249,6 +263,7 @@ function App() {
       return client.buyDigitComparisonFromQuote(quote);
     };
     const buyOne = async (index: number) => {
+      ensureFeedHealthy();
       if (index === 0) {
         try { return await client.buyDigitComparisonFromQuote(selection); }
         catch { return buyFreshPositiveQuote(); }
@@ -291,10 +306,14 @@ function App() {
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
     const getEligibleQuote = async () => {
-      if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
+      if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
+          !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Even/Odd direction changed or purchases were paused before quote authorization.");
       }
       const ranked = await client.rankEvenOddQuotes(settings.stake, market, values, settings.entryCount, [side]);
+      if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current) {
+        throw new Error("Market data changed during recovery. Waiting for a fresh signal.");
+      }
       const quote = ranked[0];
       if (!quote) throw new Error("Insufficient historical examples for this exact opposite-streak pattern (minimum 30). No purchase was placed.");
       if (quote.conservativeExpectedProfit <= settings.stake * 0.01) {
@@ -310,7 +329,8 @@ function App() {
     };
 
     const firstQuote = await getEligibleQuote();
-    if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) return;
+    if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
+        !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) return;
     setAccountNotice(
       "Even/Odd edge passed · " + side + " · " +
       (firstQuote.estimatedWinProbability * 100).toFixed(1) + "% observed · " +
@@ -322,7 +342,8 @@ function App() {
 
     const buyOne = async (index: number) => {
       const quote = index === 0 ? firstQuote : await getEligibleQuote();
-      if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
+      if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
+          !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Run changed, paused or direction changed; remaining purchases cancelled.");
       }
       return client.buyEvenOddFromQuote(quote);
@@ -344,7 +365,8 @@ function App() {
     }
 
     for (let index = 0; index < quantity; index += 1) {
-      if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) break;
+      if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
+          !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) break;
       try {
         const contractId = await buyOne(index);
         await client.waitForContractSettlement(contractId);
@@ -356,14 +378,15 @@ function App() {
   };
 
   const prepareDigitComparisonRun = async () => {
-    if (!runningRef.current || pausedRef.current || digitComparisonPurchaseStartedRef.current) return;
+    if (!feedHealthyRef.current || !runningRef.current || pausedRef.current || digitComparisonPurchaseStartedRef.current) return;
+    const feedGeneration = marketFeedGenerationRef.current;
     const existing = digitComparisonSelectionRef.current;
     const client = tradingRef.current;
     if (existing) {
       if (!digitComparisonScanStartedRef.current && client) return;
       if (!digitComparisonPurchaseStartedRef.current && client && runningRef.current && !pausedRef.current) {
         digitComparisonPurchaseStartedRef.current = true;
-        await dispatchDigitComparisonPurchases(existing, executionSettingsRef.current, client, digitComparisonHistoryRef.current.slice(-1_000).reduce((counts, digit) => { counts[digit] += 1; return counts; }, Array(10).fill(0) as number[]));
+        await dispatchDigitComparisonPurchases(existing, executionSettingsRef.current, client, digitComparisonHistoryRef.current.slice(-1_000).reduce((counts, digit) => { counts[digit] += 1; return counts; }, Array(10).fill(0) as number[]), feedGeneration);
       }
       return;
     }
@@ -384,7 +407,7 @@ function App() {
         : [{ side: settings.contractSide === "Matches" ? "MATCHES" as const : "DIFFERS" as const, digit: settings.comparisonDigit }];
       setAccountNotice("Comparing all available Matches/Differs quotes against the latest 1,000 ticks...");
       const ranked = await client.rankDigitComparisonQuotes(settings.stake, market, counts, candidates);
-      if (!runningRef.current) return;
+      if (!runningRef.current || !feedHealthyRef.current || feedGeneration !== marketFeedGenerationRef.current) return;
       const best = ranked[0];
       if (!best) throw new Error("Deriv did not return a usable Matches/Differs quote.");
       digitComparisonSelectionRef.current = best;
@@ -404,7 +427,7 @@ function App() {
       setAccountNotice("Auto-selected " + best.side + " digit " + best.digit + " · estimated win " +
         (best.estimatedWinProbability * 100).toFixed(1) + "% · expected net " +
         best.expectedProfit.toFixed(2) + " per contract. Sending configured purchase batch.");
-      await dispatchDigitComparisonPurchases(best, settings, client, counts);
+      await dispatchDigitComparisonPurchases(best, settings, client, counts, feedGeneration);
     } catch (error) {
       digitComparisonScanStartedRef.current = false;
       setAccountNotice(error instanceof Error ? error.message : "Automatic Matches/Differs selection failed.");
@@ -412,7 +435,7 @@ function App() {
   };
 
   const considerEntry = (digit: number, runtime: Runtime) => {
-    if (!runningRef.current || pausedRef.current) return;
+    if (!feedHealthyRef.current || !runningRef.current || pausedRef.current) return;
     const settings = executionSettingsRef.current;
     if (settings.tradeType !== "Digits" || !["Even / Odd", "Over / Under", "Matches / Differs"].includes(settings.digitContract)) {
       if (!unsupportedModeNoticeRef.current) {
@@ -500,9 +523,12 @@ function App() {
     const signalSettings = executionSettingsRef.current;
     const quantity = Math.max(1, Math.min(100, Math.floor(signalSettings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
-    const placePurchase = () => isOverUnder
-      ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market)
-      : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market);
+    const placePurchase = () => {
+      if (!feedHealthyRef.current) throw new Error("Market data is recovering. Waiting for fresh ticks.");
+      return isOverUnder
+        ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market)
+        : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market);
+    };
     const runSignalPurchases = async () => {
       if (mode === "FAST") {
         setPendingPurchaseRequests(previous => previous + quantity);
@@ -516,7 +542,7 @@ function App() {
         void Promise.all(requests);
       } else {
         for (let index = 0; index < quantity; index += 1) {
-          if (!runningRef.current || pausedRef.current) break;
+          if (!feedHealthyRef.current || !runningRef.current || pausedRef.current) break;
           try {
             const contractId = await placePurchase();
             await client.waitForContractSettlement(contractId);
@@ -538,6 +564,45 @@ function App() {
     runtime.window.values.forEach((digit) => { digitTotals[digit] += 1; });
     setDigitCounts(digitTotals);
   };
+  const reportFeedStatus = (status: FeedStatus, message?: string) => {
+    const wasHealthy = feedHealthyRef.current;
+    feedHealthyRef.current = status === "CONNECTED";
+    if (status === "CONNECTED" || status === "CONNECTING" || status === "DISCONNECTED") {
+      feedPersistentErrorRef.current = false;
+    }
+    if (status === "ERROR") feedPersistentErrorRef.current = true;
+    if (wasHealthy && status !== "CONNECTED") {
+      marketFeedGenerationRef.current += 1;
+      evenOddRunGenerationRef.current += 1;
+      evenOddPurchasePendingRef.current = false;
+      evenOddDirectionLockRef.current = null;
+      evenOddStreakRef.current = { side: null, count: 0 };
+      overUnderDirectionLockRef.current = null;
+      overUnderStreakRef.current = { side: null, count: 0 };
+      digitComparisonSelectionRef.current = null;
+      digitComparisonScanStartedRef.current = false;
+      digitComparisonPurchaseStartedRef.current = false;
+      setDigitComparisonSelection(null);
+    }
+    if (feedStatusTimerRef.current) clearTimeout(feedStatusTimerRef.current);
+    feedStatusTimerRef.current = null;
+    if (status === "RECONNECTING") {
+      if (feedPersistentErrorRef.current) {
+        setDisplayFeedStatus("ERROR");
+        return;
+      }
+      setFeedMessage("");
+      setDisplayFeedStatus(null);
+      feedStatusTimerRef.current = setTimeout(() => {
+        feedStatusTimerRef.current = null;
+        setFeedMessage(message ?? "");
+        setDisplayFeedStatus("RECONNECTING");
+      }, 3_000);
+    } else {
+      setFeedMessage(message ?? "");
+      setDisplayFeedStatus(status);
+    }
+  };
   const connectFeed = () => {
     feedWantedRef.current = true;
     const existing = clientRef.current;
@@ -548,27 +613,19 @@ function App() {
     const client = new DerivTickClient(
       market,
       (tick) => {
-        try {
-          const digit = extractFinalDigit(tick.quote);
-          setLastQuote(tick.quote);
-          setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
-          setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
-          setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
-          runtime.window.pushDigit(digit);
-          digitComparisonHistoryRef.current.push(digit);
-          if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
-          considerEntry(digit, runtime);
-          setLastDigit(digit);
-          showRuntime(runtime);
-        } catch {
-          setFeedStatus("ERROR");
-          setFeedMessage("A received tick could not be processed.");
-        }
+        const digit = extractFinalDigit(tick.quote);
+        setLastQuote(tick.quote);
+        setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
+        setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
+        setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
+        runtime.window.pushDigit(digit);
+        digitComparisonHistoryRef.current.push(digit);
+        if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
+        considerEntry(digit, runtime);
+        setLastDigit(digit);
+        showRuntime(runtime);
       },
-      (status, message) => {
-        setFeedStatus(status);
-        setFeedMessage(message ?? "");
-      },
+      reportFeedStatus,
       windowSize,
       (history) => {
         // A reconnect delivers a fresh authoritative snapshot. Replace the
@@ -693,7 +750,7 @@ function App() {
     <div className={`app-layout${sidebarCollapsed ? " sidebar-collapsed" : ""}`}><main className="shell workspace-main">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
-        <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data · {feedStatus.replace("_", " ")}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
+        <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data{displayFeedStatus ? " · " + displayFeedStatus.replace("_", " ") : ""}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
@@ -714,7 +771,7 @@ function App() {
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
         <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={windowSizeInput} onChange={e => setWindowSizeInput(e.target.value)} onBlur={() => changeWindowSize(Number(windowSizeInput))} onKeyDown={e => { if (e.key === "Enter") changeWindowSize(Number(windowSizeInput)); }}/></label>
-        <span className="analyzer-connection" title={feedMessage}>{feedStatus.replace("_"," ")}</span>
+        <span className="analyzer-connection" title={feedMessage}>{displayFeedStatus?.replace("_"," ") ?? ""}</span>
       </section>
       <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{lastQuote}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
       <section className="analyzer-card digit-frequency">
@@ -754,7 +811,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={feedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} />
+    <TradingSidebar executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} />
     </div>
   );
 }
@@ -827,7 +884,7 @@ type SidebarProps = {
   executionMode: "FAST" | "NORMAL"; onExecutionModeChange: (mode: "FAST" | "NORMAL") => void;
   pendingPurchaseRequests: number;
   collapsed: boolean; onToggleCollapse: () => void;
-  feedStatus: FeedStatus; running: boolean; paused: boolean; onRun: () => void; onPause: () => void;
+  feedStatus: FeedStatus | null; running: boolean; paused: boolean; onRun: () => void; onPause: () => void;
   onResume: () => void; onStop: () => void; journal: JournalEntry[]; onReset: () => void;
   tradeStats: TradeStats; tradeRecords: TradeRecord[];
 };
@@ -859,7 +916,7 @@ function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequ
       {active && (paused ? <button className="sidebar-pause" onClick={onResume}>▶ Resume</button> : <button className="sidebar-pause" onClick={onPause}>Ⅱ Pause</button>)}
       <button className="sidebar-stop" onClick={onStop} disabled={!active}>■ Stop</button>
       <button className="sidebar-reset" onClick={onReset}>Reset</button>
-      <small>{feedStatus.replace("_"," ")}</small>
+      {feedStatus && <small>{feedStatus.replace("_"," ")}</small>}
     </div>
   </aside>;
 }
