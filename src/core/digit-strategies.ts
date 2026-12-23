@@ -1,4 +1,5 @@
 import type { DigitSide, OverUnderSide, DigitComparisonSide } from "./deriv-trading";
+import { hasAdaptiveParityReversal } from "./even-odd-intelligence";
 
 export type StrategyStreak<T extends DigitSide | OverUnderSide = DigitSide | OverUnderSide> = { side: T | null; count: number };
 type Decision<T extends DigitSide | OverUnderSide> = {
@@ -40,17 +41,7 @@ function hasConfirmedParityReversal(
   lockedSide: DigitSide,
   values: readonly number[],
 ): boolean {
-  for (const size of [200, 100, 50]) {
-    const window = values.slice(-size);
-    if (window.length < size) return false;
-    const midpoint = size / 2;
-    const older = window.slice(0, midpoint);
-    const newer = window.slice(midpoint);
-    const share = (digits: readonly number[]) =>
-      digits.filter(digit => (digit % 2 === 0 ? "EVEN" : "ODD") === lockedSide).length / digits.length;
-    if (!(share(newer) < share(older))) return false;
-  }
-  return true;
+  return hasAdaptiveParityReversal(lockedSide, values);
 }
 
 function evaluate<T extends DigitSide | OverUnderSide>(
