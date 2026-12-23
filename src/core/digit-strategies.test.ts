@@ -61,31 +61,34 @@ describe("independent digit entry strategies", () => {
       streak: { side: "ODD", count: 2 }, ready: true, leader: "EVEN", values,
     });
     expect(decision.lockedSide).toBe("ODD");
-    expect(decision.streak).toEqual({ side: "ODD", count: 1 });
+    expect(decision.streak).toEqual({ side: null, count: 0 });
     expect(decision.shouldBuy).toBe(false);
   });
 
-  it("continues counting the gaining-side streak after switching before the trigger", () => {
-    const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(9).fill(2), 1];
-    const first = evaluateEvenOddEntry({
+  it("waits for an opposite EVEN run and then an ODD return after adaptive switch", () => {
+    const reversalValues = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(9).fill(2), 1];
+    const switched = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
-      streak: emptyEO, ready: true, leader: "EVEN", values,
+      streak: emptyEO, ready: true, leader: "EVEN", values: reversalValues,
+    });
+    expect(switched.lockedSide).toBe("ODD");
+    expect(switched.streak).toEqual({ side: null, count: 0 });
+    const first = evaluateEvenOddEntry({
+      digit: 2, entryCount: 3, selectedSide: null, lockedSide: switched.lockedSide,
+      streak: switched.streak, ready: true, leader: "ODD", values: Array(1_000).fill(1),
     });
     const second = evaluateEvenOddEntry({
-      digit: 3, entryCount: 3, selectedSide: null, lockedSide: first.lockedSide,
-      streak: first.streak, ready: true, leader: "ODD", values,
+      digit: 4, entryCount: 3, selectedSide: null, lockedSide: first.lockedSide,
+      streak: first.streak, ready: true, leader: "ODD", values: Array(1_000).fill(1),
     });
     const third = evaluateEvenOddEntry({
-      digit: 5, entryCount: 3, selectedSide: null, lockedSide: second.lockedSide,
-      streak: second.streak, ready: true, leader: "ODD", values,
+      digit: 6, entryCount: 3, selectedSide: null, lockedSide: second.lockedSide,
+      streak: second.streak, ready: true, leader: "ODD", values: Array(1_000).fill(1),
     });
-    expect(first.lockedSide).toBe("ODD");
-    expect(first.streak).toEqual({ side: "ODD", count: 1 });
-    expect(second.streak).toEqual({ side: "ODD", count: 2 });
     expect(third.shouldBuy).toBe(false);
     const returned = evaluateEvenOddEntry({
-      digit: 2, entryCount: 3, selectedSide: null, lockedSide: third.lockedSide,
-      streak: third.streak, ready: true, leader: "ODD", values,
+      digit: 3, entryCount: 3, selectedSide: null, lockedSide: third.lockedSide,
+      streak: third.streak, ready: true, leader: "ODD", values: Array(1_000).fill(1),
     });
     expect(returned.shouldBuy).toBe(true);
   });
