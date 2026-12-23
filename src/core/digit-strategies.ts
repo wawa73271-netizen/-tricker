@@ -1,5 +1,5 @@
 import type { DigitSide, OverUnderSide, DigitComparisonSide } from "./deriv-trading";
-import { hasAdaptiveParityReversal, hasMinimumParityImbalance } from "./even-odd-intelligence";
+import { getInitialParityLeader, hasAdaptiveParityReversal } from "./even-odd-intelligence";
 
 export type StrategyStreak<T extends DigitSide | OverUnderSide = DigitSide | OverUnderSide> = { side: T | null; count: number };
 type Decision<T extends DigitSide | OverUnderSide> = {
@@ -51,9 +51,12 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   options: { guardParityReversal?: boolean } = {},
 ): Decision<T> {
   let lockedSide = input.selectedSide ?? input.lockedSide;
-  if (!lockedSide && input.ready && validLeader(input.leader) &&
-      (options.guardParityReversal !== true || hasMinimumParityImbalance(input.values))) {
-    lockedSide = input.leader;
+  const initialParityLeader = options.guardParityReversal === true ? getInitialParityLeader(input.values) : null;
+  const effectiveLeader = options.guardParityReversal === true ? initialParityLeader : input.leader;
+  if (!lockedSide && (options.guardParityReversal === true
+    ? initialParityLeader !== null
+    : input.ready && validLeader(input.leader))) {
+    lockedSide = (effectiveLeader as T);
   }
   if (!lockedSide) return { lockedSide: null, streak: input.streak, shouldBuy: false };
 
@@ -77,7 +80,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
       return { lockedSide: newSide, streak, shouldBuy: false };
     }
     const confirmed = input.entryCount !== 2 ||
-      confirmTwoTickEntry(newSide, input.values, input.leader, classify);
+      confirmTwoTickEntry(newSide, input.values, effectiveLeader, classify);
     return { lockedSide: newSide, streak, shouldBuy: confirmed };
   }
 
@@ -88,7 +91,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
       const count = input.streak.count + 1;
       const streak = { side: currentSide, count };
       const confirmed = count === input.entryCount && (input.entryCount !== 2 ||
-        confirmTwoTickEntry(lockedSide, input.values, input.leader, classify));
+        confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify));
       return { lockedSide, streak, shouldBuy: confirmed };
     }
     return { lockedSide, streak: { side: currentSide, count: 0 }, shouldBuy: false };
