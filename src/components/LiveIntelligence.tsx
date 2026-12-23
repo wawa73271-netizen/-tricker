@@ -22,13 +22,14 @@ type Props = {
   direction: string | null;
   streak: { side: string | null; count: number };
   entryCount: number;
+  entryMode?: "AUTO" | "2" | "3" | "4";
   events: DecisionEvent[];
   values: number[];
 };
 
 const pct = (value?: number) => value === undefined ? "—" : value.toFixed(1) + "%";
 
-export default function LiveIntelligence({ market, feedStatus, running, paused, tickCount, windowSize, lastDigit, snapshot, recentParity, direction, streak, entryCount, events, values }: Props) {
+export default function LiveIntelligence({ market, feedStatus, running, paused, tickCount, windowSize, lastDigit, snapshot, recentParity, direction, streak, entryCount, entryMode, events, values }: Props) {
   const parity = snapshot.evenOdd;
   const even = parity?.percentages.EVEN ?? 0;
   const odd = parity?.percentages.ODD ?? 0;
@@ -63,7 +64,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
         <div className="intel-card-head"><span>ACTIVE DIRECTION</span><b>AUTO / MANUAL</b></div>
         <div className={"intel-direction-value " + (direction === "EVEN" ? "even" : direction === "ODD" ? "odd" : "")}>{direction ?? "—"}</div>
         <div className="intel-muted">Current strategy direction</div>
-        <div className="intel-streak"><span>Opposite streak</span><strong>{streak.count} <small>/ {entryCount}</small></strong></div>
+        <div className="intel-streak"><span>Opposite streak</span><strong>{streak.count} <small>/ {entryMode === "AUTO" ? "AUTO" : entryCount}</small></strong></div>
         <div className="intel-streak-track">{Array.from({length: entryCount}, (_, i) => <i key={i} className={i < streak.count ? "filled" : ""}/>)}</div>
       </section>
     </div>
