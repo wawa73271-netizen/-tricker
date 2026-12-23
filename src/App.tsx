@@ -310,7 +310,7 @@ function App() {
     };
 
     const firstQuote = await getEligibleQuote();
-    if (!runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) return;
+    if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) return;
     setAccountNotice(
       "Even/Odd edge passed · " + side + " · " +
       (firstQuote.estimatedWinProbability * 100).toFixed(1) + "% observed · " +
@@ -322,8 +322,8 @@ function App() {
 
     const buyOne = async (index: number) => {
       const quote = index === 0 ? firstQuote : await getEligibleQuote();
-      if (!runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
-        throw new Error("Run paused or direction changed; remaining purchases cancelled.");
+      if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
+        throw new Error("Run changed, paused or direction changed; remaining purchases cancelled.");
       }
       return client.buyEvenOddFromQuote(quote);
     };
@@ -344,7 +344,7 @@ function App() {
     }
 
     for (let index = 0; index < quantity; index += 1) {
-      if (!runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) break;
+      if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) break;
       try {
         const contractId = await buyOne(index);
         await client.waitForContractSettlement(contractId);
