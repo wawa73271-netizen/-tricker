@@ -46,7 +46,7 @@ export function estimateConditionalParity(
   };
 }
 
-/** One-sided 95% Wilson lower confidence bound for a binomial proportion. */
+/** Conservative 95% Wilson lower confidence bound for a binomial proportion. */
 export function wilsonLowerBound(successes: number, samples: number, z = 1.96): number {
   if (!Number.isInteger(successes) || !Number.isInteger(samples) ||
       successes < 0 || samples < 0 || successes > samples) {
