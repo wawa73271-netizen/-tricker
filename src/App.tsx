@@ -326,7 +326,7 @@ function App() {
         recordDecision({ title: "Opportunity rejected", detail: "Insufficient historical examples for this exact " + settings.entryCount + "-tick opposite-streak pattern. Minimum required: 30.", status: "BLOCK", metrics: ["Historical sample: insufficient", "Purchase: not sent"] });
         throw new Error("Insufficient historical examples for this exact opposite-streak pattern (minimum 30). No purchase was placed.");
       }
-      recordDecision({ title: "Conditional probability calculated", detail: quote.side + " · " + quote.successes + " wins from " + quote.samples + " non-overlapping historical examples.", status: "INFO", metrics: ["Observed: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "95% lower bound: " + (quote.lowerBound95 * 100).toFixed(1) + "%"] });
+      recordDecision({ title: "Conditional probability calculated", detail: quote.side + " · " + quote.samples + " non-overlapping historical examples were evaluated.", status: "INFO", metrics: ["Observed: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "95% lower bound: " + (quote.lowerBound95 * 100).toFixed(1) + "%"] });
       // The observed conditional EV is the entry gate. The 95% lower-bound EV
       // remains visible as an uncertainty measure, but is not a hard veto:
       // a near-50/50 market may never produce a 3pp parity imbalance.
