@@ -80,6 +80,17 @@ describe("independent digit entry strategies", () => {
     expect(third.shouldBuy).toBe(true);
   });
 
+  it("switches direction on confirmed reversal even if the current tick is still on the old side", () => {
+    const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(10).fill(2)];
+    const decision = evaluateEvenOddEntry({
+      digit: 2, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
+      streak: emptyEO, ready: true, leader: "EVEN", values,
+    });
+    expect(decision.lockedSide).toBe("ODD");
+    expect(decision.streak).toEqual({ side: null, count: 0 });
+    expect(decision.shouldBuy).toBe(false);
+  });
+
   it("does not change a manually selected Even/Odd direction", () => {
     const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(10).fill(2)];
     const decision = evaluateEvenOddEntry({
