@@ -97,6 +97,7 @@ function App() {
   const evenOddDirectionLockRef = useRef<DigitSide | null>(null);
   const evenOddStreakRef = useRef<{ side: DigitSide | null; count: number }>({ side: null, count: 0 });
   const evenOddPurchasePendingRef = useRef(false);
+  const evenOddRunGenerationRef = useRef(0);
   const overUnderDirectionLockRef = useRef<OverUnderSide | null>(null);
   const overUnderStreakRef = useRef<{ side: OverUnderSide | null; count: number }>({ side: null, count: 0 });
   const digitComparisonHistoryRef = useRef<number[]>([]);
@@ -285,11 +286,12 @@ function App() {
     settings: ExecutionSettings,
     client: DerivTradingClient,
     values: readonly number[],
+    generation: number,
   ) => {
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
     const getEligibleQuote = async () => {
-      if (!runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
+      if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Even/Odd direction changed or purchases were paused before quote authorization.");
       }
       const ranked = await client.rankEvenOddQuotes(settings.stake, market, values, settings.entryCount, [side]);
@@ -475,7 +477,7 @@ function App() {
         return;
       }
       evenOddPurchasePendingRef.current = true;
-      void dispatchEvenOddPurchases(lockedSide as DigitSide, executionSettingsRef.current, client, probabilitySample)
+      void dispatchEvenOddPurchases(lockedSide as DigitSide, executionSettingsRef.current, client, probabilitySample, evenOddRunGenerationRef.current)
         .catch(error => setAccountNotice(error instanceof Error ? error.message : "Even/Odd edge assessment failed."))
         .finally(() => { evenOddPurchasePendingRef.current = false; });
       return;
@@ -638,7 +640,7 @@ function App() {
   const pauseFeed = () => updatePurchaseControl(true, true);
   const resumeFeed = () => updatePurchaseControl(false, true);
   // Stop blocks purchases and ends the run. Public market data remains connected.
-  const stopFeed = () => updatePurchaseControl(false, false);
+  const stopFeed = () => {\n    evenOddRunGenerationRef.current += 1;\n    evenOddPurchasePendingRef.current = false;\n    updatePurchaseControl(false, false);\n  };
   useEffect(() => {
     if (feedWantedRef.current) {
       connectFeed();
