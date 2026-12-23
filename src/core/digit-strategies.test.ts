@@ -50,7 +50,7 @@ describe("independent digit entry strategies", () => {
 
 
   it("switches to the gaining parity and buys it on the third opposite tick when 200/100/50 confirm the shift", () => {
-    const values = [...Array(175).fill(2), ...Array(25).fill(1)];
+    const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(10).fill(2)];
     const decision = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
       streak: { side: "ODD", count: 2 }, ready: true, leader: "EVEN", values,
@@ -61,7 +61,7 @@ describe("independent digit entry strategies", () => {
   });
 
   it("continues counting the gaining-side streak after switching before the trigger", () => {
-    const values = [...Array(175).fill(2), ...Array(25).fill(1)];
+    const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(10).fill(2)];
     const first = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
       streak: emptyEO, ready: true, leader: "EVEN", values,
@@ -81,7 +81,7 @@ describe("independent digit entry strategies", () => {
   });
 
   it("does not change a manually selected Even/Odd direction", () => {
-    const values = [...Array(175).fill(2), ...Array(25).fill(1)];
+    const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(10).fill(2)];
     const decision = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: "EVEN", lockedSide: "EVEN",
       streak: { side: "ODD", count: 2 }, ready: true, leader: "ODD", values,
