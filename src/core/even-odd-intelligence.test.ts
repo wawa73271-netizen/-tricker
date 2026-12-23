@@ -20,16 +20,15 @@ describe("Even/Odd statistical intelligence", () => {
     expect(hasMinimumParityImbalance([...Array(500).fill(2), ...Array(500).fill(1)])).toBe(false);
   });
 
-  it("keeps the initial direction unless the 200/100 windows show a sustained shift", () => {
+  it("does not reverse on a flat 50-tick window", () => {
     expect(hasAdaptiveParityReversal("EVEN", Array(1_000).fill(2))).toBe(false);
   });
 
-  it("detects a broad, sustained shift while treating 50 ticks as a soft check", () => {
+  it("detects a gaining side by comparing the newest 20 ticks with the preceding 30", () => {
     const values = [
-      ...Array(800).fill(2),
-      ...Array(40).fill(1), ...Array(60).fill(2),
-      ...Array(30).fill(1), ...Array(20).fill(2),
-      ...Array(40).fill(1), ...Array(10).fill(2),
+      ...Array(950).fill(2),
+      ...Array(12).fill(1), ...Array(18).fill(2),
+      ...Array(14).fill(1), ...Array(6).fill(2),
     ];
     expect(hasAdaptiveParityReversal("EVEN", values)).toBe(true);
     expect(hasAdaptiveParityReversal("ODD", values)).toBe(false);
