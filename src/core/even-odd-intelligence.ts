@@ -82,9 +82,11 @@ function sideShare(values: readonly number[], side: ParitySide): number {
 }
 
 /**
- * Hysteresis-based live reversal check. The 200-tick window carries most
- * weight; 100 ticks must support it; 50 ticks is a soft timing check.
- * A 1,000-tick sample is still required to establish the initial lock.
+ * Detect an automatic Even/Odd direction shift from the four short momentum
+ * windows. The 50- and 40-tick windows must both favor the new side; at least
+ * one of the faster 30- or 20-tick windows must show a clearer majority.
+ * The 1,000-tick sample establishes the initial direction only: it must not
+ * veto a live reversal. This check is used only for AUTO Even/Odd.
  */
 export function hasAdaptiveParityReversal(
   lockedSide: ParitySide,
@@ -92,20 +94,20 @@ export function hasAdaptiveParityReversal(
 ): boolean {
   if (values.length < 1_000) return false;
   const candidate: ParitySide = lockedSide === "EVEN" ? "ODD" : "EVEN";
-  const last200 = values.slice(-200);
-  const last100 = values.slice(-100);
   const last50 = values.slice(-50);
-  const share200 = sideShare(last200, candidate);
-  const share100 = sideShare(last100, candidate);
-  const share50 = sideShare(last50, candidate);
-  const recent200 = sideShare(last200.slice(100), candidate);
-  const older200 = sideShare(last200.slice(0, 100), candidate);
-  const recent100 = sideShare(last100.slice(50), candidate);
-  const older100 = sideShare(last100.slice(0, 50), candidate);
+  const last40 = values.slice(-40);
+  const last30 = values.slice(-30);
+  const last20 = values.slice(-20);
 
-  return share200 >= 0.54 &&
-    share100 >= 0.53 &&
-    share50 >= 0.48 &&
-    recent200 - older200 >= 0.04 &&
-    recent100 - older100 >= 0.02;
+  if (last50.length < 50 || last40.length < 40 ||
+      last30.length < 30 || last20.length < 20) return false;
+
+  const share50 = sideShare(last50, candidate);
+  const share40 = sideShare(last40, candidate);
+  const share30 = sideShare(last30, candidate);
+  const share20 = sideShare(last20, candidate);
+
+  return share50 > 0.5 &&
+    share40 > 0.5 &&
+    (share30 >= 0.53 || share20 >= 0.55);
 }
