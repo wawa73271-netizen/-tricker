@@ -34,8 +34,8 @@ function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
 }
 
 /**
- * Confirm a sustained parity shift with 200/100 evidence and a soft
- * 50-tick check. This is used only for auto-selected Even/Odd ("Both").
+ * Confirm a live parity shift using the 50/40-tick trend and faster
+ * 30/20-tick momentum. This is used only for auto-selected Even/Odd ("Both").
  */
 function hasConfirmedParityReversal(
   lockedSide: DigitSide,
