@@ -104,6 +104,22 @@ describe("independent digit entry strategies", () => {
     expect(decision.shouldBuy).toBe(false);
   });
 
+  it("requires fast 30/20 momentum as well as 50/40 support for an AUTO shift", () => {
+    const tail = [
+      ...[1, 1, 1, 1, 1, 1, 2, 2, 2, 2],
+      ...[1, 1, 1, 1, 1, 1, 2, 2, 2, 2],
+      ...[1, 1, 1, 1, 1, 2, 2, 2, 2, 2],
+      ...Array(10).fill(1),
+      ...Array(10).fill(2),
+    ];
+    const values = [...Array(950).fill(2), ...tail];
+    const decision = evaluateEvenOddEntry({
+      digit: 2, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
+      streak: emptyEO, ready: true, leader: "EVEN", values,
+    });
+    expect(decision.lockedSide).toBe("EVEN");
+  });
+
   it("does not change a manually selected Even/Odd direction", () => {
     const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(9).fill(2), 1];
     const decision = evaluateEvenOddEntry({
