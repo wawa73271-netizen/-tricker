@@ -61,6 +61,28 @@ describe("Even/Odd statistical intelligence", () => {
     expect(momentum?.gaining).toBe(true);
   });
 
+  it("shifts toward a gaining side when 20/30/40 favour it despite a slightly opposing 50-tick context", () => {
+    // Newest 20: 60% ODD; newest 30: 60%; newest 40: 57.5%;
+    // newest 50: 48% ODD. The 50-tick view trails, but recent momentum is clear.
+    const recent = [
+      ...Array(1).fill(2), ...Array(9).fill(1),   // oldest 10: 90% ODD
+      ...Array(5).fill(2), ...Array(5).fill(1),  // next 10: 50% ODD
+      ...Array(4).fill(2), ...Array(6).fill(1),  // next 10: 60% ODD
+      ...Array(8).fill(2), ...Array(12).fill(1), // newest 20: 60% ODD
+    ];
+    // Rebuild the first segment so the full 50-tick ODD share is 48%.
+    recent.splice(0, 10, ...Array(9).fill(2), ...Array(1).fill(1));
+    const values = [...Array(950).fill(2), ...recent];
+    const momentum = getParityMomentum(values, "ODD");
+    expect(momentum?.window20Share).toBe(0.6);
+    expect(momentum?.window30Share).toBeCloseTo(0.6, 5);
+    expect(momentum?.window40Share).toBeCloseTo(0.575, 5);
+    expect(momentum?.window50Share).toBe(0.48);
+    expect(momentum?.momentumScore).toBeGreaterThan(0);
+    expect(momentum?.gaining).toBe(true);
+    expect(hasAdaptiveParityReversal("EVEN", values)).toBe(true);
+  });
+
   it("does not switch on incomplete samples", () => {
     expect(hasAdaptiveParityReversal("EVEN", Array(999).fill(1))).toBe(false);
   });
