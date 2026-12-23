@@ -645,7 +645,8 @@ function App() {
   const stopFeed = () => {
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
-    updatePurchaseControl(false, false);\n  };
+    updatePurchaseControl(false, false);
+  };
   useEffect(() => {
     if (feedWantedRef.current) {
       connectFeed();
