@@ -24,13 +24,16 @@ describe("Even/Odd statistical intelligence", () => {
     expect(hasAdaptiveParityReversal("EVEN", Array(1_000).fill(2))).toBe(false);
   });
 
-  it("detects a gaining side by comparing the newest 20 ticks with the preceding 30", () => {
+  it("rejects a shift when the 30-tick window does not agree with the 20-tick window", () => {
     const values = [
       ...Array(950).fill(2),
       ...Array(12).fill(1), ...Array(18).fill(2),
       ...Array(14).fill(1), ...Array(6).fill(2),
     ];
-    expect(hasAdaptiveParityReversal("EVEN", values)).toBe(true);
+    const momentum = getParityMomentum(values, "ODD");
+    expect(momentum?.window20Share).toBeGreaterThan(0.5);
+    expect(momentum?.window30Share).toBeLessThan(0.5);
+    expect(hasAdaptiveParityReversal("EVEN", values)).toBe(false);
     expect(hasAdaptiveParityReversal("ODD", values)).toBe(false);
   });
 
@@ -61,7 +64,7 @@ describe("Even/Odd statistical intelligence", () => {
     expect(momentum?.gaining).toBe(true);
   });
 
-  it("shifts toward a gaining side when 20/30/40 favour it despite a slightly opposing 50-tick context", () => {
+  it("shifts only when 20/30/40 agree, even if the 50-tick context opposes", () => {
     // Newest 20: 60% ODD; newest 30: 60%; newest 40: 57.5%;
     // newest 50: 48% ODD. The 50-tick view trails, but recent momentum is clear.
     const recent = [
