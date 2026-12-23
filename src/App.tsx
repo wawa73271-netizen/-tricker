@@ -316,13 +316,16 @@ function App() {
       }
       const quote = ranked[0];
       if (!quote) throw new Error("Insufficient historical examples for this exact opposite-streak pattern (minimum 30). No purchase was placed.");
-      if (quote.conservativeExpectedProfit <= settings.stake * 0.01) {
+      // The observed conditional EV is the entry gate. The 95% lower-bound EV
+      // remains visible as an uncertainty measure, but is not a hard veto:
+      // a near-50/50 market may never produce a 3pp parity imbalance.
+      if (quote.expectedProfit <= 0) {
         throw new Error(
-          "No statistically supported positive Even/Odd edge at the current payout. " +
+          "No positive observed conditional Even/Odd expected value at the current payout. " +
           quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) +
           "% observed · " + (quote.lowerBound95 * 100).toFixed(1) +
           "% conservative lower bound · " + quote.samples + " historical examples · " +
-          quote.conservativeExpectedProfit.toFixed(3) + " conservative expected net. No purchase."
+          quote.expectedProfit.toFixed(3) + " observed expected net. No purchase."
         );
       }
       return quote;
@@ -336,7 +339,7 @@ function App() {
       (firstQuote.estimatedWinProbability * 100).toFixed(1) + "% observed · " +
       (firstQuote.lowerBound95 * 100).toFixed(1) + "% lower confidence bound · " +
       firstQuote.samples + " examples · +" +
-      firstQuote.conservativeExpectedProfit.toFixed(3) + " conservative expected net. Sending " +
+      firstQuote.expectedProfit.toFixed(3) + " observed expected net. Sending " +
       quantity + " purchase(s)."
     );
 
@@ -856,7 +859,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
           {tradeType==="Digits" && <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}>{digitContract==="Over / Under" ? <><option value="Both">Both</option><option value="Over 4">Over 4 (digits 5–9)</option><option value="Under 5">Under 5 (digits 0–4)</option></> : digitContract==="Matches / Differs" ? <><option value="Both">Both · Auto select</option><option value="Matches">Matches only</option><option value="Differs">Differs only</option></> : <><option value="Both">Both</option><option>Even</option><option>Odd</option></>}</select></label>}
           {tradeType==="Digits" && digitContract==="Matches / Differs" && contractSide!=="Both" && <label>Match digit <select value={matchDigit} onChange={e=>{onMatchDigitChange(Number(e.target.value));setSaved(false)}}>{Array.from({length:10},(_,digit)=><option key={digit} value={digit}>{digit}</option>)}</select></label>}
           <label>Analysis sample <select value={sampleSize} onChange={e=>setSampleSize(e.target.value)}><option>1,000 ticks</option></select></label>
-          <p className="builder-help">{digitContract==="Matches / Differs" ? "Both automatically compares all 20 Matches/Differs contracts using the latest 1,000 ticks and live Deriv payouts, then locks the best positive expected-value side and digit for this run. Matches-only/Differs-only use your selected digit." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment. Both requires at least a 3-percentage-point Even/Odd lead in the initial 1,000-tick sample. It can adapt when 200- and 100-tick windows show a sustained shift; 50 ticks is a soft timing check. Purchases also require a positive conservative expected value at the live Deriv payout."}</p>
+          <p className="builder-help">{digitContract==="Matches / Differs" ? "Both automatically compares all 20 Matches/Differs contracts using the latest 1,000 ticks and live Deriv payouts, then locks the best positive expected-value side and digit for this run. Matches-only/Differs-only use your selected digit." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment. In Both mode, any non-tied 1,000-tick majority can establish the initial side; the bot does not wait for an unusually large parity imbalance. It can adapt when 200- and 100-tick windows show a sustained shift; 50 ticks is a soft timing check. Even/Odd entries require at least 30 historical examples of the exact opposite-streak pattern and positive observed expected value at the live Deriv payout. The 95% lower bound is displayed as an uncertainty measure, not used as an absolute entry veto."}</p>
         </article>
         <article className="builder-card"><h3>2. Run once at start</h3><div className="builder-rule"><b>Check market before starting</b><p>Wait for a complete 1,000-tick sample before showing parity and threshold percentages.</p><span className="rule-status">ON · REQUIRED</span></div></article>
         <article className="builder-card"><h3>3. Trade options</h3>
