@@ -100,7 +100,7 @@ describe("independent digit entry strategies", () => {
       streak: emptyEO, ready: true, leader: "EVEN", values,
     });
     expect(decision.lockedSide).toBe("ODD");
-    expect(decision.streak).toEqual({ side: null, count: 0 });
+    expect(decision.streak).toEqual({ side: "EVEN", count: 1 });
     expect(decision.shouldBuy).toBe(false);
   });
 
