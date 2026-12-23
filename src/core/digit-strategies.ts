@@ -1,5 +1,5 @@
 import type { DigitSide, OverUnderSide, DigitComparisonSide } from "./deriv-trading";
-import { hasAdaptiveParityReversal } from "./even-odd-intelligence";
+import { hasAdaptiveParityReversal, hasMinimumParityImbalance } from "./even-odd-intelligence";
 
 export type StrategyStreak<T extends DigitSide | OverUnderSide = DigitSide | OverUnderSide> = { side: T | null; count: number };
 type Decision<T extends DigitSide | OverUnderSide> = {
@@ -51,7 +51,10 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   options: { guardParityReversal?: boolean } = {},
 ): Decision<T> {
   let lockedSide = input.selectedSide ?? input.lockedSide;
-  if (!lockedSide && input.ready && validLeader(input.leader)) lockedSide = input.leader;
+  if (!lockedSide && input.ready && validLeader(input.leader) &&
+      (options.guardParityReversal !== true || hasMinimumParityImbalance(input.values))) {
+    lockedSide = input.leader;
+  }
   if (!lockedSide) return { lockedSide: null, streak: input.streak, shouldBuy: false };
 
   const currentSide = classify(input.digit);
