@@ -33,17 +33,17 @@ describe("independent digit entry strategies", () => {
   it("locks Even/Odd to its own leader and signals after the configured opposite streak", () => {
     const first = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyEO,
-      ready: true, leader: "EVEN", values: Array(100).fill(2),
+      ready: true, leader: "EVEN", values: Array(1_000).fill(2),
     });
     expect(first.lockedSide).toBe("EVEN");
     expect(first.streak).toEqual({ side: "ODD", count: 1 });
     const second = evaluateEvenOddEntry({
       digit: 3, entryCount: 3, selectedSide: null, lockedSide: first.lockedSide, streak: first.streak,
-      ready: true, leader: "EVEN", values: Array(100).fill(2),
+      ready: true, leader: "EVEN", values: Array(1_000).fill(2),
     });
     const third = evaluateEvenOddEntry({
       digit: 5, entryCount: 3, selectedSide: null, lockedSide: second.lockedSide, streak: second.streak,
-      ready: true, leader: "EVEN", values: Array(100).fill(2),
+      ready: true, leader: "EVEN", values: Array(1_000).fill(2),
     });
     expect(third.shouldBuy).toBe(true);
   });
@@ -93,7 +93,7 @@ describe("independent digit entry strategies", () => {
   it("keeps Over/Under direction and streak independent from Even/Odd", () => {
     const evenOdd = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyEO,
-      ready: true, leader: "EVEN", values: Array(100).fill(2),
+      ready: true, leader: "EVEN", values: Array(1_000).fill(2),
     });
     const overUnder = evaluateOverUnderEntry({
       digit: 8, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyOU,
