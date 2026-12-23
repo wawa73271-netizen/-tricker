@@ -61,6 +61,14 @@ export function wilsonLowerBound(successes: number, samples: number, z = 1.96): 
   return Math.max(0, (center - margin) / denominator);
 }
 
+/** Require a meaningful full-sample lead before Both establishes its first direction. */
+export function hasMinimumParityImbalance(values: readonly number[], minimumGap = 0.03): boolean {
+  if (values.length < 1_000) return false;
+  const sample = values.slice(-1_000);
+  const evenShare = sample.filter(value => value % 2 === 0).length / sample.length;
+  return Math.abs(evenShare - 0.5) >= minimumGap / 2;
+}
+
 function sideShare(values: readonly number[], side: ParitySide): number {
   if (!values.length) return 0;
   return values.filter(value => (value % 2 === 0 ? "EVEN" : "ODD") === side).length / values.length;
