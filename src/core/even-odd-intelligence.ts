@@ -95,10 +95,10 @@ export type ParityMomentum = {
 };
 
 /**
- * Read the nested 20/30/40/50 rolling windows without double-counting them.
- * All windows end at the same tick, so the 40/30/20/50 figures are not four
- * independent confirmations. We compare the newest 20 ticks with the
- * preceding 30 ticks, while retaining the complete 50-tick context.
+ * Score all four nested rolling windows as correlated, multi-scale views of
+ * the same recent tick stream (not four independent confirmations).
+ * The newest 20 ticks carry the most weight; 30 and 40 add trend context;
+ * 50 contributes background context but cannot veto a developing reversal.
  */
 export function getParityMomentum(
   values: readonly number[],
@@ -119,13 +119,14 @@ export function getParityMomentum(
   const preceding30Share = sideShare(values.slice(-50, -20), side);
   const changePp = (window20Share - preceding30Share) * 100;
 
-  // Recent side advantage carries the most weight; acceleration is next;
-  // the 50-tick context tempers the score without acting as a hard veto.
-  // The score is expressed in percentage points around a neutral baseline.
+  // Use every displayed window explicitly. These nested windows overlap,
+  // so weights express multi-scale influence, not independent probabilities.
+  // The 50-tick view has only 10% influence and cannot veto a clear recent gain.
   const momentumScore = 100 * (
-    0.55 * (window20Share - 0.5) +
-    0.30 * (changePp / 100) +
-    0.15 * (window50Share - 0.5)
+    0.40 * (window20Share - 0.5) +
+    0.30 * (window30Share - 0.5) +
+    0.20 * (window40Share - 0.5) +
+    0.10 * (window50Share - 0.5)
   );
 
   return {
@@ -136,6 +137,8 @@ export function getParityMomentum(
     window50Share,
     changePp,
     momentumScore,
+    // Require immediate advantage and positive acceleration. The combined
+    // four-window score decides whether that recent move outweighs older context.
     gaining: window20Share > 0.5 && changePp > 0 && momentumScore > 0,
   };
 }
