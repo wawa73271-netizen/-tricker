@@ -55,7 +55,7 @@ describe("independent digit entry strategies", () => {
 
 
   it("switches direction and waits for the opposite run followed by a return touch", () => {
-    const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(9).fill(2), 1];
+    const values = [...Array(950).fill(2), ...Array(12).fill(1), ...Array(18).fill(2), ...Array(14).fill(1), ...Array(6).fill(2)];
     const decision = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
       streak: { side: "ODD", count: 2 }, ready: true, leader: "EVEN", values,
@@ -66,7 +66,7 @@ describe("independent digit entry strategies", () => {
   });
 
   it("waits for an opposite EVEN run and then an ODD return after adaptive switch", () => {
-    const reversalValues = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(9).fill(2), 1];
+    const reversalValues = [...Array(950).fill(2), ...Array(12).fill(1), ...Array(18).fill(2), ...Array(14).fill(1), ...Array(6).fill(2)];
     const switched = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
       streak: emptyEO, ready: true, leader: "EVEN", values: reversalValues,
@@ -94,7 +94,7 @@ describe("independent digit entry strategies", () => {
   });
 
   it("switches direction on confirmed reversal even if the current tick is still on the old side", () => {
-    const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(10).fill(2)];
+    const values = [...Array(950).fill(2), ...Array(12).fill(1), ...Array(18).fill(2), ...Array(14).fill(1), ...Array(6).fill(2)];
     const decision = evaluateEvenOddEntry({
       digit: 2, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
       streak: emptyEO, ready: true, leader: "EVEN", values,
@@ -121,7 +121,7 @@ describe("independent digit entry strategies", () => {
   });
 
   it("does not change a manually selected Even/Odd direction", () => {
-    const values = [...Array(800).fill(2), ...Array(40).fill(1), ...Array(60).fill(2), ...Array(30).fill(1), ...Array(20).fill(2), ...Array(40).fill(1), ...Array(9).fill(2), 1];
+    const values = [...Array(950).fill(2), ...Array(12).fill(1), ...Array(18).fill(2), ...Array(14).fill(1), ...Array(6).fill(2)];
     const decision = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: "EVEN", lockedSide: "EVEN",
       streak: { side: "ODD", count: 2 }, ready: true, leader: "ODD", values,
