@@ -334,14 +334,12 @@ function App() {
       // may proceed at half stake; materially negative EV remains blocked.
       // The confidence bound is informational, never a standalone veto.
       const cautiousLossLimit = settings.stake * 0.20;
-      let authorization: "NORMAL" | "CAUTIOUS" = "NORMAL";
       if (quote.expectedProfit <= 0) {
         const uncertain = quote.samples < 100 && quote.expectedProfit >= -cautiousLossLimit;
         if (!uncertain) {
           recordDecision({ title: "Opportunity rejected · clearly unfavorable", detail: "Estimated expected net " + quote.expectedProfit.toFixed(3) + " is outside the cautious allowance for this payout.", status: "BLOCK", metrics: ["Win estimate: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Samples: " + quote.samples, "Cautious limit: -" + cautiousLossLimit.toFixed(3)] });
           throw new Error("Clearly unfavorable estimated payout. " + quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) + "% observed · " + quote.samples + " examples · " + quote.expectedProfit.toFixed(3) + " expected net. No purchase.");
         }
-        authorization = "CAUTIOUS";
         const reducedStake = Math.max(0.35, Math.round(settings.stake * 0.5 * 100) / 100);
         if (reducedStake >= settings.stake) {
           recordDecision({ title: "Opportunity rejected · minimum stake", detail: "Cautious authorization requires a reduced stake, but the configured stake is already at the minimum.", status: "BLOCK", metrics: ["Configured stake: " + settings.stake.toFixed(2)] });
@@ -524,7 +522,7 @@ function App() {
       evenOddDirectionLockRef.current = decision.lockedSide;
       evenOddStreakRef.current = decision.streak;
       if (decision.lockedSide && decision.lockedSide !== previousDirection) recordDecision({ title: "Direction updated", detail: "Automatic direction changed to " + decision.lockedSide + " after the adaptive reversal check.", status: "INFO", metrics: ["200 / 100 / 50 window check", "1,000-tick context retained"] });
-      if (decision.streak.count > 0 && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryCount, "Latest digit: " + digit] });
+      if (decision.streak.count > 0 && decision.streak.count <= settings.entryCount && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryCount, "Latest digit: " + digit] });
       if (!decision.shouldBuy || !decision.lockedSide) return;
       lockedSide = decision.lockedSide;
     }
