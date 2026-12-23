@@ -24,13 +24,15 @@ function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
   leader: T | "BALANCED" | null | undefined,
   classify: (digit: number) => T,
   requireLeaderAgreement = true,
+  requireFiftyLead = true,
 ): boolean {
   const ten = values.slice(-10);
   const fifty = values.slice(-50);
-  if (ten.length < 10 || fifty.length < 50) return false;
+  if (ten.length < 10 || (requireFiftyLead && fifty.length < 50)) return false;
   const hasLead = (digits: readonly number[]) =>
     digits.filter(value => classify(value) === lockedSide).length > digits.length / 2;
-  return hasLead(ten) && hasLead(fifty) && (!requireLeaderAgreement || leader === lockedSide);
+  return hasLead(ten) && (!requireFiftyLead || hasLead(fifty)) &&
+    (!requireLeaderAgreement || leader === lockedSide);
 }
 
 /**
@@ -82,7 +84,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
         input.streak.side === oppositeSide &&
         input.streak.count === input.entryCount;
       const confirmed = qualifiedReturn && (input.entryCount !== 2 ||
-        confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify, !adaptiveParity));
+        confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify, !adaptiveParity, !adaptiveParity));
       return { lockedSide, streak: { side: null, count: 0 }, shouldBuy: confirmed };
     }
     const count = !switchedThisTick && input.streak.side === currentSide
