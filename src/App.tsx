@@ -477,9 +477,12 @@ function App() {
         return;
       }
       evenOddPurchasePendingRef.current = true;
-      void dispatchEvenOddPurchases(lockedSide as DigitSide, executionSettingsRef.current, client, probabilitySample, evenOddRunGenerationRef.current)
+      const signalGeneration = evenOddRunGenerationRef.current;
+      void dispatchEvenOddPurchases(lockedSide as DigitSide, executionSettingsRef.current, client, probabilitySample, signalGeneration)
         .catch(error => setAccountNotice(error instanceof Error ? error.message : "Even/Odd edge assessment failed."))
-        .finally(() => { evenOddPurchasePendingRef.current = false; });
+        .finally(() => {
+          if (signalGeneration === evenOddRunGenerationRef.current) evenOddPurchasePendingRef.current = false;
+        });
       return;
     }
     const client = tradingRef.current;
