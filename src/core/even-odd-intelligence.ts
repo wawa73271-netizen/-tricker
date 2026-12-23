@@ -81,12 +81,60 @@ function sideShare(values: readonly number[], side: ParitySide): number {
   return values.filter(value => (value % 2 === 0 ? "EVEN" : "ODD") === side).length / values.length;
 }
 
+export type ParityMomentum = {
+  side: ParitySide;
+  window20Share: number;
+  window30Share: number;
+  window40Share: number;
+  window50Share: number;
+  /** Percentage-point change: newest 20 ticks versus the preceding 30. */
+  changePp: number;
+  gaining: boolean;
+};
+
 /**
- * Detect an automatic Even/Odd direction shift from the four short momentum
- * windows. The 50- and 40-tick windows must both favor the new side; at least
- * one of the faster 30- or 20-tick windows must show a clearer majority.
- * The 1,000-tick sample establishes the initial direction only: it must not
- * veto a live reversal. This check is used only for AUTO Even/Odd.
+ * Read the nested 20/30/40/50 rolling windows without double-counting them.
+ * All windows end at the same tick, so the 40/30/20/50 figures are not four
+ * independent confirmations. We compare the newest 20 ticks with the
+ * preceding 30 ticks, while retaining the complete 50-tick context.
+ */
+export function getParityMomentum(
+  values: readonly number[],
+  side: ParitySide,
+): ParityMomentum | null {
+  if (values.length < 1_000) return null;
+  const window20 = values.slice(-20);
+  const window30 = values.slice(-30);
+  const window40 = values.slice(-40);
+  const window50 = values.slice(-50);
+  if (window20.length !== 20 || window30.length !== 30 ||
+      window40.length !== 40 || window50.length !== 50) return null;
+
+  const window20Share = sideShare(window20, side);
+  const window30Share = sideShare(window30, side);
+  const window40Share = sideShare(window40, side);
+  const window50Share = sideShare(window50, side);
+  const preceding30Share = sideShare(values.slice(-50, -20), side);
+  const changePp = (window20Share - preceding30Share) * 100;
+
+  return {
+    side,
+    window20Share,
+    window30Share,
+    window40Share,
+    window50Share,
+    changePp,
+    gaining: window50Share > 0.5 &&
+      window20Share > 0.5 &&
+      changePp >= 5,
+  };
+}
+
+/**
+ * AUTO may change direction when the candidate side is gaining in the
+ * newest 20 ticks relative to the preceding 30, with the full 50-tick
+ * context still favoring it. The 1,000-tick sample is only the starting
+ * reference and does not veto a live momentum shift.
  */
 export function hasAdaptiveParityReversal(
   lockedSide: ParitySide,
@@ -94,20 +142,5 @@ export function hasAdaptiveParityReversal(
 ): boolean {
   if (values.length < 1_000) return false;
   const candidate: ParitySide = lockedSide === "EVEN" ? "ODD" : "EVEN";
-  const last50 = values.slice(-50);
-  const last40 = values.slice(-40);
-  const last30 = values.slice(-30);
-  const last20 = values.slice(-20);
-
-  if (last50.length < 50 || last40.length < 40 ||
-      last30.length < 30 || last20.length < 20) return false;
-
-  const share50 = sideShare(last50, candidate);
-  const share40 = sideShare(last40, candidate);
-  const share30 = sideShare(last30, candidate);
-  const share20 = sideShare(last20, candidate);
-
-  return share50 > 0.5 &&
-    share40 > 0.5 &&
-    (share30 >= 0.53 || share20 >= 0.55);
+  return getParityMomentum(values, candidate)?.gaining === true;
 }
