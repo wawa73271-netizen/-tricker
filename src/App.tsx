@@ -4,6 +4,7 @@ import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/im
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
 import { evaluateEvenOddEntry, evaluateOverUnderEntry } from "./core/digit-strategies";
+import { getInitialParityLeader } from "./core/even-odd-intelligence";
 
 const LIVE_EXECUTION_VERIFIED = true;
 
@@ -95,6 +96,8 @@ function App() {
   const tradingRef = useRef<DerivTradingClient | null>(null);
   const evenOddDirectionLockRef = useRef<DigitSide | null>(null);
   const evenOddStreakRef = useRef<{ side: DigitSide | null; count: number }>({ side: null, count: 0 });
+  const evenOddPurchasePendingRef = useRef(false);
+  const evenOddRunGenerationRef = useRef(0);
   const overUnderDirectionLockRef = useRef<OverUnderSide | null>(null);
   const overUnderStreakRef = useRef<{ side: OverUnderSide | null; count: number }>({ side: null, count: 0 });
   const digitComparisonHistoryRef = useRef<number[]>([]);
@@ -278,6 +281,80 @@ function App() {
     }
   };
 
+  const dispatchEvenOddPurchases = async (
+    side: DigitSide,
+    settings: ExecutionSettings,
+    client: DerivTradingClient,
+    values: readonly number[],
+    generation: number,
+  ) => {
+    const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
+    const mode = executionModeRef.current;
+    const getEligibleQuote = async () => {
+      if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
+        throw new Error("Even/Odd direction changed or purchases were paused before quote authorization.");
+      }
+      const ranked = await client.rankEvenOddQuotes(settings.stake, market, values, settings.entryCount, [side]);
+      const quote = ranked[0];
+      if (!quote) throw new Error("Insufficient historical examples for this exact opposite-streak pattern (minimum 30). No purchase was placed.");
+      if (quote.conservativeExpectedProfit <= settings.stake * 0.01) {
+        throw new Error(
+          "No statistically supported positive Even/Odd edge at the current payout. " +
+          quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) +
+          "% observed · " + (quote.lowerBound95 * 100).toFixed(1) +
+          "% conservative lower bound · " + quote.samples + " historical examples · " +
+          quote.conservativeExpectedProfit.toFixed(3) + " conservative expected net. No purchase."
+        );
+      }
+      return quote;
+    };
+
+    const firstQuote = await getEligibleQuote();
+    if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) return;
+    setAccountNotice(
+      "Even/Odd edge passed · " + side + " · " +
+      (firstQuote.estimatedWinProbability * 100).toFixed(1) + "% observed · " +
+      (firstQuote.lowerBound95 * 100).toFixed(1) + "% lower confidence bound · " +
+      firstQuote.samples + " examples · +" +
+      firstQuote.conservativeExpectedProfit.toFixed(3) + " conservative expected net. Sending " +
+      quantity + " purchase(s)."
+    );
+
+    const buyOne = async (index: number) => {
+      const quote = index === 0 ? firstQuote : await getEligibleQuote();
+      if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
+        throw new Error("Run changed, paused or direction changed; remaining purchases cancelled.");
+      }
+      return client.buyEvenOddFromQuote(quote);
+    };
+
+    if (mode === "FAST") {
+      setPendingPurchaseRequests(previous => previous + quantity);
+      const requests = Array.from({ length: quantity }, async (_, index) => {
+        try { await buyOne(index); }
+        catch (error) {
+          const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
+          setAccountNotice("FAST Even/Odd purchase " + (index + 1) + "/" + quantity + " failed: " + message);
+        } finally {
+          setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
+        }
+      });
+      await Promise.all(requests);
+      return;
+    }
+
+    for (let index = 0; index < quantity; index += 1) {
+      if (generation !== evenOddRunGenerationRef.current || !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) break;
+      try {
+        const contractId = await buyOne(index);
+        await client.waitForContractSettlement(contractId);
+      } catch (error) {
+        setAccountNotice(error instanceof Error ? error.message : "Even/Odd purchase could not be completed.");
+        break;
+      }
+    }
+  };
+
   const prepareDigitComparisonRun = async () => {
     if (!runningRef.current || pausedRef.current || digitComparisonPurchaseStartedRef.current) return;
     const existing = digitComparisonSelectionRef.current;
@@ -357,6 +434,13 @@ function App() {
       void prepareDigitComparisonRun();
       return;
     }
+    if (!isOverUnder && runtime.window.values.length < 1_000) {
+      if (!unsupportedModeNoticeRef.current) {
+        unsupportedModeNoticeRef.current = true;
+        setAccountNotice("Even/Odd entries are waiting for the complete 1,000-tick probability sample.");
+      }
+      return;
+    }
     let lockedSide: TradeSide | null = null;
     if (isOverUnder) {
       const selectedSide: OverUnderSide | null = settings.contractSide === "Over 4" ? "OVER_4" : settings.contractSide === "Under 5" ? "UNDER_5" : null;
@@ -387,6 +471,27 @@ function App() {
     }
     unsupportedModeNoticeRef.current = false;
     if (!lockedSide) return;
+    if (!isOverUnder) {
+      if (evenOddPurchasePendingRef.current) return;
+      const client = tradingRef.current;
+      if (!client) {
+        setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing.");
+        return;
+      }
+      const probabilitySample = runtime.window.values.slice(-1_000);
+      if (probabilitySample.length !== 1_000) {
+        setAccountNotice("Even/Odd purchase is waiting for a complete 1,000-tick probability sample.");
+        return;
+      }
+      evenOddPurchasePendingRef.current = true;
+      const signalGeneration = evenOddRunGenerationRef.current;
+      void dispatchEvenOddPurchases(lockedSide as DigitSide, executionSettingsRef.current, client, probabilitySample, signalGeneration)
+        .catch(error => setAccountNotice(error instanceof Error ? error.message : "Even/Odd edge assessment failed."))
+        .finally(() => {
+          if (signalGeneration === evenOddRunGenerationRef.current) evenOddPurchasePendingRef.current = false;
+        });
+      return;
+    }
     const client = tradingRef.current;
     if (!client) {
       setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing.");
@@ -478,8 +583,8 @@ function App() {
             const leader = runtime.window.snapshot().overUnder?.leader;
             if (leader === "OVER_4" || leader === "UNDER_5") overUnderDirectionLockRef.current = leader;
           } else if (settings.tradeType === "Digits" && settings.digitContract === "Even / Odd" && !evenOddDirectionLockRef.current && settings.contractSide === "Both") {
-            const leader = runtime.window.snapshot().evenOdd?.leader;
-            if (leader === "EVEN" || leader === "ODD") evenOddDirectionLockRef.current = leader;
+            const leader = getInitialParityLeader(runtime.window.values);
+            if (leader) evenOddDirectionLockRef.current = leader;
           }
         }
         setRecentParity(digits.slice(-100).map(digit => digit % 2 === 0 ? "E" : "O"));
@@ -508,6 +613,8 @@ function App() {
     }));
   };
   const startRun = () => {
+    evenOddRunGenerationRef.current += 1;
+    evenOddPurchasePendingRef.current = false;
     evenOddDirectionLockRef.current = null;
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
@@ -528,12 +635,12 @@ function App() {
         if (leader === "OVER_4" || leader === "UNDER_5") overUnderDirectionLockRef.current = leader;
       }
     } else if (settings.tradeType === "Digits" && settings.digitContract === "Even / Odd") {
-      // Adaptive Even/Odd: use the 1,000-tick leader as the starting direction; evaluator may switch on confirmed 200/100/50 reversal.
+      // Adaptive Even/Odd: require a 3-percentage-point 1,000-tick lead to establish direction; evaluator may switch on sustained 200/100 evidence with a soft 50-tick check.
       if (settings.contractSide === "Even") evenOddDirectionLockRef.current = "EVEN";
       else if (settings.contractSide === "Odd") evenOddDirectionLockRef.current = "ODD";
       else if (runtime.window.ready) {
-        const leader = runtime.window.snapshot().evenOdd?.leader;
-        if (leader === "EVEN" || leader === "ODD") evenOddDirectionLockRef.current = leader;
+        const leader = getInitialParityLeader(runtime.window.values);
+        if (leader) evenOddDirectionLockRef.current = leader;
       }
     }
     updatePurchaseControl(false, true);
@@ -545,7 +652,11 @@ function App() {
   const pauseFeed = () => updatePurchaseControl(true, true);
   const resumeFeed = () => updatePurchaseControl(false, true);
   // Stop blocks purchases and ends the run. Public market data remains connected.
-  const stopFeed = () => updatePurchaseControl(false, false);
+  const stopFeed = () => {
+    evenOddRunGenerationRef.current += 1;
+    evenOddPurchasePendingRef.current = false;
+    updatePurchaseControl(false, false);
+  };
   useEffect(() => {
     if (feedWantedRef.current) {
       connectFeed();
@@ -553,6 +664,8 @@ function App() {
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     if (symbol === market) return;
+    evenOddRunGenerationRef.current += 1;
+    evenOddPurchasePendingRef.current = false;
     evenOddDirectionLockRef.current = null;
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
@@ -584,6 +697,8 @@ function App() {
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
+        evenOddRunGenerationRef.current += 1;
+        evenOddPurchasePendingRef.current = false;
         setExecutionSettings(settings);
         executionSettingsRef.current = settings;
         evenOddDirectionLockRef.current = null;
@@ -684,7 +799,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
           {tradeType==="Digits" && <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}>{digitContract==="Over / Under" ? <><option value="Both">Both</option><option value="Over 4">Over 4 (digits 5–9)</option><option value="Under 5">Under 5 (digits 0–4)</option></> : digitContract==="Matches / Differs" ? <><option value="Both">Both · Auto select</option><option value="Matches">Matches only</option><option value="Differs">Differs only</option></> : <><option value="Both">Both</option><option>Even</option><option>Odd</option></>}</select></label>}
           {tradeType==="Digits" && digitContract==="Matches / Differs" && contractSide!=="Both" && <label>Match digit <select value={matchDigit} onChange={e=>{onMatchDigitChange(Number(e.target.value));setSaved(false)}}>{Array.from({length:10},(_,digit)=><option key={digit} value={digit}>{digit}</option>)}</select></label>}
           <label>Analysis sample <select value={sampleSize} onChange={e=>setSampleSize(e.target.value)}><option>1,000 ticks</option></select></label>
-          <p className="builder-help">{digitContract==="Matches / Differs" ? "Both automatically compares all 20 Matches/Differs contracts using the latest 1,000 ticks and live Deriv payouts, then locks the best positive expected-value side and digit for this run. Matches-only/Differs-only use your selected digit." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment. Auto-selected Even/Odd can adapt when 200/100/50 windows confirm a reversal."}</p>
+          <p className="builder-help">{digitContract==="Matches / Differs" ? "Both automatically compares all 20 Matches/Differs contracts using the latest 1,000 ticks and live Deriv payouts, then locks the best positive expected-value side and digit for this run. Matches-only/Differs-only use your selected digit." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment. Both requires at least a 3-percentage-point Even/Odd lead in the initial 1,000-tick sample. It can adapt when 200- and 100-tick windows show a sustained shift; 50 ticks is a soft timing check. Purchases also require a positive conservative expected value at the live Deriv payout."}</p>
         </article>
         <article className="builder-card"><h3>2. Run once at start</h3><div className="builder-rule"><b>Check market before starting</b><p>Wait for a complete 1,000-tick sample before showing parity and threshold percentages.</p><span className="rule-status">ON · REQUIRED</span></div></article>
         <article className="builder-card"><h3>3. Trade options</h3>
@@ -696,7 +811,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
       </>}
-      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>{digitContract==="Matches / Differs" ? "Automatic quote ranking and the first purchase batch are handled when Run is clicked." : "Choose the pattern to watch before a possible entry."}</p>{digitContract!=="Matches / Differs" && <label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results (confirmed by 10/50-tick trend)</option></select></label>}<div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. For Both, a confirmed 200/100/50 shift can change the active direction during the run; manual Even/Odd selections remain fixed.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">{digitContract==="Over / Under" ? "Over 4 buys DIGITOVER with barrier 4 (winning digits 5–9); Under 5 buys DIGITUNDER with barrier 5 (winning digits 0–4). The 1,000-tick Over/Under leader locks direction. A 3- or 4-tick opposite-side run triggers a purchase of the locked side. A 2-tick trigger additionally requires the 10- and 50-tick windows and 1,000-tick leader to agree." : digitContract==="Matches / Differs" ? "On Run, Both requests live quotes for all 10 DIGITMATCH and all 10 DIGITDIFF barriers. It estimates win probability from the last 1,000 consecutive digits, calculates expected net profit from each actual quote, and selects the highest positive expected-value candidate. The selected side and digit are locked for that run and the configured purchase batch is sent immediately. No invented streak or extra confirmation rule is used. A negative best expected value means no purchase." : "The selected 2-, 3-, or 4-result trigger is applied to new Even / Odd purchases after you save. Both adapts direction on confirmed 200/100/50 reversals; manually selected Even or Odd remains fixed. Rise / Fall remains saved but is not connected to live execution."}</p></article>}
+      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>{digitContract==="Matches / Differs" ? "Automatic quote ranking and the first purchase batch are handled when Run is clicked." : "Choose the pattern to watch before a possible entry."}</p>{digitContract!=="Matches / Differs" && <label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results (confirmed by 10/50-tick trend)</option></select></label>}<div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. For Both, a confirmed 200/100/50 shift can change the active direction during the run; manual Even/Odd selections remain fixed.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">{digitContract==="Over / Under" ? "Over 4 buys DIGITOVER with barrier 4 (winning digits 5–9); Under 5 buys DIGITUNDER with barrier 5 (winning digits 0–4). The 1,000-tick Over/Under leader locks direction. A 3- or 4-tick opposite-side run triggers a purchase of the locked side. A 2-tick trigger additionally requires the 10- and 50-tick windows and 1,000-tick leader to agree." : digitContract==="Matches / Differs" ? "On Run, Both requests live quotes for all 10 DIGITMATCH and all 10 DIGITDIFF barriers. It estimates win probability from the last 1,000 consecutive digits, calculates expected net profit from each actual quote, and selects the highest positive expected-value candidate. The selected side and digit are locked for that run and the configured purchase batch is sent immediately. No invented streak or extra confirmation rule is used. A negative best expected value means no purchase." : "The selected 2-, 3-, or 4-result trigger is applied to new Even / Odd purchases after you save. Both first requires a 3-percentage-point lead in the 1,000-tick sample, then adapts when 200- and 100-tick evidence supports a sustained shift; 50 ticks is a soft timing check. Every Even/Odd purchase must pass a historical conditional-probability and live-payout expected-value gate. Manual Even/Odd remains fixed. Rise / Fall remains saved but is not connected to live execution."}</p></article>}
       {section==="Sell conditions (optional)" && <article className="builder-card wide-card"><h3>5. Sell conditions</h3><label>Close rule <select value={sellRule} onChange={e=>{setSellRule(e.target.value);setSaved(false)}}><option>At contract expiry</option><option>When profit target is reached</option><option>When loss limit is reached</option></select></label><div className="builder-rule"><b>Important</b><p>Contract settlement and early selling depend on the contract type supported by Deriv. No sell request is sent from this setup yet.</p></div></article>}
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div><div className="builder-rule"><b>Digit Matches / Differs</b><p>Track how often the selected digit appears. Matches uses DIGITMATCH; Differs uses DIGITDIFF; both send the selected digit as the Deriv barrier.</p></div></article>}

@@ -1,8 +1,21 @@
+import { estimateConditionalParity } from "./even-odd-intelligence";
 export type TradingStatus = "DISCONNECTED" | "AUTHENTICATING" | "CONNECTED" | "RECONNECTING" | "ERROR";
 export type DigitSide = "EVEN" | "ODD";
 export type OverUnderSide = "OVER_4" | "UNDER_5";
 export type DigitComparisonSide = "MATCHES" | "DIFFERS";
 export type TradeSide = DigitSide | OverUnderSide | DigitComparisonSide;
+export type EvenOddQuote = {
+  side: DigitSide;
+  proposalId: string;
+  askPrice: number;
+  payout: number;
+  estimatedWinProbability: number;
+  lowerBound95: number;
+  expectedProfit: number;
+  conservativeExpectedProfit: number;
+  samples: number;
+};
+
 export type DigitComparisonQuote = {
   side: DigitComparisonSide; digit: number; proposalId: string;
   askPrice: number; payout: number; estimatedWinProbability: number;
@@ -110,6 +123,79 @@ export class DerivTradingClient {
 
   async buyDigitComparison(side: DigitComparisonSide, comparisonDigit: number, stake: number, symbol: string): Promise<number> {
     return this.buyDigitContract(side, stake, symbol, comparisonDigit);
+  }
+
+  /**
+   * Price the triggered Even/Odd side using historical outcomes after the
+   * same opposite-parity streak. A purchase is eligible only when the
+   * conservative 95% lower-bound EV clears a 1% stake buffer.
+   */
+  async rankEvenOddQuotes(
+    stake: number,
+    symbol: string,
+    values: readonly number[],
+    oppositeStreak: 2 | 3 | 4,
+    candidates: readonly DigitSide[],
+  ): Promise<EvenOddQuote[]> {
+    if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
+    if (values.length !== 1_000 || values.some(value => !Number.isInteger(value) || value < 0 || value > 9)) {
+      throw new Error("Even/Odd probability assessment requires exactly 1,000 valid consecutive ticks.");
+    }
+    if (!this.account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
+    const requests = candidates.map(async (side): Promise<EvenOddQuote | null> => {
+      const estimate = estimateConditionalParity(values, side, oppositeStreak);
+      if (estimate.samples < 30) return null;
+      const spec = getDigitContractSpec(side);
+      const response = await this.request("proposal", {
+        proposal: 1, amount: stake, basis: "stake", contract_type: spec.contractType,
+        currency: this.account!.currency, duration: 1, duration_unit: "t",
+        underlying_symbol: symbol,
+      });
+      const proposal = response?.proposal;
+      if (!proposal?.id) throw new Error("Deriv did not return a valid " + side + " quote.");
+      if (proposal.contract_type && proposal.contract_type !== spec.contractType) throw new Error("Deriv returned a mismatched Even/Odd contract type.");
+      const askPrice = Number(proposal.ask_price);
+      const payout = Number(proposal.payout);
+      if (!Number.isFinite(askPrice) || askPrice <= 0 || !Number.isFinite(payout) || payout <= 0) {
+        throw new Error("Deriv returned incomplete pricing for " + side + ".");
+      }
+      const expectedProfit = estimate.probability * payout - askPrice;
+      const conservativeExpectedProfit = estimate.lowerBound95 * payout - askPrice;
+      return {
+        side, proposalId: String(proposal.id), askPrice, payout,
+        estimatedWinProbability: estimate.probability,
+        lowerBound95: estimate.lowerBound95,
+        expectedProfit, conservativeExpectedProfit, samples: estimate.samples,
+      };
+    });
+    const quotes = (await Promise.all(requests)).filter((quote): quote is EvenOddQuote => quote !== null);
+    return quotes.sort((a, b) => b.conservativeExpectedProfit - a.conservativeExpectedProfit);
+  }
+
+  /** Buy the exact Even/Odd proposal that passed the conservative EV gate. */
+  async buyEvenOddFromQuote(quote: EvenOddQuote): Promise<number> {
+    if (!quote?.proposalId || !Number.isFinite(quote.askPrice) || quote.askPrice <= 0) {
+      throw new Error("The selected Even/Odd quote is invalid.");
+    }
+    if (!this.account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
+    const spec = getDigitContractSpec(quote.side);
+    const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice });
+    const contractId = Number(bought?.buy?.contract_id);
+    if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the Even/Odd purchase.");
+    this.expectedContracts.set(contractId, { contractType: spec.contractType });
+    this.onPurchase({
+      contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
+      side: quote.side, contractType: spec.contractType,
+    });
+    void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
+      .then(result => {
+        if (result?.proposal_open_contract) {
+          this.verifyContractDetails(result.proposal_open_contract);
+          this.onContract(result.proposal_open_contract);
+          this.resolveSettlement(result.proposal_open_contract);
+        }
+      }).catch(() => undefined);
+    return contractId;
   }
 
   /** Rank candidate contracts using empirical probability from exactly 1,000 ticks and live Deriv quotes. */

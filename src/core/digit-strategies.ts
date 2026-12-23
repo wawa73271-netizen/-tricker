@@ -1,4 +1,5 @@
 import type { DigitSide, OverUnderSide, DigitComparisonSide } from "./deriv-trading";
+import { getInitialParityLeader, hasAdaptiveParityReversal } from "./even-odd-intelligence";
 
 export type StrategyStreak<T extends DigitSide | OverUnderSide = DigitSide | OverUnderSide> = { side: T | null; count: number };
 type Decision<T extends DigitSide | OverUnderSide> = {
@@ -32,25 +33,14 @@ function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
 }
 
 /**
- * Confirm a genuine parity shift only when the locked side loses share
- * from the older half to the newer half in each of the 200/100/50 windows.
- * This is used only for auto-selected Even/Odd ("Both"), never manual sides.
+ * Confirm a sustained parity shift with 200/100 evidence and a soft
+ * 50-tick check. This is used only for auto-selected Even/Odd ("Both").
  */
 function hasConfirmedParityReversal(
   lockedSide: DigitSide,
   values: readonly number[],
 ): boolean {
-  for (const size of [200, 100, 50]) {
-    const window = values.slice(-size);
-    if (window.length < size) return false;
-    const midpoint = size / 2;
-    const older = window.slice(0, midpoint);
-    const newer = window.slice(midpoint);
-    const share = (digits: readonly number[]) =>
-      digits.filter(digit => (digit % 2 === 0 ? "EVEN" : "ODD") === lockedSide).length / digits.length;
-    if (!(share(newer) < share(older))) return false;
-  }
-  return true;
+  return hasAdaptiveParityReversal(lockedSide, values);
 }
 
 function evaluate<T extends DigitSide | OverUnderSide>(
@@ -60,7 +50,13 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   options: { guardParityReversal?: boolean } = {},
 ): Decision<T> {
   let lockedSide = input.selectedSide ?? input.lockedSide;
-  if (!lockedSide && input.ready && validLeader(input.leader)) lockedSide = input.leader;
+  const initialParityLeader = options.guardParityReversal === true ? getInitialParityLeader(input.values) : null;
+  const effectiveLeader = options.guardParityReversal === true ? initialParityLeader : input.leader;
+  if (!lockedSide && (options.guardParityReversal === true
+    ? initialParityLeader !== null
+    : input.ready && validLeader(input.leader))) {
+    lockedSide = (effectiveLeader as T);
+  }
   if (!lockedSide) return { lockedSide: null, streak: input.streak, shouldBuy: false };
 
   const currentSide = classify(input.digit);
@@ -69,18 +65,22 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     (lockedSide === "EVEN" || lockedSide === "ODD");
   const reversalConfirmed = adaptiveParity && hasConfirmedParityReversal(lockedSide as DigitSide, input.values);
 
-  // If the opposite side is now the confirmed gaining side, transfer the
-  // auto-selected direction. A streak already at its configured trigger can
-  // buy the newly supported side immediately; otherwise begin a fresh streak.
-  if (reversalConfirmed && currentSide !== lockedSide) {
-    const count = input.streak.side === currentSide ? input.streak.count + 1 : 1;
-    const streak = { side: currentSide, count };
+  // A confirmed reversal changes the auto-selected direction even when
+  // the latest tick still belongs to the previous leader. Only count a new
+  // entry streak when the current tick is on the newly selected side's
+  // opposite parity.
+  if (reversalConfirmed) {
+    const newSide = (lockedSide === "EVEN" ? "ODD" : "EVEN") as T;
+    const count = currentSide === newSide
+      ? (input.streak.side === currentSide ? input.streak.count + 1 : 1)
+      : 0;
+    const streak = count > 0 ? { side: newSide, count } : { side: null, count: 0 };
     if (count !== input.entryCount) {
-      return { lockedSide: currentSide, streak, shouldBuy: false };
+      return { lockedSide: newSide, streak, shouldBuy: false };
     }
     const confirmed = input.entryCount !== 2 ||
-      confirmTwoTickEntry(currentSide as T, input.values, input.leader, classify);
-    return { lockedSide: currentSide, streak, shouldBuy: confirmed };
+      confirmTwoTickEntry(newSide, input.values, effectiveLeader, classify);
+    return { lockedSide: newSide, streak, shouldBuy: confirmed };
   }
 
   if (currentSide === lockedSide) {
@@ -90,7 +90,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
       const count = input.streak.count + 1;
       const streak = { side: currentSide, count };
       const confirmed = count === input.entryCount && (input.entryCount !== 2 ||
-        confirmTwoTickEntry(lockedSide, input.values, input.leader, classify));
+        confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify));
       return { lockedSide, streak, shouldBuy: confirmed };
     }
     return { lockedSide, streak: { side: currentSide, count: 0 }, shouldBuy: false };
@@ -103,7 +103,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     return {
       lockedSide,
       streak,
-      shouldBuy: confirmTwoTickEntry(lockedSide, input.values, input.leader, classify),
+      shouldBuy: confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify),
     };
   }
 
