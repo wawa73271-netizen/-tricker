@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateConditionalParity, hasAdaptiveParityReversal, hasMinimumParityImbalance, wilsonLowerBound } from "./even-odd-intelligence";
+import { estimateConditionalParity, getParityMomentum, hasAdaptiveParityReversal, hasMinimumParityImbalance, wilsonLowerBound } from "./even-odd-intelligence";
 
 describe("Even/Odd statistical intelligence", () => {
   it("estimates next parity after an exact opposite streak without overlapping samples", () => {
@@ -32,6 +32,33 @@ describe("Even/Odd statistical intelligence", () => {
     ];
     expect(hasAdaptiveParityReversal("EVEN", values)).toBe(true);
     expect(hasAdaptiveParityReversal("ODD", values)).toBe(false);
+  });
+
+
+  it("allows a developing reversal below five percentage points of acceleration", () => {
+    const values = [
+      ...Array(950).fill(2),
+      ...Array(14).fill(2), ...Array(16).fill(1),
+      ...Array(9).fill(2), ...Array(11).fill(1),
+    ];
+    const momentum = getParityMomentum(values, "ODD");
+    expect(momentum?.window20Share).toBe(0.55);
+    expect(momentum?.changePp).toBeCloseTo(1.6667, 3);
+    expect(momentum?.window50Share).toBe(0.54);
+    expect(momentum?.gaining).toBe(true);
+    expect(hasAdaptiveParityReversal("EVEN", values)).toBe(true);
+  });
+
+  it("allows an emerging reversal even while the full 50-tick window still trails", () => {
+    const values = [
+      ...Array(950).fill(2),
+      ...Array(18).fill(2), ...Array(12).fill(1),
+      ...Array(9).fill(2), ...Array(11).fill(1),
+    ];
+    const momentum = getParityMomentum(values, "ODD");
+    expect(momentum?.window20Share).toBe(0.55);
+    expect(momentum?.window50Share).toBe(0.46);
+    expect(momentum?.gaining).toBe(true);
   });
 
   it("does not switch on incomplete samples", () => {
