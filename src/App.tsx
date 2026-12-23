@@ -25,6 +25,7 @@ type ExecutionSettings = {
   profitTarget: number;
   lossLimit: number;
   entryCount: 2 | 3 | 4;
+  entryMode: "AUTO" | "2" | "3" | "4";
   tradeType: string;
   digitContract: string;
   contractSide: string;
@@ -60,7 +61,7 @@ function createRuntime(windowSize = 1_000): Runtime {
 }
 function App() {
   const [activeTab, setActiveTab] = useState<"builder" | "analyzer" | "intelligence">("builder");
-  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1 });
+  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, entryMode: "3", tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1 });
   const [executionMode, setExecutionMode] = useState<"FAST" | "NORMAL">("FAST");
   const executionModeRef = useRef<"FAST" | "NORMAL">("FAST");
   executionModeRef.current = executionMode;
@@ -313,18 +314,18 @@ function App() {
   ) => {
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
-    const getEligibleQuote = async () => {
+    const getEligibleQuote = async (entryCount: 2 | 3 | 4) => {
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
           !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Even/Odd direction changed or purchases were paused before quote authorization.");
       }
-      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, settings.entryCount, [side]);
+      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, entryCount, [side]);
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current) {
         throw new Error("Market data changed during recovery. Waiting for a fresh signal.");
       }
       let quote = ranked[0];
       if (!quote) {
-        recordDecision({ title: "Opportunity rejected", detail: "Insufficient historical examples for this exact " + settings.entryCount + "-tick opposite-streak pattern. At least 30 examples are currently required by the quote estimator.", status: "BLOCK", metrics: ["Historical sample: insufficient", "Purchase: not sent"] });
+        recordDecision({ title: "Opportunity rejected", detail: "Insufficient historical examples for this exact " + entryCount + "-tick opposite-streak pattern. At least 30 examples are currently required by the quote estimator.", status: "BLOCK", metrics: ["Historical sample: insufficient", "Purchase: not sent"] });
         throw new Error("Insufficient historical examples for this exact opposite-streak pattern. No purchase was placed.");
       }
       recordDecision({ title: "Conditional probability calculated", detail: quote.side + " · " + quote.samples + " non-overlapping historical examples were evaluated.", status: "INFO", metrics: ["Observed: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "95% lower bound: " + (quote.lowerBound95 * 100).toFixed(1) + "%"] });
@@ -358,7 +359,8 @@ function App() {
       return quote;
     };
 
-    const firstQuote = await getEligibleQuote();
+    const selectedEntryCount = settings.entryCount;
+    const firstQuote = await getEligibleQuote(selectedEntryCount);
     if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
         !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) return;
     setAccountNotice(
@@ -371,7 +373,7 @@ function App() {
     );
 
     const buyOne = async (index: number) => {
-      const quote = index === 0 ? firstQuote : await getEligibleQuote();
+      const quote = index === 0 ? firstQuote : await getEligibleQuote(selectedEntryCount);
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
           !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Run changed, paused or direction changed; remaining purchases cancelled.");
@@ -513,16 +515,27 @@ function App() {
       if (!["Both", "Even", "Odd"].includes(settings.contractSide)) return;
       const previousDirection = evenOddDirectionLockRef.current;
       const previousStreakCount = evenOddStreakRef.current.count;
-      const decision = evaluateEvenOddEntry({
-        digit, entryCount: settings.entryCount, selectedSide,
-        lockedSide: evenOddDirectionLockRef.current, streak: evenOddStreakRef.current,
-        ready: runtime.window.ready, leader: runtime.window.snapshot().evenOdd?.leader,
-        values: runtime.window.values,
-      });
+      const entryCandidates: Array<2 | 3 | 4> = settings.entryMode === "AUTO"
+        ? [2, 3, 4]
+        : [Number(settings.entryMode) as 2 | 3 | 4];
+      const priorStreak = evenOddStreakRef.current;
+      const evaluated = entryCandidates.map(entryCount => ({
+        entryCount,
+        decision: evaluateEvenOddEntry({
+          digit, entryCount, selectedSide,
+          lockedSide: evenOddDirectionLockRef.current, streak: priorStreak,
+          ready: runtime.window.ready, leader: runtime.window.snapshot().evenOdd?.leader,
+          values: runtime.window.values,
+        }),
+      }));
+      const qualified = evaluated.find(item => item.decision.shouldBuy);
+      const chosen = qualified ?? evaluated[0];
+      const decision = chosen.decision;
+      const selectedEntryCount = chosen.entryCount;
       evenOddDirectionLockRef.current = decision.lockedSide;
       evenOddStreakRef.current = decision.streak;
       if (decision.lockedSide && decision.lockedSide !== previousDirection) recordDecision({ title: "Direction updated", detail: "Automatic direction changed to " + decision.lockedSide + " after the adaptive reversal check.", status: "INFO", metrics: ["200 / 100 / 50 window check", "1,000-tick context retained"] });
-      if (decision.streak.count > 0 && decision.streak.count <= settings.entryCount && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryCount, "Latest digit: " + digit] });
+      if (decision.streak.count > 0 && decision.streak.count <= (settings.entryMode === "AUTO" ? 4 : selectedEntryCount) && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryMode, "Latest digit: " + digit] });
       if (!decision.shouldBuy || !decision.lockedSide) return;
       lockedSide = decision.lockedSide;
     }
@@ -542,7 +555,7 @@ function App() {
       }
       evenOddPurchasePendingRef.current = true;
       const signalGeneration = evenOddRunGenerationRef.current;
-      void dispatchEvenOddPurchases(lockedSide as DigitSide, executionSettingsRef.current, client, probabilitySample, signalGeneration)
+      void dispatchEvenOddPurchases(lockedSide as DigitSide, { ...executionSettingsRef.current, entryCount: selectedEntryCount }, client, probabilitySample, signalGeneration)
         .catch(error => {
           const message = error instanceof Error ? error.message : "Even/Odd edge assessment failed.";
           recordDecision({ title: "Purchase not taken", detail: message, status: "BLOCK" });
@@ -865,7 +878,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
   const [target,setTarget] = useState(String(initialSettings.profitTarget));
   const [stopLoss,setStopLoss] = useState(String(initialSettings.lossLimit));
   const [purchasesPerSignal,setPurchasesPerSignal] = useState(String(initialSettings.purchasesPerSignal));
-  const [entryRule,setEntryRule] = useState(initialSettings.entryCount === 2 ? "2 consecutive opposite results (confirmed by 10/50-tick trend)" : initialSettings.entryCount + " consecutive opposite results");
+  const [entryRule,setEntryRule] = useState(initialSettings.entryMode === "AUTO" ? "AUTO" : initialSettings.entryMode === "2" ? "2 consecutive opposite results (confirmed by 10/50-tick trend)" : initialSettings.entryMode === "4" ? "4 consecutive opposite results" : "3 consecutive opposite results");
   const [sellRule,setSellRule] = useState("At contract expiry");
   const [restartRule,setRestartRule] = useState("Continue after result");
   const [saved,setSaved] = useState(false);
@@ -906,12 +919,12 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
       </>}
-      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>{digitContract==="Matches / Differs" ? "Automatic quote ranking and the first purchase batch are handled when Run is clicked." : "Choose the pattern to watch before a possible entry."}</p>{digitContract!=="Matches / Differs" && <label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option><option>2 consecutive opposite results (confirmed by 10/50-tick trend)</option></select></label>}<div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. For Both, a confirmed 200/100/50 shift can change the active direction during the run; manual Even/Odd selections remain fixed.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">{digitContract==="Over / Under" ? "Over 4 buys DIGITOVER with barrier 4 (winning digits 5–9); Under 5 buys DIGITUNDER with barrier 5 (winning digits 0–4). The 1,000-tick Over/Under leader locks direction. A 3- or 4-tick opposite-side run triggers a purchase of the locked side. A 2-tick trigger additionally requires the 10- and 50-tick windows and 1,000-tick leader to agree." : digitContract==="Matches / Differs" ? "On Run, Both requests live quotes for all 10 DIGITMATCH and all 10 DIGITDIFF barriers. It estimates win probability from the last 1,000 consecutive digits, calculates expected net profit from each actual quote, and selects the highest positive expected-value candidate. The selected side and digit are locked for that run and the configured purchase batch is sent immediately. No invented streak or extra confirmation rule is used. A negative best expected value means no purchase." : "The selected 2-, 3-, or 4-result trigger waits for that many consecutive opposite-parity ticks, then buys the locked direction on the first return tick. Example: EVEN direction + ODD, ODD, EVEN → buy EVEN on that EVEN tick. Both starts from the 1,000-tick majority and can adapt when 200/100/50 evidence confirms a sustained shift; after a switch, the same opposite-run-then-return rule applies. Every Even/Odd purchase must pass the historical conditional-probability and live-payout authorization gate. Manual Even/Odd remains fixed. Rise / Fall remains saved but is not connected to live execution."}</p></article>}
+      {section==="Purchase conditions" && <article className="builder-card wide-card"><h3>4. Purchase conditions</h3><p>{digitContract==="Matches / Differs" ? "Automatic quote ranking and the first purchase batch are handled when Run is clicked." : "Choose the pattern to watch before a possible entry."}</p>{digitContract!=="Matches / Differs" && <label>Entry pattern <select value={entryRule} onChange={e=>{setEntryRule(e.target.value);setSaved(false)}}><option>AUTO</option><option>2 consecutive opposite results (confirmed by 10/50-tick trend)</option><option>3 consecutive opposite results</option><option>4 consecutive opposite results</option></select></label>}<div className="builder-rule"><b>Market direction</b><p>Use the 1,000-tick analysis as the starting reference. For Both, a confirmed 200/100/50 shift can change the active direction during the run; manual Even/Odd selections remain fixed.</p><span className="rule-status">ANALYSIS RULE</span></div><p className="builder-help">{digitContract==="Over / Under" ? "Over 4 buys DIGITOVER with barrier 4 (winning digits 5–9); Under 5 buys DIGITUNDER with barrier 5 (winning digits 0–4). The 1,000-tick Over/Under leader locks direction. A 3- or 4-tick opposite-side run triggers a purchase of the locked side. A 2-tick trigger additionally requires the 10- and 50-tick windows and 1,000-tick leader to agree." : digitContract==="Matches / Differs" ? "On Run, Both requests live quotes for all 10 DIGITMATCH and all 10 DIGITDIFF barriers. It estimates win probability from the last 1,000 consecutive digits, calculates expected net profit from each actual quote, and selects the highest positive expected-value candidate. The selected side and digit are locked for that run and the configured purchase batch is sent immediately. No invented streak or extra confirmation rule is used. A negative best expected value means no purchase." : "The selected 2-, 3-, or 4-result trigger waits for that many consecutive opposite-parity ticks, then buys the locked direction on the first return tick. Example: EVEN direction + ODD, ODD, EVEN → buy EVEN on that EVEN tick. Both starts from the 1,000-tick majority and can adapt when 200/100/50 evidence confirms a sustained shift; after a switch, the same opposite-run-then-return rule applies. Every Even/Odd purchase must pass the historical conditional-probability and live-payout authorization gate. Manual Even/Odd remains fixed. Rise / Fall remains saved but is not connected to live execution."}</p></article>}
       {section==="Sell conditions (optional)" && <article className="builder-card wide-card"><h3>5. Sell conditions</h3><label>Close rule <select value={sellRule} onChange={e=>{setSellRule(e.target.value);setSaved(false)}}><option>At contract expiry</option><option>When profit target is reached</option><option>When loss limit is reached</option></select></label><div className="builder-rule"><b>Important</b><p>Contract settlement and early selling depend on the contract type supported by Deriv. No sell request is sent from this setup yet.</p></div></article>}
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div><div className="builder-rule"><b>Digit Matches / Differs</b><p>Track how often the selected digit appears. Matches uses DIGITMATCH; Differs uses DIGITDIFF; both send the selected digit as the Deriv barrier.</p></div></article>}
       {section==="Utility" && <article className="builder-card wide-card"><h3>Utility</h3><div className="builder-rule"><b>Reset setup</b><p>Restore the recommended starting values for the Even / Odd strategy.</p><button className="builder-action" onClick={quickStrategy}>Reset to quick strategy</button></div></article>}
-      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryCount:2|3|4=entryRule.startsWith("2")?2:entryRule.startsWith("4")?4:3;const comparisonDigitValue=matchDigit;if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity});setSaved(true);}}>Save setup</button></div>
+      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryMode: "AUTO" | "2" | "3" | "4" = entryRule === "AUTO" ? "AUTO" : entryRule.startsWith("2") ? "2" : entryRule.startsWith("4") ? "4" : "3";const entryCount:2|3|4=entryMode === "AUTO" ? 2 : Number(entryMode) as 2|3|4;const comparisonDigitValue=matchDigit;if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,entryMode,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity});setSaved(true);}}>Save setup</button></div>
     </div>
   </section>;
 }
