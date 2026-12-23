@@ -35,7 +35,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
   const odd = parity?.percentages.ODD ?? 0;
   const readiness = Math.min(100, tickCount / Math.max(1, windowSize) * 100);
   const currentStatus = events[0];
-  const windows = [200, 100, 50].map(size => {
+  const windows = [200, 100, 50, 40, 30, 20].map(size => {
     const sample = values.slice(-size);
     const evenCount = sample.filter(value => value % 2 === 0).length;
     const evenShare = sample.length ? evenCount / sample.length * 100 : 0;
