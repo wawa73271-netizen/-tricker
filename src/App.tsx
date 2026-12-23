@@ -31,6 +31,7 @@ type ExecutionSettings = {
   contractSide: string;
   comparisonDigit: number;
   purchasesPerSignal: number;
+  negativeEvTolerancePercent: number;
 };
 type TradeStats = {
   purchases: number;
@@ -61,7 +62,7 @@ function createRuntime(windowSize = 1_000): Runtime {
 }
 function App() {
   const [activeTab, setActiveTab] = useState<"builder" | "analyzer" | "intelligence">("builder");
-  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, entryMode: "3", tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1 });
+  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, entryMode: "3", tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1, negativeEvTolerancePercent: 1 });
   const [executionMode, setExecutionMode] = useState<"FAST" | "NORMAL">("FAST");
   const executionModeRef = useRef<"FAST" | "NORMAL">("FAST");
   executionModeRef.current = executionMode;
@@ -330,31 +331,26 @@ function App() {
       }
       recordDecision({ title: "Conditional probability calculated", detail: quote.side + " · " + quote.samples + " non-overlapping historical examples were evaluated.", status: "INFO", metrics: ["Observed: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "95% lower bound: " + (quote.lowerBound95 * 100).toFixed(1) + "%"] });
 
-      // Three-tier authorization: positive EV uses normal stake; a modestly
-      // negative estimate with a limited sample is treated as uncertain and
-      // may proceed at half stake; materially negative EV remains blocked.
-      // The confidence bound is informational, never a standalone veto.
-      const cautiousLossLimit = settings.stake * 0.20;
-      if (quote.expectedProfit <= 0) {
-        const uncertain = quote.samples < 100 && quote.expectedProfit >= -cautiousLossLimit;
-        if (!uncertain) {
-          recordDecision({ title: "Opportunity rejected · clearly unfavorable", detail: "Estimated expected net " + quote.expectedProfit.toFixed(3) + " is outside the cautious allowance for this payout.", status: "BLOCK", metrics: ["Win estimate: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Samples: " + quote.samples, "Cautious limit: -" + cautiousLossLimit.toFixed(3)] });
-          throw new Error("Clearly unfavorable estimated payout. " + quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) + "% observed · " + quote.samples + " examples · " + quote.expectedProfit.toFixed(3) + " expected net. No purchase.");
-        }
-        const reducedStake = Math.max(0.35, Math.round(settings.stake * 0.5 * 100) / 100);
-        if (reducedStake >= settings.stake) {
-          recordDecision({ title: "Opportunity rejected · minimum stake", detail: "Cautious authorization requires a reduced stake, but the configured stake is already at the minimum.", status: "BLOCK", metrics: ["Configured stake: " + settings.stake.toFixed(2)] });
-          throw new Error("Cautious opportunity blocked because the configured stake cannot be reduced safely.");
-        }
-        ranked = await client.rankEvenOddQuotes(reducedStake, market, values, settings.entryCount, [side]);
-        if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current) {
-          throw new Error("Market data changed during cautious quote refresh. Waiting for a fresh signal.");
-        }
-        quote = ranked[0];
-        if (!quote) throw new Error("No refreshed reduced-stake quote was available. No purchase was placed.");
-        recordDecision({ title: "Cautious opportunity authorized", detail: "The configured entry qualified. Historical evidence is uncertain, so the quote was refreshed at reduced stake.", status: "PASS", metrics: ["Observed: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Samples: " + quote.samples, "Reduced stake: " + reducedStake.toFixed(2), "Estimated net: " + quote.expectedProfit.toFixed(3)] });
+      // Compare estimated net against a user-configurable tolerance expressed
+      // as a percentage of stake. Sample count is reported, not used as an
+      // arbitrary switch that turns a tiny negative estimate into a hard veto.
+      const negativeEvLimit = settings.stake * (settings.negativeEvTolerancePercent / 100);
+      const breakEvenProbability = quote.payout > 0 ? quote.askPrice / quote.payout : 1;
+      const quoteMetrics = [
+        "Observed win: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%",
+        "Break-even win: " + (breakEvenProbability * 100).toFixed(1) + "%",
+        "Samples: " + quote.samples,
+        "Expected net: " + (quote.expectedProfit >= 0 ? "+" : "") + quote.expectedProfit.toFixed(3),
+        "Allowed negative net: -" + negativeEvLimit.toFixed(3),
+      ];
+      if (quote.expectedProfit < -negativeEvLimit) {
+        recordDecision({ title: "Opportunity rejected · outside configured tolerance", detail: "The estimated loss exceeds the configured negative-EV allowance. This is a payout assessment, not an account-connection problem.", status: "BLOCK", metrics: quoteMetrics });
+        throw new Error("Estimated payout is outside your configured tolerance. " + quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) + "% observed · break-even " + (breakEvenProbability * 100).toFixed(1) + "% · " + quote.samples + " examples · " + quote.expectedProfit.toFixed(3) + " expected net. No purchase.");
+      }
+      if (quote.expectedProfit < 0) {
+        recordDecision({ title: "Slightly negative estimate · within tolerance", detail: "This quote is below estimated break-even but falls within your configured allowance. It is not evidence of a profitable edge; the configured stake will be used.", status: "PASS", metrics: quoteMetrics });
       } else {
-        recordDecision({ title: "Normal opportunity authorized", detail: "Positive observed expected value at the current Deriv payout.", status: "PASS", metrics: ["Win estimate: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Live ask: " + quote.askPrice.toFixed(2), "Payout: " + quote.payout.toFixed(2)] });
+        recordDecision({ title: "Positive expected value", detail: "The estimated win probability exceeds the live quote's break-even probability.", status: "PASS", metrics: quoteMetrics });
       }
       return quote;
     };
@@ -879,6 +875,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
   const [target,setTarget] = useState(String(initialSettings.profitTarget));
   const [stopLoss,setStopLoss] = useState(String(initialSettings.lossLimit));
   const [purchasesPerSignal,setPurchasesPerSignal] = useState(String(initialSettings.purchasesPerSignal));
+  const [negativeEvTolerancePercent,setNegativeEvTolerancePercent] = useState(String(initialSettings.negativeEvTolerancePercent));
   const [entryRule,setEntryRule] = useState(initialSettings.entryMode === "AUTO" ? "AUTO" : initialSettings.entryMode === "2" ? "2 consecutive opposite results (confirmed by 10/50-tick trend)" : initialSettings.entryMode === "4" ? "4 consecutive opposite results" : "3 consecutive opposite results");
   const [sellRule,setSellRule] = useState("At contract expiry");
   const [restartRule,setRestartRule] = useState("Continue after result");
@@ -908,7 +905,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
           {tradeType==="Digits" && <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}>{digitContract==="Over / Under" ? <><option value="Both">Both</option><option value="Over 4">Over 4 (digits 5–9)</option><option value="Under 5">Under 5 (digits 0–4)</option></> : digitContract==="Matches / Differs" ? <><option value="Both">Both · Auto select</option><option value="Matches">Matches only</option><option value="Differs">Differs only</option></> : <><option value="Both">Both</option><option>Even</option><option>Odd</option></>}</select></label>}
           {tradeType==="Digits" && digitContract==="Matches / Differs" && contractSide!=="Both" && <label>Match digit <select value={matchDigit} onChange={e=>{onMatchDigitChange(Number(e.target.value));setSaved(false)}}>{Array.from({length:10},(_,digit)=><option key={digit} value={digit}>{digit}</option>)}</select></label>}
           <label>Analysis sample <select value={sampleSize} onChange={e=>setSampleSize(e.target.value)}><option>1,000 ticks</option></select></label>
-          <p className="builder-help">{digitContract==="Matches / Differs" ? "Both automatically compares all 20 Matches/Differs contracts using the latest 1,000 ticks and live Deriv payouts, then locks the best positive expected-value side and digit for this run. Matches-only/Differs-only use your selected digit." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment. In Both mode, any non-tied 1,000-tick majority can establish the initial side; the bot does not wait for an unusually large parity imbalance. In AUTO, a direction shift requires the 20-, 30-, and 40-tick windows all to favour the new side above 50%, plus the newest 20 ticks improving against the preceding 30. The 50-tick window is supporting context only and cannot veto the shift. A weighted 20/30/40/50 score is still calculated for display, but it is not a shift gate. These windows overlap, so they are not independent confirmations. Even/Odd entries require at least 30 historical examples of the exact opposite-streak pattern and positive observed expected value at the live Deriv payout. The 95% lower bound is displayed as an uncertainty measure, not used as an absolute entry veto."}</p>
+          <p className="builder-help">{digitContract==="Matches / Differs" ? "Both automatically compares all 20 Matches/Differs contracts using the latest 1,000 ticks and live Deriv payouts, then locks the best positive expected-value side and digit for this run. Matches-only/Differs-only use your selected digit." : "Even/Odd and Over/Under use the latest 1,000 consecutive ticks for their starting market assessment. In Both mode, any non-tied 1,000-tick majority can establish the initial side; the bot does not wait for an unusually large parity imbalance. In AUTO, a direction shift requires the 20-, 30-, and 40-tick windows all to favour the new side above 50%, plus the newest 20 ticks improving against the preceding 30. The 50-tick window is supporting context only and cannot veto the shift. A weighted 20/30/40/50 score is still calculated for display, but it is not a shift gate. These windows overlap, so they are not independent confirmations. Even/Odd entries require at least 30 historical examples of the exact opposite-streak pattern and historical conditional probability and live Deriv payout authorization. The configured negative expected-net tolerance is applied per contract; the break-even probability and expected net are shown in the decision trace. The 95% lower bound is displayed as an uncertainty measure, not used as an absolute entry veto."}</p>
         </article>
         <article className="builder-card"><h3>2. Run once at start</h3><div className="builder-rule"><b>Check market before starting</b><p>Wait for a complete 1,000-tick sample before showing parity and threshold percentages.</p><span className="rule-status">ON · REQUIRED</span></div></article>
         <article className="builder-card"><h3>3. Trade options</h3>
@@ -916,6 +913,8 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
           <label>Profit target (USD) <input type="number" min="0" step="0.01" value={target} onChange={e=>{setTarget(e.target.value);setSaved(false)}} /></label>
           <label>Loss limit (USD) <input type="number" min="0" step="0.01" value={stopLoss} onChange={e=>{setStopLoss(e.target.value);setSaved(false)}} /></label>
           <label>Purchases per signal <select value={purchasesPerSignal} onChange={e=>{setPurchasesPerSignal(e.target.value);setSaved(false)}}>{[1,2,3,4,5,7,10,15,20].map(value=><option key={value} value={value}>{value} {value===1?"purchase":"purchases"}</option>)}</select></label>
+          {digitContract === "Even / Odd" && <label>Allowed negative expected net (% of stake) <input type="number" min="0" max="5" step="0.1" value={negativeEvTolerancePercent} onChange={e=>{setNegativeEvTolerancePercent(e.target.value);setSaved(false)}} /></label>}
+          {digitContract === "Even / Odd" && <p className="builder-help">Default: 1.0%. A quote slightly below estimated break-even may proceed within this allowance. A quote beyond it is blocked. This setting does not create an edge or guarantee profit; it controls how much estimated negative net you are willing to tolerate per contract.</p>}
           <p className="builder-help">This quantity is used for each purchase batch. FAST dispatches all purchases independently; NORMAL waits for each contract to settle before the next purchase. For Matches/Differs, the selected side and digit are priced on Run and this batch is sent immediately once a positive expected-value quote is found. Each contract is confirmed and tracked individually.</p>
           <p className="builder-help">After you save, the stake is used for each new purchase. Profit target and loss limit stop new purchases when reached.</p>
         </article>
@@ -925,7 +924,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div><div className="builder-rule"><b>Digit Matches / Differs</b><p>Track how often the selected digit appears. Matches uses DIGITMATCH; Differs uses DIGITDIFF; both send the selected digit as the Deriv barrier.</p></div></article>}
       {section==="Utility" && <article className="builder-card wide-card"><h3>Utility</h3><div className="builder-rule"><b>Reset setup</b><p>Restore the recommended starting values for the Even / Odd strategy.</p><button className="builder-action" onClick={quickStrategy}>Reset to quick strategy</button></div></article>}
-      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryMode: "AUTO" | "2" | "3" | "4" = digitContract === "Even / Odd" && entryRule === "AUTO" ? "AUTO" : entryRule.startsWith("2") ? "2" : entryRule.startsWith("4") ? "4" : "3";const entryCount:2|3|4=entryMode === "AUTO" ? 2 : Number(entryMode) as 2|3|4;const comparisonDigitValue=matchDigit;if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,entryMode,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity});setSaved(true);}}>Save setup</button></div>
+      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);const negativeEvToleranceValue=Number(negativeEvTolerancePercent);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0||!Number.isFinite(negativeEvToleranceValue)||negativeEvToleranceValue<0||negativeEvToleranceValue>5)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryMode: "AUTO" | "2" | "3" | "4" = digitContract === "Even / Odd" && entryRule === "AUTO" ? "AUTO" : entryRule.startsWith("2") ? "2" : entryRule.startsWith("4") ? "4" : "3";const entryCount:2|3|4=entryMode === "AUTO" ? 2 : Number(entryMode) as 2|3|4;const comparisonDigitValue=matchDigit;if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,entryMode,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity,negativeEvTolerancePercent:negativeEvToleranceValue});setSaved(true);}}>Save setup</button></div>
     </div>
   </section>;
 }
