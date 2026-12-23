@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import AuthControl from "./components/AuthControl";
+import LiveIntelligence, { type DecisionEvent } from "./components/LiveIntelligence";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
@@ -58,7 +59,7 @@ function createRuntime(windowSize = 1_000): Runtime {
   };
 }
 function App() {
-  const [activeTab, setActiveTab] = useState<"builder" | "analyzer">("builder");
+  const [activeTab, setActiveTab] = useState<"builder" | "analyzer" | "intelligence">("builder");
   const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1 });
   const [executionMode, setExecutionMode] = useState<"FAST" | "NORMAL">("FAST");
   const executionModeRef = useRef<"FAST" | "NORMAL">("FAST");
@@ -119,6 +120,12 @@ function App() {
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
   const [journal, setJournal] = useState<JournalEntry[]>([]);
+  const [decisionEvents, setDecisionEvents] = useState<DecisionEvent[]>([]);
+  const decisionEventIdRef = useRef(0);
+  const recordDecision = (event: Omit<DecisionEvent, "id" | "time">) => {
+    const item: DecisionEvent = { ...event, id: ++decisionEventIdRef.current, time: Date.now() };
+    setDecisionEvents(previous => [item, ...previous].slice(0, 150));
+  };
   const clientRef = useRef<DerivTickClient | null>(null);
   const runtimesRef = useRef(new Map<string, Runtime>());
 
@@ -141,6 +148,7 @@ function App() {
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
         setTradeRecords(previous => [{ contractId, side, contractType, barrier, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
+        recordDecision({ title: "Purchase confirmed · #" + contractId, detail: side + " contract accepted by Deriv at " + stakeValue.toFixed(2) + " " + (accountBalance?.currency ?? "") + ".", status: "BUY", metrics: [contractType, barrier ? "Barrier " + barrier : "Digit contract"] });
         setAccountNotice("Purchase confirmed · #" + contractId + " · " + contractType + (barrier ? " barrier " + barrier : ""));
       },
       onContract: (contract) => {
@@ -315,11 +323,16 @@ function App() {
         throw new Error("Market data changed during recovery. Waiting for a fresh signal.");
       }
       const quote = ranked[0];
-      if (!quote) throw new Error("Insufficient historical examples for this exact opposite-streak pattern (minimum 30). No purchase was placed.");
+      if (!quote) {
+        recordDecision({ title: "Opportunity rejected", detail: "Insufficient historical examples for this exact " + settings.entryCount + "-tick opposite-streak pattern. Minimum required: 30.", status: "BLOCK", metrics: ["Historical sample: insufficient", "Purchase: not sent"] });
+        throw new Error("Insufficient historical examples for this exact opposite-streak pattern (minimum 30). No purchase was placed.");
+      }
+      recordDecision({ title: "Conditional probability calculated", detail: quote.side + " · " + quote.samples + " non-overlapping historical examples were evaluated.", status: "INFO", metrics: ["Observed: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "95% lower bound: " + (quote.lowerBound95 * 100).toFixed(1) + "%"] });
       // The observed conditional EV is the entry gate. The 95% lower-bound EV
       // remains visible as an uncertainty measure, but is not a hard veto:
       // a near-50/50 market may never produce a 3pp parity imbalance.
       if (quote.expectedProfit <= 0) {
+        recordDecision({ title: "Opportunity rejected · payout calculation", detail: "Observed conditional expected value is " + quote.expectedProfit.toFixed(3) + " per contract at the current Deriv quote.", status: "BLOCK", metrics: ["Win estimate: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Lower bound: " + (quote.lowerBound95 * 100).toFixed(1) + "%", "Samples: " + quote.samples] });
         throw new Error(
           "No positive observed conditional Even/Odd expected value at the current payout. " +
           quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) +
@@ -328,6 +341,7 @@ function App() {
           quote.expectedProfit.toFixed(3) + " observed expected net. No purchase."
         );
       }
+      recordDecision({ title: "Payout and expected value passed", detail: "Positive observed expected value of " + quote.expectedProfit.toFixed(3) + " per contract. Purchase authorization can proceed.", status: "PASS", metrics: ["Win estimate: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Live ask: " + quote.askPrice.toFixed(2), "Payout: " + quote.payout.toFixed(2)] });
       return quote;
     };
 
@@ -484,6 +498,8 @@ function App() {
     } else {
       const selectedSide: DigitSide | null = settings.contractSide === "Even" ? "EVEN" : settings.contractSide === "Odd" ? "ODD" : null;
       if (!["Both", "Even", "Odd"].includes(settings.contractSide)) return;
+      const previousDirection = evenOddDirectionLockRef.current;
+      const previousStreakCount = evenOddStreakRef.current.count;
       const decision = evaluateEvenOddEntry({
         digit, entryCount: settings.entryCount, selectedSide,
         lockedSide: evenOddDirectionLockRef.current, streak: evenOddStreakRef.current,
@@ -492,6 +508,8 @@ function App() {
       });
       evenOddDirectionLockRef.current = decision.lockedSide;
       evenOddStreakRef.current = decision.streak;
+      if (decision.lockedSide && decision.lockedSide !== previousDirection) recordDecision({ title: "Direction updated", detail: "Automatic direction changed to " + decision.lockedSide + " after the adaptive reversal check.", status: "INFO", metrics: ["200 / 100 / 50 window check", "1,000-tick context retained"] });
+      if (decision.streak.count > 0 && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryCount, "Latest digit: " + digit] });
       if (!decision.shouldBuy || !decision.lockedSide) return;
       lockedSide = decision.lockedSide;
     }
@@ -512,7 +530,11 @@ function App() {
       evenOddPurchasePendingRef.current = true;
       const signalGeneration = evenOddRunGenerationRef.current;
       void dispatchEvenOddPurchases(lockedSide as DigitSide, executionSettingsRef.current, client, probabilitySample, signalGeneration)
-        .catch(error => setAccountNotice(error instanceof Error ? error.message : "Even/Odd edge assessment failed."))
+        .catch(error => {
+          const message = error instanceof Error ? error.message : "Even/Odd edge assessment failed.";
+          recordDecision({ title: "Purchase not taken", detail: message, status: "BLOCK" });
+          setAccountNotice(message);
+        })
         .finally(() => {
           if (signalGeneration === evenOddRunGenerationRef.current) evenOddPurchasePendingRef.current = false;
         });
@@ -755,7 +777,7 @@ function App() {
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
         <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data{displayFeedStatus ? " · " + displayFeedStatus.replace("_", " ") : ""}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
-      <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
+      <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button><button className={activeTab === "intelligence" ? "selected" : ""} onClick={() => setActiveTab("intelligence")}>Live Intelligence</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
         evenOddRunGenerationRef.current += 1;
         evenOddPurchasePendingRef.current = false;
@@ -769,7 +791,7 @@ function App() {
         digitComparisonScanStartedRef.current = false;
         digitComparisonPurchaseStartedRef.current = false;
         setDigitComparisonSelection(null);
-      }} /> : <>
+      }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} recentParity={recentParity} direction={evenOddDirectionLockRef.current} streak={evenOddStreakRef.current} entryCount={executionSettings.entryCount} events={decisionEvents} values={runtimeFor(market).window.values.slice()} /> : <>
 
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
