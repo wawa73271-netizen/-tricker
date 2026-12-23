@@ -33,9 +33,8 @@ function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
 }
 
 /**
- * Confirm a genuine parity shift only when the locked side loses share
- * from the older half to the newer half in each of the 200/100/50 windows.
- * This is used only for auto-selected Even/Odd ("Both"), never manual sides.
+ * Confirm a sustained parity shift with 200/100 evidence and a soft
+ * 50-tick check. This is used only for auto-selected Even/Odd ("Both").
  */
 function hasConfirmedParityReversal(
   lockedSide: DigitSide,
@@ -104,7 +103,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     return {
       lockedSide,
       streak,
-      shouldBuy: confirmTwoTickEntry(lockedSide, input.values, input.leader, classify),
+      shouldBuy: confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify),
     };
   }
 
