@@ -63,18 +63,22 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     (lockedSide === "EVEN" || lockedSide === "ODD");
   const reversalConfirmed = adaptiveParity && hasConfirmedParityReversal(lockedSide as DigitSide, input.values);
 
-  // If the opposite side is now the confirmed gaining side, transfer the
-  // auto-selected direction. A streak already at its configured trigger can
-  // buy the newly supported side immediately; otherwise begin a fresh streak.
-  if (reversalConfirmed && currentSide !== lockedSide) {
-    const count = input.streak.side === currentSide ? input.streak.count + 1 : 1;
-    const streak = { side: currentSide, count };
+  // A confirmed reversal changes the auto-selected direction even when
+  // the latest tick still belongs to the previous leader. Only count a new
+  // entry streak when the current tick is on the newly selected side's
+  // opposite parity.
+  if (reversalConfirmed) {
+    const newSide = (lockedSide === "EVEN" ? "ODD" : "EVEN") as T;
+    const count = currentSide === newSide
+      ? (input.streak.side === currentSide ? input.streak.count + 1 : 1)
+      : 0;
+    const streak = count > 0 ? { side: newSide, count } : { side: null, count: 0 };
     if (count !== input.entryCount) {
-      return { lockedSide: currentSide, streak, shouldBuy: false };
+      return { lockedSide: newSide, streak, shouldBuy: false };
     }
     const confirmed = input.entryCount !== 2 ||
-      confirmTwoTickEntry(currentSide as T, input.values, input.leader, classify);
-    return { lockedSide: currentSide, streak, shouldBuy: confirmed };
+      confirmTwoTickEntry(newSide, input.values, input.leader, classify);
+    return { lockedSide: newSide, streak, shouldBuy: confirmed };
   }
 
   if (currentSide === lockedSide) {
