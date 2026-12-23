@@ -98,7 +98,7 @@ export type ParityMomentum = {
  * Score all four nested rolling windows as correlated, multi-scale views of
  * the same recent tick stream (not four independent confirmations).
  * The newest 20 ticks carry the most weight; 30 and 40 add trend context;
- * 50 contributes background context but cannot veto a developing reversal.
+ * 20, 30, and 40 must each favour the candidate; 50 is context only.
  */
 export function getParityMomentum(
   values: readonly number[],
@@ -121,7 +121,7 @@ export function getParityMomentum(
 
   // Use every displayed window explicitly. These nested windows overlap,
   // so weights express multi-scale influence, not independent probabilities.
-  // The 50-tick view has only 10% influence and cannot veto a clear recent gain.
+  // Keep the weighted score for display/diagnostics; 50 is not a qualification gate.
   const momentumScore = 100 * (
     0.40 * (window20Share - 0.5) +
     0.30 * (window30Share - 0.5) +
@@ -137,16 +137,17 @@ export function getParityMomentum(
     window50Share,
     changePp,
     momentumScore,
-    // Require immediate advantage and positive acceleration. The combined
-    // four-window score decides whether that recent move outweighs older context.
-    gaining: window20Share > 0.5 && changePp > 0 && momentumScore > 0,
+    // Require agreement from 20/30/40 plus positive acceleration.
+    // The 50-tick window is supporting context only and cannot veto the shift.
+    gaining: window20Share > 0.5 && window30Share > 0.5 &&
+      window40Share > 0.5 && changePp > 0,
   };
 }
 
 /**
- * AUTO may change direction when recent advantage and acceleration combine
- * into a positive momentum score. The latest 50 ticks contribute context,
- * but do not veto an emerging reversal. The 1,000-tick sample is only the
+ * AUTO may change direction when 20/30/40 all favour the candidate and
+ * the newest 20 improve against the preceding 30. The 50-tick window is
+ * supporting context only; it does not veto an emerging reversal. The 1,000-tick sample is only the
  * starting reference and does not veto a live momentum shift.
  */
 export function hasAdaptiveParityReversal(
