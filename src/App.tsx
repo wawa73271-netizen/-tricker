@@ -603,6 +603,8 @@ function App() {
     }));
   };
   const startRun = () => {
+    evenOddRunGenerationRef.current += 1;
+    evenOddPurchasePendingRef.current = false;
     evenOddDirectionLockRef.current = null;
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
@@ -640,7 +642,10 @@ function App() {
   const pauseFeed = () => updatePurchaseControl(true, true);
   const resumeFeed = () => updatePurchaseControl(false, true);
   // Stop blocks purchases and ends the run. Public market data remains connected.
-  const stopFeed = () => {\n    evenOddRunGenerationRef.current += 1;\n    evenOddPurchasePendingRef.current = false;\n    updatePurchaseControl(false, false);\n  };
+  const stopFeed = () => {
+    evenOddRunGenerationRef.current += 1;
+    evenOddPurchasePendingRef.current = false;
+    updatePurchaseControl(false, false);\n  };
   useEffect(() => {
     if (feedWantedRef.current) {
       connectFeed();
@@ -648,6 +653,8 @@ function App() {
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     if (symbol === market) return;
+    evenOddRunGenerationRef.current += 1;
+    evenOddPurchasePendingRef.current = false;
     evenOddDirectionLockRef.current = null;
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
@@ -679,6 +686,8 @@ function App() {
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
+        evenOddRunGenerationRef.current += 1;
+        evenOddPurchasePendingRef.current = false;
         setExecutionSettings(settings);
         executionSettingsRef.current = settings;
         evenOddDirectionLockRef.current = null;
