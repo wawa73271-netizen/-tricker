@@ -318,30 +318,45 @@ function App() {
           !runningRef.current || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Even/Odd direction changed or purchases were paused before quote authorization.");
       }
-      const ranked = await client.rankEvenOddQuotes(settings.stake, market, values, settings.entryCount, [side]);
+      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, settings.entryCount, [side]);
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current) {
         throw new Error("Market data changed during recovery. Waiting for a fresh signal.");
       }
-      const quote = ranked[0];
+      let quote = ranked[0];
       if (!quote) {
-        recordDecision({ title: "Opportunity rejected", detail: "Insufficient historical examples for this exact " + settings.entryCount + "-tick opposite-streak pattern. Minimum required: 30.", status: "BLOCK", metrics: ["Historical sample: insufficient", "Purchase: not sent"] });
-        throw new Error("Insufficient historical examples for this exact opposite-streak pattern (minimum 30). No purchase was placed.");
+        recordDecision({ title: "Opportunity rejected", detail: "Insufficient historical examples for this exact " + settings.entryCount + "-tick opposite-streak pattern. At least 30 examples are currently required by the quote estimator.", status: "BLOCK", metrics: ["Historical sample: insufficient", "Purchase: not sent"] });
+        throw new Error("Insufficient historical examples for this exact opposite-streak pattern. No purchase was placed.");
       }
       recordDecision({ title: "Conditional probability calculated", detail: quote.side + " · " + quote.samples + " non-overlapping historical examples were evaluated.", status: "INFO", metrics: ["Observed: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "95% lower bound: " + (quote.lowerBound95 * 100).toFixed(1) + "%"] });
-      // The observed conditional EV is the entry gate. The 95% lower-bound EV
-      // remains visible as an uncertainty measure, but is not a hard veto:
-      // a near-50/50 market may never produce a 3pp parity imbalance.
+
+      // Three-tier authorization: positive EV uses normal stake; a modestly
+      // negative estimate with a limited sample is treated as uncertain and
+      // may proceed at half stake; materially negative EV remains blocked.
+      // The confidence bound is informational, never a standalone veto.
+      const cautiousLossLimit = settings.stake * 0.20;
+      let authorization: "NORMAL" | "CAUTIOUS" = "NORMAL";
       if (quote.expectedProfit <= 0) {
-        recordDecision({ title: "Opportunity rejected · payout calculation", detail: "Observed conditional expected value is " + quote.expectedProfit.toFixed(3) + " per contract at the current Deriv quote.", status: "BLOCK", metrics: ["Win estimate: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Lower bound: " + (quote.lowerBound95 * 100).toFixed(1) + "%", "Samples: " + quote.samples] });
-        throw new Error(
-          "No positive observed conditional Even/Odd expected value at the current payout. " +
-          quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) +
-          "% observed · " + (quote.lowerBound95 * 100).toFixed(1) +
-          "% conservative lower bound · " + quote.samples + " historical examples · " +
-          quote.expectedProfit.toFixed(3) + " observed expected net. No purchase."
-        );
+        const uncertain = quote.samples < 100 && quote.expectedProfit >= -cautiousLossLimit;
+        if (!uncertain) {
+          recordDecision({ title: "Opportunity rejected · clearly unfavorable", detail: "Estimated expected net " + quote.expectedProfit.toFixed(3) + " is outside the cautious allowance for this payout.", status: "BLOCK", metrics: ["Win estimate: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Samples: " + quote.samples, "Cautious limit: -" + cautiousLossLimit.toFixed(3)] });
+          throw new Error("Clearly unfavorable estimated payout. " + quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) + "% observed · " + quote.samples + " examples · " + quote.expectedProfit.toFixed(3) + " expected net. No purchase.");
+        }
+        authorization = "CAUTIOUS";
+        const reducedStake = Math.max(0.35, Math.round(settings.stake * 0.5 * 100) / 100);
+        if (reducedStake >= settings.stake) {
+          recordDecision({ title: "Opportunity rejected · minimum stake", detail: "Cautious authorization requires a reduced stake, but the configured stake is already at the minimum.", status: "BLOCK", metrics: ["Configured stake: " + settings.stake.toFixed(2)] });
+          throw new Error("Cautious opportunity blocked because the configured stake cannot be reduced safely.");
+        }
+        ranked = await client.rankEvenOddQuotes(reducedStake, market, values, settings.entryCount, [side]);
+        if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current) {
+          throw new Error("Market data changed during cautious quote refresh. Waiting for a fresh signal.");
+        }
+        quote = ranked[0];
+        if (!quote) throw new Error("No refreshed reduced-stake quote was available. No purchase was placed.");
+        recordDecision({ title: "Cautious opportunity authorized", detail: "The configured entry qualified. Historical evidence is uncertain, so the quote was refreshed at reduced stake.", status: "PASS", metrics: ["Observed: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Samples: " + quote.samples, "Reduced stake: " + reducedStake.toFixed(2), "Estimated net: " + quote.expectedProfit.toFixed(3)] });
+      } else {
+        recordDecision({ title: "Normal opportunity authorized", detail: "Positive observed expected value at the current Deriv payout.", status: "PASS", metrics: ["Win estimate: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Live ask: " + quote.askPrice.toFixed(2), "Payout: " + quote.payout.toFixed(2)] });
       }
-      recordDecision({ title: "Payout and expected value passed", detail: "Positive observed expected value of " + quote.expectedProfit.toFixed(3) + " per contract. Purchase authorization can proceed.", status: "PASS", metrics: ["Win estimate: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "Live ask: " + quote.askPrice.toFixed(2), "Payout: " + quote.payout.toFixed(2)] });
       return quote;
     };
 
