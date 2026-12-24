@@ -506,7 +506,9 @@ function App() {
   };
 
   const considerEntry = (digit: number, runtime: Runtime) => {
-    if (!feedHealthyRef.current || (!runningRef.current && !swiEnabledRef.current) || pausedRef.current) return;
+    // SWI has its own direct-purchase loop and must never enter the signal engine.
+    if (swiEnabledRef.current) return;
+    if (!feedHealthyRef.current || !runningRef.current || pausedRef.current) return;
     const settings = executionSettingsRef.current;
     if (settings.tradeType !== "Digits" || !["Even / Odd", "Over / Under", "Matches / Differs"].includes(settings.digitContract)) {
       if (!unsupportedModeNoticeRef.current) {
@@ -609,7 +611,7 @@ function App() {
         });
       }
       if (!decision.shouldBuy || !decision.lockedSide) return;
-      if (!allowSwiBatch()) return;
+
       lockedSide = decision.lockedSide;
     } else {
       const selectedSide: DigitSide | null = settings.contractSide === "Even" ? "EVEN" : settings.contractSide === "Odd" ? "ODD" : null;
@@ -657,7 +659,7 @@ function App() {
         });
       }
       if (!decision.shouldBuy || !decision.lockedSide) return;
-      if (!allowSwiBatch()) return;
+
       lockedSide = decision.lockedSide;
     }
     unsupportedModeNoticeRef.current = false;
