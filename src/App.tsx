@@ -826,6 +826,7 @@ function App() {
       setAccountNotice("SWI does not support the selected digit contract.");
       return;
     }
+    if (!buy) return;
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
     setPendingPurchaseRequests(previous => previous + quantity);
     for (let index = 0; index < quantity; index += 1) {
