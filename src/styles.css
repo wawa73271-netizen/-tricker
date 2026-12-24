@@ -506,3 +506,42 @@ body {
 .intel-gb-verdict.strong-over, .intel-gb-verdict.strong-under, .intel-gb-verdict.green-dominant-over, .intel-gb-verdict.green-dominant-under { background: rgba(32, 164, 100, .10); color: #168653; }
 .intel-gb-verdict.conflict { background: rgba(195, 68, 68, .10); color: #c34444; }
 @media (max-width: 620px) { .intel-gb-grid { grid-template-columns: 1fr; } }
+
+
+/* Compact manual Over/Under controls below the activity empty-state message. */
+.sidebar-manual-trades {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.sidebar-manual-trades button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 1px solid #d7e0ec;
+  border-radius: 8px;
+  background: #f5f8fc;
+  color: #355273;
+  font: 700 11px/1.2 'DM Sans', sans-serif;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, transform .15s ease;
+}
+.sidebar-manual-trades .manual-buy-over {
+  border-color: #c8dfd4;
+  background: #edf7f1;
+  color: #23734f;
+}
+.sidebar-manual-trades .manual-buy-under {
+  border-color: #cbd9ef;
+  background: #eef4fd;
+  color: #315f9d;
+}
+.sidebar-manual-trades button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(.98);
+}
+.sidebar-manual-trades button:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
