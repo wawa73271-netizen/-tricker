@@ -841,7 +841,8 @@ function App() {
     if (!swiEnabledRef.current || generation !== swiGenerationRef.current || swiBatchPendingRef.current) return;
     const client = tradingRef.current;
     if (!client || tradingStatusRef.current !== "CONNECTED") {
-      setAccountNotice("SWI paused · Sign in to Deriv before purchases can continue.");
+      setAccountNotice("SWI waiting · Sign in to Deriv to continue direct purchases.");
+      scheduleSwiBatch(generation);
       return;
     }
     if (!feedHealthyRef.current || pausedRef.current) {
@@ -1043,6 +1044,11 @@ function App() {
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     if (symbol === market) return;
+    if (swiEnabledRef.current) {
+      stopSwi();
+      setAutoRunEnabled(false);
+      setAccountNotice("SWI stopped because the market was changed. Turn SWI on again for the new market.");
+    }
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
     evenOddDirectionLockRef.current = null;
