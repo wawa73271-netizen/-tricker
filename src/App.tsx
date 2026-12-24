@@ -835,7 +835,12 @@ function App() {
   };
 
   const runSwiBatches = async (generation: number, runtime: Runtime, settings: ExecutionSettings) => {
-    if (swiBatchLoopRunningRef.current) return;
+    // If SWI is switched off and back on during an in-flight batch, let the
+    // previous batch finish submitting before the new generation takes over.
+    while (swiBatchLoopRunningRef.current && swiEnabledRef.current && generation === swiGenerationRef.current) {
+      await new Promise(resolve => window.setTimeout(resolve, 25));
+    }
+    if (!swiEnabledRef.current || generation !== swiGenerationRef.current) return;
     swiBatchLoopRunningRef.current = true;
     try {
       while (swiEnabledRef.current && generation === swiGenerationRef.current) {
