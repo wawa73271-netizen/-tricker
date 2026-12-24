@@ -75,7 +75,7 @@ function App() {
   const manualContractIdsRef = useRef(new Set<number>());
   const runProfitRef = useRef(0);
   const unsupportedModeNoticeRef = useRef(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => typeof window !== "undefined" && window.innerWidth <= 1440);
   const [markets, setMarkets] = useState<DerivMarket[]>([]);
   const [marketsLoading, setMarketsLoading] = useState(true);
   const [marketDiscoveryError, setMarketDiscoveryError] = useState("");
