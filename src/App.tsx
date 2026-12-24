@@ -4,7 +4,7 @@ import LiveIntelligence, { type DecisionEvent } from "./components/LiveIntellige
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
-import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum } from "./core/digit-strategies";
+import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum } from "./core/digit-strategies";
 import { getInitialParityLeader, getParityMomentum } from "./core/even-odd-intelligence";
 
 const LIVE_EXECUTION_VERIFIED = true;
@@ -531,6 +531,22 @@ function App() {
       const returnedToLockedSide = previousDirection && previousStreak.side !== null &&
         previousStreak.side !== previousDirection &&
         (digit > 4 ? "OVER_4" : "UNDER_5") === previousDirection;
+      if (decision.shouldBuy && decision.lockedSide && returnedToLockedSide) {
+        const greenBlue = getGreenBlueMomentum(runtime.window.values);
+        if (greenBlue.status === "CONFLICT") {
+          recordDecision({
+            title: "Entry avoided · Green/Blue conflict",
+            detail: "The two strongest digits are both gaining, but they belong to opposite Over/Under sides. Conflicting strong-digit momentum: no purchase was sent for this candidate.",
+            status: "BLOCK",
+            metrics: [
+              "Green: digit " + greenBlue.green.digit + " · " + greenBlue.green.side + " · " + (greenBlue.green.changePp >= 0 ? "+" : "") + greenBlue.green.changePp.toFixed(1) + " pp",
+              "Blue: digit " + greenBlue.blue.digit + " · " + greenBlue.blue.side + " · " + (greenBlue.blue.changePp >= 0 ? "+" : "") + greenBlue.blue.changePp.toFixed(1) + " pp",
+              "Compared latest 50 ticks with preceding 50",
+            ],
+          });
+          return;
+        }
+      }
       if (decision.shouldBuy && decision.lockedSide && returnedToLockedSide) {
         const momentum = getOverUnderMomentum(runtime.window.values, decision.lockedSide);
         recordDecision({
