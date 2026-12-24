@@ -225,6 +225,9 @@ function App() {
     return () => {
       window.removeEventListener("tricker:account-session", handleAccountSession);
       window.removeEventListener("tricker:account-logout", handleAccountLogout);
+      swiEnabledRef.current = false;
+      if (swiCooldownTimerRef.current) clearTimeout(swiCooldownTimerRef.current);
+      swiCooldownTimerRef.current = null;
       client.disconnect();
       tradingRef.current = null;
     };
