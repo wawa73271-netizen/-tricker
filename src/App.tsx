@@ -66,6 +66,8 @@ function App() {
   const [pendingPurchaseRequests, setPendingPurchaseRequests] = useState(0);
   const [manualPurchasePending, setManualPurchasePending] = useState(false);
   const [autoRunEnabled, setAutoRunEnabled] = useState(false);
+  const swiEnabledRef = useRef(false);
+  const swiContractIdsRef = useRef(new Set<number>());
   const manualPurchasePendingRef = useRef(false);
   const settledContractsRef = useRef(new Set<number>());
   const manualContractIdsRef = useRef(new Set<number>());
@@ -149,6 +151,7 @@ function App() {
       onBalance: (value, currency) => setAccountBalance({ value, currency }),
       onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source }) => {
         if (source === "MANUAL") manualContractIdsRef.current.add(contractId);
+        if (source === "SWI") swiContractIdsRef.current.add(contractId);
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
         setTradeRecords(previous => [{ contractId, side, contractType, barrier, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
@@ -164,11 +167,13 @@ function App() {
         const payout = Number(contract.payout ?? 0);
         const won = profit > 0;
         const isManualContract = manualContractIdsRef.current.has(contractId);
+        const isSwiContract = swiContractIdsRef.current.has(contractId);
         if (isManualContract) manualContractIdsRef.current.delete(contractId);
-        if (!isManualContract) runProfitRef.current += Number.isFinite(profit) ? profit : 0;
+        if (isSwiContract) swiContractIdsRef.current.delete(contractId);
+        if (!isManualContract && !isSwiContract) runProfitRef.current += Number.isFinite(profit) ? profit : 0;
         const settings = executionSettingsRef.current;
-        const reachedTarget = !isManualContract && settings.profitTarget > 0 && runProfitRef.current >= settings.profitTarget;
-        const reachedLossLimit = !isManualContract && settings.lossLimit > 0 && runProfitRef.current <= -settings.lossLimit;
+        const reachedTarget = !isManualContract && !isSwiContract && settings.profitTarget > 0 && runProfitRef.current >= settings.profitTarget;
+        const reachedLossLimit = !isManualContract && !isSwiContract && settings.lossLimit > 0 && runProfitRef.current <= -settings.lossLimit;
         setTradeStats(previous => ({
           ...previous,
           totalPayout: previous.totalPayout + (Number.isFinite(payout) ? payout : 0),
@@ -787,6 +792,45 @@ function App() {
       setDisplayFeedStatus(status);
     }
   };
+
+  // SWI sends one independent batch for every live tick. It does not wait
+  // for strategy entry signals, Run, earlier batches, or contract settlement.
+  const dispatchSwiTick = (digit: number) => {
+    if (!swiEnabledRef.current) return;
+    const client = tradingRef.current;
+    const settings = executionSettingsRef.current;
+    if (!client || tradingStatus !== "CONNECTED") {
+      setAccountNotice("SWI is ON but Deriv trading is not connected. No purchases were sent for this tick.");
+      return;
+    }
+    if (settings.tradeType !== "Digits") {
+      setAccountNotice("SWI currently supports digit contracts only.");
+      return;
+    }
+    let buy: (() => Promise<number>) | null = null;
+    if (settings.digitContract === "Over / Under") {
+      const side: OverUnderSide = digit > 4 ? "OVER_4" : "UNDER_5";
+      buy = () => client.buyOverUnder(side, settings.stake, market, "SWI");
+    } else if (settings.digitContract === "Even / Odd") {
+      const side: DigitSide = digit % 2 === 0 ? "EVEN" : "ODD";
+      buy = () => client.buyEvenOdd(side, settings.stake, market, "SWI");
+    } else if (settings.digitContract === "Matches / Differs") {
+      const side = digit === settings.comparisonDigit ? "MATCHES" : "DIFFERS";
+      buy = () => client.buyDigitComparison(side, settings.comparisonDigit, settings.stake, market, "SWI");
+    } else {
+      setAccountNotice("SWI does not support the selected digit contract.");
+      return;
+    }
+    const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
+    setPendingPurchaseRequests(previous => previous + quantity);
+    for (let index = 0; index < quantity; index += 1) {
+      void buy().catch(error => {
+        const message = error instanceof Error ? error.message : "SWI purchase could not be confirmed.";
+        setAccountNotice("SWI tick " + digit + " · purchase " + (index + 1) + "/" + quantity + " failed: " + message);
+      }).finally(() => setPendingPurchaseRequests(previous => Math.max(0, previous - 1)));
+    }
+  };
+
   const connectFeed = () => {
     feedWantedRef.current = true;
     if (!market) return;
@@ -807,6 +851,7 @@ function App() {
         runtime.window.pushDigit(digit);
         digitComparisonHistoryRef.current.push(digit);
         if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
+        if (swiEnabledRef.current) dispatchSwiTick(digit);
         considerEntry(digit, runtime);
         setLastDigit(digit);
         showRuntime(runtime);
@@ -901,7 +946,6 @@ function App() {
   const resumeFeed = () => updatePurchaseControl(false, true);
   // Stop blocks purchases and ends the run. Public market data remains connected.
   const stopFeed = () => {
-    setAutoRunEnabled(false);
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
     updatePurchaseControl(false, false);
@@ -1003,7 +1047,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { setAutoRunEnabled(false); stopFeed(); } else { setAutoRunEnabled(true); startRun(); } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
+    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { swiEnabledRef.current = false; setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new automatic batches will be sent."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits") { setAccountNotice("SWI currently supports digit contracts only."); } else { swiEnabledRef.current = true; setAutoRunEnabled(true); setAccountNotice("SWI ON · A batch will be sent for every new live tick, using that tick digit."); } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
     </div>
   );
 }
