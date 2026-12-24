@@ -6,16 +6,9 @@ import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
 import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum } from "./core/digit-strategies";
 import { getInitialParityLeader, getParityMomentum } from "./core/even-odd-intelligence";
+import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-markets";
 
 const LIVE_EXECUTION_VERIFIED = true;
-
-const MARKETS = [
-  { label: "Volatility 10 Index", symbol: "R_10" },
-  { label: "Volatility 25 Index", symbol: "R_25" },
-  { label: "Volatility 50 Index", symbol: "R_50" },
-  { label: "Volatility 75 Index", symbol: "R_75" },
-  { label: "Volatility 100 Index", symbol: "R_100" },
-];
 
 type Runtime = {
   window: TickWindow;
@@ -76,7 +69,10 @@ function App() {
   const runProfitRef = useRef(0);
   const unsupportedModeNoticeRef = useRef(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [market, setMarket] = useState("R_75");
+  const [markets, setMarkets] = useState<DerivMarket[]>([]);
+  const [marketsLoading, setMarketsLoading] = useState(true);
+  const [marketDiscoveryError, setMarketDiscoveryError] = useState("");
+  const [market, setMarket] = useState("");
   const [windowSize, setWindowSize] = useState(1_000);
   const [windowSizeInput, setWindowSizeInput] = useState("1000");
   const [lastQuote, setLastQuote] = useState("—");
@@ -233,7 +229,27 @@ function App() {
     };
   }, []);
 
-  const selectedMarket = MARKETS.find((item) => item.symbol === market) ?? MARKETS[3];
+  useEffect(() => {
+    let cancelled = false;
+    setMarketsLoading(true);
+    discoverVolatilityMarkets()
+      .then(found => {
+        if (cancelled) return;
+        setMarkets(found);
+        setMarketDiscoveryError("");
+        setMarket(current => current && found.some(item => item.symbol === current)
+          ? current
+          : (found[0]?.symbol ?? ""));
+      })
+      .catch(error => {
+        if (cancelled) return;
+        setMarketDiscoveryError(error instanceof Error ? error.message : "Could not retrieve Deriv markets.");
+      })
+      .finally(() => { if (!cancelled) setMarketsLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const selectedMarket = markets.find((item) => item.symbol === market) ?? { label: marketsLoading ? "Discovering markets..." : "No market selected", symbol: market };
   const changeWindowSize = (value: number) => {
     const next = Math.max(10, Math.min(100_000, Math.floor(Number.isFinite(value) && value > 0 ? value : 1_000)));
     digitComparisonHistoryRef.current = [];
@@ -762,6 +778,7 @@ function App() {
   };
   const connectFeed = () => {
     feedWantedRef.current = true;
+    if (!market) return;
     const existing = clientRef.current;
     if (existing?.isActiveFor(market)) return;
     disconnectFeed();
@@ -829,6 +846,10 @@ function App() {
     }));
   };
   const startRun = () => {
+    if (!market) {
+      setAccountNotice(marketsLoading ? "Waiting for Deriv market discovery to finish." : "No supported Volatility market is currently available.");
+      return;
+    }
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
     evenOddDirectionLockRef.current = null;
@@ -912,7 +933,7 @@ function App() {
         <div className="topbar-actions"><span className="status" title={feedMessage}><i /> Market data{displayFeedStatus ? " · " + displayFeedStatus.replace("_", " ") : ""}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
       <nav className="main-tabs" aria-label="Main sections"><button className={activeTab === "builder" ? "selected" : ""} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={activeTab === "analyzer" ? "selected" : ""} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button><button className={activeTab === "intelligence" ? "selected" : ""} onClick={() => setActiveTab("intelligence")}>Live Intelligence</button></nav>
-      {activeTab === "builder" ? <BotBuilder market={market} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
+      {activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
         evenOddRunGenerationRef.current += 1;
         evenOddPurchasePendingRef.current = false;
         setExecutionSettings(settings);
@@ -928,9 +949,9 @@ function App() {
       }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} recentThreshold={recentOverUnder} direction={overUnderDirectionLockRef.current} streak={overUnderStreakRef.current} entryCount={executionSettings.entryMode === "AUTO" ? 4 : executionSettings.entryCount} entryMode={executionSettings.entryMode} events={decisionEvents} values={runtimeFor(market).window.values.slice()} /> : <>
 
       <section className="analyzer-toolbar">
-        <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
+        <label>MARKET<select value={market} disabled={marketsLoading || markets.length === 0} onChange={(e) => changeMarket(e.target.value)}>{!market && <option value="">{marketsLoading ? "Discovering markets..." : "No markets available"}</option>}{markets.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
         <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={windowSizeInput} onChange={e => setWindowSizeInput(e.target.value)} onBlur={() => changeWindowSize(Number(windowSizeInput))} onKeyDown={e => { if (e.key === "Enter") changeWindowSize(Number(windowSizeInput)); }}/></label>
-        <span className="analyzer-connection" title={feedMessage}>{displayFeedStatus?.replace("_"," ") ?? ""}</span>
+        <span className="analyzer-connection" title={marketDiscoveryError || feedMessage}>{marketsLoading ? "DISCOVERING MARKETS" : marketDiscoveryError ? "MARKET LIST ERROR" : (displayFeedStatus?.replace("_"," ") ?? "")}</span>
       </section>
       <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{lastQuote}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
       <section className="analyzer-card digit-frequency">
@@ -975,7 +996,7 @@ function App() {
   );
 }
 
-function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMarketChange,onSaveSettings}:{market:string;initialSettings:ExecutionSettings;matchDigit:number;onMatchDigitChange:(digit:number)=>void;onMarketChange:(value:string)=>void;onSaveSettings:(settings:ExecutionSettings)=>void}) {
+function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,onMatchDigitChange,onMarketChange,onSaveSettings}:{market:string;markets:DerivMarket[];marketsLoading:boolean;initialSettings:ExecutionSettings;matchDigit:number;onMatchDigitChange:(digit:number)=>void;onMarketChange:(value:string)=>void;onSaveSettings:(settings:ExecutionSettings)=>void}) {
   const [section,setSection] = useState("Trade parameters");
   const [search,setSearch] = useState("");
   const [tradeType,setTradeType] = useState(initialSettings.tradeType);
@@ -1010,7 +1031,7 @@ function BotBuilder({market,initialSettings,matchDigit,onMatchDigitChange,onMark
       <div className="builder-tools"><span>Strategy setup</span><button onClick={()=>setSaved(false)} title="Refresh setup">↻</button><button onClick={quickStrategy} title="Reset strategy">↶</button><span className="builder-tool-hint">Changes are saved in this session</span></div>
       {section==="Trade parameters" && <>
         <article className="builder-card"><h3>1. Trade parameters</h3>
-          <label>Market <select value={market} onChange={e=>{onMarketChange(e.target.value);setSaved(false)}}>{MARKETS.map(item=><option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
+          <label>Market <select value={market} disabled={marketsLoading || markets.length === 0} onChange={e=>{onMarketChange(e.target.value);setSaved(false)}}>{!market && <option value="">{marketsLoading ? "Discovering markets..." : "No markets available"}</option>}{markets.map(item=><option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
           <label>Trade type <select value={tradeType} onChange={e=>{setTradeType(e.target.value);setSaved(false)}}><option>Digits</option><option>Rise / Fall</option></select></label>
           {tradeType==="Digits" && <label>Digit contract <select value={digitContract} onChange={e=>{const next=e.target.value;setDigitContract(next);setContractSide("Both");setSaved(false)}}><option>Even / Odd</option><option>Over / Under</option><option>Matches / Differs</option></select></label>}
           {tradeType==="Digits" && <label>Contract side <select value={contractSide} onChange={e=>{setContractSide(e.target.value);setSaved(false)}}>{digitContract==="Over / Under" ? <><option value="Both">Both</option><option value="Over 4">Over 4 (digits 5–9)</option><option value="Under 5">Under 5 (digits 0–4)</option></> : digitContract==="Matches / Differs" ? <><option value="Both">Both · Auto select</option><option value="Matches">Matches only</option><option value="Differs">Differs only</option></> : <><option value="Both">Both</option><option>Even</option><option>Odd</option></>}</select></label>}
