@@ -170,7 +170,7 @@ describe("independent digit entry strategies", () => {
     expect(streak.shouldBuy).toBe(false);
     const returned = evaluateEvenOddEntry({
       digit: 2, entryCount: 2, selectedSide: null, lockedSide: "EVEN",
-      streak: streak.streak, ready: true, leader: "EVEN", values: [...values.slice(0, -1), 2],
+      streak: streak.streak, ready: true, leader: "EVEN", values: gainingEvenValues(),
     });
     expect(returned.shouldBuy).toBe(true);
   });
@@ -220,7 +220,7 @@ describe("Even/Odd return-touch entry protection", () => {
     for (const digit of sequence) {
       const decision = evaluateEvenOddEntry({
         digit, entryCount: 3, selectedSide: "EVEN", lockedSide, streak,
-        ready: true, leader: "EVEN", values: Array(1_000).fill(2),
+        ready: true, leader: "EVEN", values: gainingEvenValues(),
       });
       lockedSide = decision.lockedSide;
       streak = decision.streak;
