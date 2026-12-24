@@ -610,3 +610,178 @@ body {
     min-width: 54px !important;
   }
 }
+
+
+/* Final responsive pass: desktop, laptop, tablet and phone. */
+html, body, #root {
+  width: 100%;
+  min-width: 320px;
+  min-height: 100%;
+}
+body {
+  overflow-x: hidden;
+}
+.app-layout,
+.app-layout.sidebar-collapsed {
+  display: block !important;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0 clamp(8px, 1.4vw, 22px);
+}
+.workspace-main {
+  display: block;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  padding: clamp(12px, 2vw, 28px) clamp(4px, 1vw, 16px) 24px;
+}
+.workspace-main > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.trade-sidebar {
+  position: fixed !important;
+  z-index: 1200 !important;
+  inset: clamp(72px, 9vh, 96px) clamp(8px, 1.2vw, 18px) 12px auto !important;
+  width: clamp(290px, 27vw, 370px) !important;
+  max-width: calc(100vw - 16px) !important;
+  min-width: 0 !important;
+  max-height: calc(100dvh - clamp(84px, 10vh, 108px)) !important;
+  height: auto;
+  margin: 0 !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+  box-shadow: 0 14px 42px rgba(8, 18, 32, .28) !important;
+}
+.trade-sidebar.is-collapsed {
+  width: 62px !important;
+  min-width: 62px !important;
+  overflow: hidden !important;
+}
+.sidebar-collapse-toggle {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: 0 0 auto;
+}
+.analyzer-toolbar,
+.analysis-pair,
+.analysis-triple,
+.builder-workspace,
+.builder-canvas,
+.intel-top-grid,
+.intel-decision-layout {
+  min-width: 0;
+  max-width: 100%;
+}
+.analyzer-toolbar > *,
+.builder-card,
+.analysis-stat,
+.intel-window-card {
+  min-width: 0;
+}
+img, canvas, svg, video, table {
+  max-width: 100%;
+}
+.replay-table-wrap,
+.table-scroll,
+.transactions-list {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@media (min-width: 1500px) {
+  .workspace-main { padding-left: 24px; padding-right: 24px; }
+  .trade-sidebar { width: 380px !important; }
+}
+@media (max-width: 1100px) {
+  .workspace-main { padding-left: 8px; padding-right: 8px; }
+  .trade-sidebar { width: min(320px, calc(100vw - 20px)) !important; }
+  .analysis-pair { gap: 10px; }
+}
+@media (max-width: 760px) {
+  .app-layout,
+  .app-layout.sidebar-collapsed {
+    display: block !important;
+    padding: 0 8px;
+  }
+  .workspace-main {
+    width: 100%;
+    padding: 12px 2px 18px;
+  }
+  .trade-sidebar {
+    inset: 68px 8px 8px auto !important;
+    width: min(340px, calc(100vw - 16px)) !important;
+    max-height: calc(100dvh - 76px) !important;
+    min-height: 0;
+  }
+  .trade-sidebar.is-collapsed {
+    width: 54px !important;
+    min-width: 54px !important;
+  }
+  .main-tabs {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+  }
+  .main-tabs button {
+    min-width: 0;
+    flex: 1 1 0;
+    white-space: normal;
+  }
+  .topbar {
+    flex-wrap: wrap;
+  }
+  .topbar-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .analyzer-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(90px, 130px);
+    gap: 10px;
+  }
+  .analyzer-toolbar label,
+  .analyzer-toolbar select,
+  .analyzer-toolbar input {
+    width: 100%;
+    min-width: 0;
+  }
+}
+@media (max-width: 480px) {
+  .app-layout,
+  .app-layout.sidebar-collapsed { padding: 0 6px; }
+  .workspace-main { padding: 10px 0 16px; }
+  .trade-sidebar {
+    inset: 64px 6px 6px auto !important;
+    width: calc(100vw - 12px) !important;
+    max-height: calc(100dvh - 70px) !important;
+  }
+  .trade-sidebar.is-collapsed {
+    width: 50px !important;
+    min-width: 50px !important;
+  }
+  .sidebar-controls { gap: 6px; flex-wrap: wrap; }
+  .sidebar-run { min-width: 68px; }
+  .execution-setting { min-width: 110px; }
+  .topbar { gap: 8px; }
+  .brand strong { font-size: 13px; }
+  .brand small { max-width: 170px; }
+  .topbar-actions { gap: 6px; }
+  .analyzer-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .analyzer-connection { grid-column: auto; }
+  .digit-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .replay-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel, .analyzer-card { padding: 12px 10px; }
+}
+@media (max-height: 620px) {
+  .trade-sidebar {
+    inset-top: 58px !important;
+    max-height: calc(100dvh - 66px) !important;
+  }
+  .sidebar-controls { padding: 6px; }
+}
