@@ -14,9 +14,7 @@
 
 
 /* Compact trading sidebar */
-.app-layout{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:18px;max-width:1540px;margin:0 auto;padding:0 18px;align-items:start}
-.workspace-main{max-width:none;width:100%;padding:28px 16px 22px;min-width:0}
-.trade-sidebar{position:sticky;top:16px;margin:16px 0;background:#fff;color:#252a30;border:1px solid #d9dde2;border-radius:3px;min-height:520px;display:flex;flex-direction:column;box-shadow:0 2px 12px #00000012;overflow:hidden;font-family:'DM Sans',sans-serif}
+.trade-sidebar{background:#fff;color:#252a30;border:1px solid #d9dde2;border-radius:3px;box-shadow:0 2px 12px #00000012;font-family:'DM Sans',sans-serif}
 .sidebar-controls{display:flex;align-items:center;gap:12px;padding:8px;border-bottom:1px solid #e6e8eb}
 .sidebar-run{height:40px;min-width:80px;border:0;border-radius:2px;background:#4db5b2;color:#fff;font-weight:700;font-size:14px;cursor:pointer}
 .sidebar-run span{margin-right:5px}
@@ -47,8 +45,7 @@
 .sidebar-journal-item b{font-size:10px;color:#737b83}
 .sidebar-journal-item span{font-weight:700;color:#343a40}
 .sidebar-journal-item small{color:#737b83}
-@media(max-width:1050px){.app-layout{grid-template-columns:minmax(0,1fr) 310px;gap:10px;padding:0 10px}.workspace-main{padding:20px 8px}}
-@media(max-width:760px){.app-layout{display:flex;flex-direction:column;padding:0 10px}.workspace-main{padding:16px 4px;width:100%}.trade-sidebar{position:static;width:100%;margin:0 0 16px;min-height:0}.sidebar-empty{min-height:190px}.sidebar-tab-content{min-height:190px}}
+@media(max-width:760px){.sidebar-empty{min-height:190px}.sidebar-tab-content{min-height:190px}}
 
 .sidebar-run:disabled{opacity:.55;cursor:not-allowed}
 .sidebar-stop{height:34px;background:#fff;border:1px solid #d5a0a0;border-radius:4px;color:#a43c3c;font-size:12px;font-weight:700;cursor:pointer}
@@ -73,7 +70,7 @@
 .builder-card h4{font-size:12px;color:#205b9f;background:#eaf2fb;padding:9px;margin:12px 0 6px}
 .builder-card p{font-size:12px;color:#717b85}
 .builder-empty-slot{border:1px dashed #cbd4de;background:#f8fafc;color:#7a8590;border-radius:4px;padding:16px 10px;font-size:12px;min-height:48px}
-@media(max-width:900px){.app-layout{grid-template-columns:minmax(0,1fr) 300px}.builder-workspace{grid-template-columns:180px minmax(0,1fr)}}
+@media(max-width:900px){.builder-workspace{grid-template-columns:180px minmax(0,1fr)}}
 @media(max-width:760px){.builder-workspace{grid-template-columns:1fr}.builder-canvas{grid-template-columns:1fr}.builder-tools{grid-column:auto}.main-tabs button{flex:1;padding:12px 8px}}
 .digit-frequency{margin-bottom:14px}
 .digit-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:10px;padding:12px 4px 4px}
@@ -203,9 +200,6 @@
 
 /* Responsive layout: preserve readability and keep every analyzer control visible */
 *,*::before,*::after{box-sizing:border-box}
-.app-layout{width:100%;max-width:1600px;grid-template-columns:minmax(0,1fr) 330px;gap:14px;padding:0 14px}
-.workspace-main{min-width:0;padding:22px 12px 20px}
-.trade-sidebar{min-width:0;width:100%}
 .analyzer-toolbar,.price-ticker,.digit-frequency,.analysis-section{width:100%;min-width:0}
 .analyzer-toolbar label{min-width:0}
 .analyzer-toolbar select{max-width:100%}
@@ -215,22 +209,15 @@
 .recent-line{min-width:0}
 .mini-circles{min-width:0}
 @media(max-width:1180px){
- .app-layout{grid-template-columns:minmax(0,1fr) 290px;gap:10px;padding:0 10px}
- .workspace-main{padding:18px 8px}
  .analysis-pair{gap:10px}
  .analysis-triple{gap:8px}
 }
 @media(max-width:760px){
- .app-layout{display:flex;flex-direction:column;gap:12px;padding:0 12px}
- .workspace-main{width:100%;padding:16px 4px 8px}
- .trade-sidebar{position:static;order:2;margin:0 0 16px;min-height:0;width:100%}
  .sidebar-summary{min-height:0}
  .analyzer-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,150px);align-items:end}
  .analyzer-connection{grid-column:1/-1;margin-left:0;justify-self:start}
 }
 @media(max-width:640px){
- .app-layout{padding:0 8px}
- .workspace-main{padding:12px 0 6px}
  .topbar{gap:10px;align-items:flex-start;padding-bottom:14px}
  .brand{gap:8px;min-width:0}
  .brand-mark{width:34px;height:34px;flex:0 0 34px}
@@ -296,16 +283,11 @@
 @media(max-width:600px){.deriv-account-select{max-width:125px;min-width:90px;padding:7px 4px;font-size:10px}.deriv-auth-control{gap:4px}}
 
 
-/* Site-wide 100% zoom readability and collapsible trading sidebar */
-.app-layout{grid-template-columns:minmax(0,1fr) 330px;transition:grid-template-columns .2s ease}
-.app-layout.sidebar-collapsed{grid-template-columns:minmax(0,1fr) 62px}
-.trade-sidebar{position:sticky;top:16px;transition:width .2s ease,min-height .2s ease}
+/* Collapsible trading sidebar controls */
 .sidebar-collapse-toggle{display:flex;align-items:center;justify-content:center;gap:7px;min-height:34px;width:100%;border:0;border-bottom:1px solid #e5e9ed;background:#f7f9fb;color:#435366;font:600 12px 'DM Sans',sans-serif;cursor:pointer}
 .sidebar-collapse-toggle:hover{background:#edf3f8}
-.trade-sidebar.is-collapsed{min-height:0;align-items:stretch;width:62px}
 .trade-sidebar.is-collapsed .sidebar-collapse-toggle{height:42px;font-size:18px;border-bottom:0}
 .trade-sidebar.is-collapsed .sidebar-collapse-toggle span,.trade-sidebar.is-collapsed .sidebar-controls,.trade-sidebar.is-collapsed .sidebar-tabs,.trade-sidebar.is-collapsed .sidebar-summary,.trade-sidebar.is-collapsed .sidebar-tab-content,.trade-sidebar.is-collapsed .sidebar-bottom{display:none}
-@media(max-width:760px){.app-layout,.app-layout.sidebar-collapsed{display:flex;flex-direction:column;gap:12px}.trade-sidebar.is-collapsed{width:100%;min-height:0;align-self:stretch}.trade-sidebar.is-collapsed .sidebar-collapse-toggle{width:100%;height:42px}}
 
 /* Analyzer typography and digit markers sized for normal desktop zoom */
 .analyzer-card{padding:18px 20px}
@@ -428,8 +410,6 @@ html, body, #root {
 body {
   overflow-x: hidden;
 }
-.app-layout,
-.workspace-main,
 .intelligence-page,
 .intel-window-grid,
 .intel-window-card,
@@ -566,57 +546,6 @@ body {
 .sidebar-auto-run.is-on i b{transform:translateX(14px)}
 
 
-/* Trading sidebar: float above the workspace instead of reserving a grid column. */
-.app-layout,
-.app-layout.sidebar-collapsed {
-  display: block !important;
-  width: 100%;
-  max-width: 100%;
-  padding-right: 14px;
-  padding-left: 14px;
-}
-.workspace-main {
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-}
-.trade-sidebar {
-  position: fixed !important;
-  z-index: 1200 !important;
-  top: 88px !important;
-  right: 14px !important;
-  bottom: 14px !important;
-  width: min(350px, calc(100vw - 28px)) !important;
-  max-height: calc(100vh - 102px);
-  margin: 0 !important;
-  overflow: auto !important;
-  box-shadow: 0 12px 36px rgba(15, 23, 42, .24) !important;
-  transition: width .2s ease, transform .2s ease;
-}
-.trade-sidebar.is-collapsed {
-  width: 62px !important;
-  min-width: 62px !important;
-}
-@media (max-width: 760px) {
-  .app-layout,
-  .app-layout.sidebar-collapsed {
-    padding-right: 8px;
-    padding-left: 8px;
-  }
-  .trade-sidebar {
-    top: 76px !important;
-    right: 8px !important;
-    bottom: 8px !important;
-    width: min(330px, calc(100vw - 16px)) !important;
-    max-height: calc(100vh - 84px);
-  }
-  .trade-sidebar.is-collapsed {
-    width: 54px !important;
-    min-width: 54px !important;
-  }
-}
-
-
 /* Final responsive pass: desktop, laptop, tablet and phone. */
 html, body, #root {
   width: 100%;
@@ -626,47 +555,9 @@ html, body, #root {
 body {
   overflow-x: hidden;
 }
-.app-layout,
-.app-layout.sidebar-collapsed {
-  display: block !important;
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  margin: 0;
-  padding: 0 clamp(8px, 1.4vw, 22px);
-}
-.workspace-main {
-  display: block;
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  margin: 0;
-  padding: clamp(12px, 2vw, 28px) clamp(4px, 1vw, 16px) 24px;
-}
 .workspace-main > * {
   min-width: 0;
   max-width: 100%;
-}
-.trade-sidebar {
-  position: fixed !important;
-  z-index: 1200 !important;
-  inset: clamp(72px, 9vh, 96px) clamp(8px, 1.2vw, 18px) 12px auto !important;
-  width: clamp(290px, 27vw, 370px) !important;
-  max-width: calc(100vw - 16px) !important;
-  min-width: 0 !important;
-  max-height: calc(100dvh - clamp(84px, 10vh, 108px)) !important;
-  height: auto;
-  margin: 0 !important;
-  overflow-x: hidden !important;
-  overflow-y: auto !important;
-  overscroll-behavior: contain;
-  border-radius: 8px;
-  box-shadow: 0 14px 42px rgba(8, 18, 32, .28) !important;
-}
-.trade-sidebar.is-collapsed {
-  width: 62px !important;
-  min-width: 62px !important;
-  overflow: hidden !important;
 }
 .sidebar-collapse-toggle {
   position: sticky;
@@ -700,35 +591,10 @@ img, canvas, svg, video, table {
   overflow-x: auto;
 }
 
-@media (min-width: 1500px) {
-  .workspace-main { padding-left: 24px; padding-right: 24px; }
-  .trade-sidebar { width: 380px !important; }
-}
 @media (max-width: 1100px) {
-  .workspace-main { padding-left: 8px; padding-right: 8px; }
-  .trade-sidebar { width: min(320px, calc(100vw - 20px)) !important; }
   .analysis-pair { gap: 10px; }
 }
 @media (max-width: 760px) {
-  .app-layout,
-  .app-layout.sidebar-collapsed {
-    display: block !important;
-    padding: 0 8px;
-  }
-  .workspace-main {
-    width: 100%;
-    padding: 12px 2px 18px;
-  }
-  .trade-sidebar {
-    inset: 68px 8px 8px auto !important;
-    width: min(340px, calc(100vw - 16px)) !important;
-    max-height: calc(100dvh - 76px) !important;
-    min-height: 0;
-  }
-  .trade-sidebar.is-collapsed {
-    width: 54px !important;
-    min-width: 54px !important;
-  }
   .main-tabs {
     display: flex;
     width: 100%;
@@ -758,18 +624,6 @@ img, canvas, svg, video, table {
   }
 }
 @media (max-width: 480px) {
-  .app-layout,
-  .app-layout.sidebar-collapsed { padding: 0 6px; }
-  .workspace-main { padding: 10px 0 16px; }
-  .trade-sidebar {
-    inset: 64px 6px 6px auto !important;
-    width: calc(100vw - 12px) !important;
-    max-height: calc(100dvh - 70px) !important;
-  }
-  .trade-sidebar.is-collapsed {
-    width: 50px !important;
-    min-width: 50px !important;
-  }
   .sidebar-controls { gap: 6px; flex-wrap: wrap; }
   .sidebar-run { min-width: 68px; }
   .execution-setting { min-width: 110px; }
@@ -784,62 +638,7 @@ img, canvas, svg, video, table {
   .panel, .analyzer-card { padding: 12px 10px; }
 }
 @media (max-height: 620px) {
-  .trade-sidebar {
-    top: 58px !important;
-    max-height: calc(100dvh - 66px) !important;
-  }
   .sidebar-controls { padding: 6px; }
-}
-
-
-/* Wide desktop: pin the trading sidebar to the left and reserve workspace space. */
-@media (min-width: 1200px) {
-  .trade-sidebar {
-    inset: clamp(72px, 9vh, 96px) auto 12px clamp(12px, 1.4vw, 22px) !important;
-    width: clamp(300px, 25vw, 370px) !important;
-    max-width: calc(100vw - 24px) !important;
-  }
-  .trade-sidebar.is-collapsed {
-    width: 62px !important;
-    min-width: 62px !important;
-  }
-  .workspace-main {
-    margin-left: clamp(320px, 27vw, 390px);
-    width: calc(100% - clamp(320px, 27vw, 390px));
-  }
-}
-@media (min-width: 1500px) {
-  .trade-sidebar {
-    width: 380px !important;
-  }
-  .workspace-main {
-    margin-left: 404px;
-    width: calc(100% - 404px);
-  }
-}
-
-
-/* Desktop sidebar overlays the workspace; it must never reserve or push a column. */
-@media (min-width: 1200px) {
-  .app-layout,
-  .app-layout.sidebar-collapsed {
-    display: block !important;
-    width: 100%;
-    max-width: none;
-    padding: 0 clamp(8px, 1.4vw, 22px);
-  }
-  .workspace-main {
-    display: block;
-    width: 100% !important;
-    max-width: none !important;
-    margin: 0 !important;
-    padding-left: clamp(12px, 1.8vw, 26px);
-    padding-right: clamp(12px, 1.8vw, 26px);
-  }
-  .trade-sidebar {
-    left: clamp(12px, 1.4vw, 22px) !important;
-    right: auto !important;
-  }
 }
 
 
@@ -847,29 +646,11 @@ img, canvas, svg, video, table {
 html, body, #root { width:100%; min-width:320px; min-height:100%; }
 * { box-sizing:border-box; }
 body { overflow-x:hidden; }
-.app-layout { display:block !important; width:100%; max-width:none; min-width:0; margin:0; padding:0; }
-.workspace-main.shell {
-  width:100%; max-width:none; min-width:0; margin:0;
-  padding:clamp(14px,2vw,28px) clamp(12px,2vw,30px) 24px;
-}
 .workspace-main > * { min-width:0; max-width:100%; }
 .topbar { gap:14px; flex-wrap:wrap; }
 .topbar-actions { min-width:0; flex-wrap:wrap; justify-content:flex-end; }
 .main-tabs { width:100%; min-width:0; flex-wrap:wrap; }
 .main-tabs button { min-width:0; flex:0 1 auto; }
-.trade-sidebar {
-  position:fixed !important; z-index:1200 !important;
-  top:clamp(76px,10vh,96px) !important; bottom:12px !important;
-  left:12px !important; right:auto !important;
-  width:min(360px,calc(100vw - 24px)) !important;
-  max-height:calc(100dvh - 88px) !important;
-  margin:0 !important; overflow:auto !important;
-  box-shadow:0 16px 44px #07111f55 !important;
-}
-.trade-sidebar.is-collapsed {
-  width:62px !important; min-width:62px !important;
-  height:auto !important; bottom:auto !important; overflow:hidden !important;
-}
 .builder-workspace {
   display:grid; grid-template-columns:minmax(170px,210px) minmax(0,1fr);
   width:100%; min-width:0; gap:12px;
@@ -883,14 +664,12 @@ body { overflow-x:hidden; }
 .replay-table-wrap, .table-scroll, .transactions-list { max-width:100%; overflow-x:auto; }
 
 @media (max-width:1280px) {
-  .workspace-main.shell { padding-left:16px; padding-right:16px; }
   .builder-workspace { grid-template-columns:minmax(150px,180px) minmax(0,1fr); gap:10px; }
   .builder-canvas { grid-template-columns:minmax(0,1fr); }
   .builder-card.wide-card, .builder-save-row, .builder-tools { grid-column:1/-1; }
   .builder-card label { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
 }
 @media (max-width:1000px) {
-  .workspace-main.shell { padding:14px 12px 20px; }
   .builder-workspace { grid-template-columns:minmax(0,1fr); }
   .builder-blocks { min-height:0; max-height:230px; overflow:auto; }
   .builder-blocks h3 { margin:4px 0; }
@@ -901,7 +680,6 @@ body { overflow-x:hidden; }
   .price-ticker { gap:12px; padding:12px; flex-wrap:wrap; }
 }
 @media (max-width:700px) {
-  .workspace-main.shell { padding:10px 8px 18px; }
   .topbar { align-items:flex-start; }
   .topbar-actions { width:100%; justify-content:flex-start; }
   .brand small { letter-spacing:.4px; }
@@ -918,11 +696,8 @@ body { overflow-x:hidden; }
   .analyzer-connection { margin-left:0; }
   .digit-row { grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; }
   .replay-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .trade-sidebar { left:8px !important; top:70px !important; bottom:8px !important; width: min(360px,calc(100vw - 16px)) !important; max-height:calc(100dvh - 78px) !important; }
-  .trade-sidebar.is-collapsed { width:54px !important; bottom:auto !important; }
 }
 @media (max-width:420px) {
-  .workspace-main.shell { padding-left:6px; padding-right:6px; }
   .brand-mark { width:36px; height:36px; }
   .brand strong { font-size:13px; }
   .main-tabs button { font-size:11px; }
@@ -933,15 +708,6 @@ body { overflow-x:hidden; }
   footer { flex-wrap:wrap; gap:8px; }
 }
 
-@media (max-width:1199px) {
-  .trade-sidebar {
-    left:auto !important;
-    right:12px !important;
-  }
-  .trade-sidebar.is-collapsed {
-    right:12px !important;
-  }
-}
 @media (max-width:700px) {
   .topbar,
   .topbar-actions,
@@ -979,16 +745,6 @@ body { overflow-x:hidden; }
   .intel-event-title,
   .builder-save-row {
     flex-wrap:wrap;
-  }
-  .trade-sidebar {
-    left:8px !important;
-    right:8px !important;
-    width:auto !important;
-  }
-  .trade-sidebar.is-collapsed {
-    left:auto !important;
-    right:8px !important;
-    width:54px !important;
   }
   .sidebar-controls {
     align-items:stretch;
@@ -1037,10 +793,6 @@ body { overflow-x:hidden; }
   }
 }
 @media (max-width:420px) {
-  .workspace-main.shell {
-    padding-left:4px;
-    padding-right:4px;
-  }
   .topbar {
     padding-left:2px;
     padding-right:2px;
@@ -1094,98 +846,4 @@ body { overflow-x:hidden; }
   }
 }
 
-/* Keep the workspace and trading controls inside one viewport-width layout. */
-.app-layout,
-.app-layout.sidebar-collapsed {
-  display:grid !important;
-  grid-template-columns:330px minmax(0,1fr);
-  align-items:start;
-  gap:0;
-  width:100%;
-  max-width:none;
-  min-width:0;
-  margin:0;
-  padding:0;
-}
-.app-layout.sidebar-collapsed {
-  grid-template-columns:62px minmax(0,1fr);
-}
-.workspace-main.shell {
-  grid-column:2;
-  grid-row:1;
-  width:100%;
-  max-width:none;
-  min-width:0;
-  margin:0;
-  padding:clamp(14px,2vw,28px) clamp(12px,2vw,28px) 24px;
-}
-.trade-sidebar {
-  grid-column:1;
-  grid-row:1;
-  position:sticky !important;
-  inset:auto !important;
-  top:12px !important;
-  width:100% !important;
-  max-width:100% !important;
-  height:calc(100dvh - 24px);
-  max-height:calc(100dvh - 24px) !important;
-  min-height:0;
-  margin:12px 0 !important;
-  overflow-x:hidden !important;
-  overflow-y:auto !important;
-}
-.trade-sidebar.is-collapsed {
-  width:100% !important;
-  min-width:0 !important;
-  height:auto;
-  max-height:none !important;
-  overflow:hidden !important;
-}
-.workspace-main > *,
-.builder-workspace,
-.builder-canvas,
-.builder-card,
-.analyzer-card,
-.intel-card {
-  min-width:0;
-  max-width:100%;
-}
-@media (max-width:1000px) and (min-width:761px) {
-  .app-layout,
-  .app-layout.sidebar-collapsed {
-    grid-template-columns:270px minmax(0,1fr);
-  }
-  .app-layout.sidebar-collapsed {
-    grid-template-columns:62px minmax(0,1fr);
-  }
-}
-@media (max-width:760px) {
-  .app-layout,
-  .app-layout.sidebar-collapsed {
-    display:flex !important;
-    flex-direction:column;
-    gap:0;
-    padding:0 8px;
-  }
-  .workspace-main.shell {
-    order:1;
-    width:100%;
-    padding:12px 4px 18px;
-  }
-  .trade-sidebar,
-  .trade-sidebar.is-collapsed {
-    position:static !important;
-    order:2;
-    inset:auto !important;
-    width:100% !important;
-    min-width:0 !important;
-    height:auto;
-    max-height:none !important;
-    margin:0 0 12px !important;
-    overflow:visible !important;
-  }
-  .trade-sidebar.is-collapsed {
-    align-self:stretch;
-  }
-}
 }
