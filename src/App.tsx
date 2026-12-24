@@ -1014,8 +1014,8 @@ function App() {
   const total = tickCount;
 
   return (
-    <div className={`app-layout !grid min-h-dvh w-full min-w-0 !grid-cols-1 overflow-x-hidden px-2 transition-[grid-template-columns] sm:px-3 ${sidebarCollapsed ? "md:!grid-cols-[62px_minmax(0,1fr)]" : "md:!grid-cols-[270px_minmax(0,1fr)] xl:!grid-cols-[330px_minmax(0,1fr)]"}`}>
-      <main className="shell workspace-main !col-start-1 !row-start-1 m-0 min-h-dvh min-w-0 w-full max-w-none px-3 py-6 md:!col-start-2 md:!row-start-1 md:px-4 xl:px-6">
+    <div className="app-layout relative min-h-dvh w-full min-w-0">
+      <main className="shell workspace-main relative m-0 min-h-dvh min-w-0 w-full max-w-none px-3 py-6 md:px-4 xl:px-6">
       <header className="topbar flex w-full flex-wrap items-start justify-between gap-3 lg:items-center">
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
         <div className="topbar-actions flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2"><span className="status" title={feedMessage}><i /> Market data{displayFeedStatus ? " · " + displayFeedStatus.replace("_", " ") : ""}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
@@ -1163,7 +1163,7 @@ type SidebarProps = {
 function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,autoRunEnabled,onAutoRunToggle,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const active = running;
-  return <aside className={`trade-sidebar static !col-start-1 !row-start-2 mb-3 flex h-auto min-h-0 w-full min-w-0 max-w-full flex-col overflow-visible md:sticky md:top-3 md:!row-start-1 md:h-[calc(100dvh-24px)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain${collapsed ? " is-collapsed" : ""}`}>
+  return <aside className={`trade-sidebar fixed left-3 top-3 z-50 flex h-[calc(100dvh-24px)] min-h-0 ${collapsed ? "w-[62px]" : "w-[270px] xl:w-[330px]"} min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-x-hidden overflow-y-auto overscroll-contain${collapsed ? " is-collapsed" : ""}`}>
     <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "‹" : "›"}<span>{collapsed ? "Expand" : "Collapse"}</span></button>
     <div className="sidebar-controls">
       <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
