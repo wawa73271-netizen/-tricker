@@ -65,6 +65,7 @@ function App() {
   const [tradeRecords, setTradeRecords] = useState<TradeRecord[]>([]);
   const [pendingPurchaseRequests, setPendingPurchaseRequests] = useState(0);
   const [manualPurchasePending, setManualPurchasePending] = useState(false);
+  const [autoRunEnabled, setAutoRunEnabled] = useState(false);
   const manualPurchasePendingRef = useRef(false);
   const settledContractsRef = useRef(new Set<number>());
   const manualContractIdsRef = useRef(new Set<number>());
@@ -900,6 +901,7 @@ function App() {
   const resumeFeed = () => updatePurchaseControl(false, true);
   // Stop blocks purchases and ends the run. Public market data remains connected.
   const stopFeed = () => {
+    setAutoRunEnabled(false);
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
     updatePurchaseControl(false, false);
@@ -1001,7 +1003,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
+    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { setAutoRunEnabled(false); stopFeed(); } else { setAutoRunEnabled(true); startRun(); } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
     </div>
   );
 }
@@ -1075,20 +1077,21 @@ export default App;
 
 type SidebarProps = {
   executionMode: "FAST" | "NORMAL"; onExecutionModeChange: (mode: "FAST" | "NORMAL") => void;
-  pendingPurchaseRequests: number; manualPurchasePending: boolean;
+  pendingPurchaseRequests: number; manualPurchasePending: boolean; autoRunEnabled: boolean; onAutoRunToggle: () => void;
   collapsed: boolean; onToggleCollapse: () => void;
   feedStatus: FeedStatus | null; running: boolean; paused: boolean; onRun: () => void; onPause: () => void;
   onResume: () => void; onStop: () => void; journal: JournalEntry[]; onReset: () => void;
   tradeStats: TradeStats; tradeRecords: TradeRecord[];
   showManualOverUnder: boolean; tradingConnected: boolean; onManualBuy: (side: OverUnderSide) => void;
 };
-function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
+function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,autoRunEnabled,onAutoRunToggle,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const active = running;
   return <aside className={`trade-sidebar${collapsed ? " is-collapsed" : ""}`}>
     <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "‹" : "›"}<span>{collapsed ? "Expand" : "Collapse"}</span></button>
     <div className="sidebar-controls">
       <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
+      <button type="button" role="switch" aria-checked={autoRunEnabled} className={"sidebar-auto-run" + (autoRunEnabled ? " is-on" : "")} onClick={onAutoRunToggle}><span>SWI</span><i aria-hidden="true"><b /></i></button>
       <button className="execution-setting" onClick={()=>onExecutionModeChange(executionMode==="FAST"?"NORMAL":"FAST")} aria-label="Change execution speed"><small>Execution</small><b>{executionMode}</b><span className={"execution-switch "+(executionMode==="FAST"?"is-fast":"")}><i/></span></button>
     </div>
     <div className="sidebar-tabs">
