@@ -173,7 +173,7 @@ export class DerivTradingClient {
   }
 
   /** Buy the exact Even/Odd proposal that passed the conservative EV gate. */
-  async buyEvenOddFromQuote(quote: EvenOddQuote): Promise<number> {
+  async buyEvenOddFromQuote(quote: EvenOddQuote, source: "AUTO" | "SWI" = "AUTO"): Promise<number> {
     if (!quote?.proposalId || !Number.isFinite(quote.askPrice) || quote.askPrice <= 0) {
       throw new Error("The selected Even/Odd quote is invalid.");
     }
@@ -185,7 +185,7 @@ export class DerivTradingClient {
     this.expectedContracts.set(contractId, { contractType: spec.contractType });
     this.onPurchase({
       contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
-      side: quote.side, contractType: spec.contractType,
+      side: quote.side, contractType: spec.contractType, source,
     });
     void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
       .then(result => {
