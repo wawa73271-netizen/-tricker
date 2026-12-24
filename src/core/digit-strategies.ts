@@ -18,6 +18,25 @@ type CommonInput<T extends DigitSide | OverUnderSide> = {
   values: readonly number[];
 };
 
+export type SideMomentum = {
+  window20Share: number; window30Share: number; window40Share: number; window50Share: number;
+  window100Share: number; window200Share: number; changePp: number; gaining: boolean;
+};
+
+/** Independent Over/Under momentum: OVER_4 means digits 5–9; UNDER_5 means 0–4. */
+export function getOverUnderMomentum(values: readonly number[], side: OverUnderSide): SideMomentum | null {
+  if (values.length < 50) return null;
+  const share = (sample: readonly number[]) => sample.filter(digit => classifyOverUnderDigit(digit) === side).length / sample.length;
+  const windows = (size: number) => share(values.slice(-size));
+  const window20Share = windows(20), window30Share = windows(30), window40Share = windows(40), window50Share = windows(50);
+  const window100Share = values.length >= 100 ? windows(100) : window50Share;
+  const window200Share = values.length >= 200 ? windows(200) : window100Share;
+  const preceding30 = values.slice(-50, -20);
+  const changePp = (window20Share - share(preceding30)) * 100;
+  return { window20Share, window30Share, window40Share, window50Share, window100Share, window200Share,
+    changePp, gaining: window20Share > 0.5 && window30Share > 0.5 && window40Share > 0.5 && changePp > 0 };
+}
+
 function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
   lockedSide: T,
   values: readonly number[],
@@ -86,8 +105,11 @@ function evaluate<T extends DigitSide | OverUnderSide>(
       // A return-touch is only an entry candidate. Require the selected side
       // to be gaining across 20/30/40 ticks, with newest-20 acceleration.
       // The 50-tick window remains context only and cannot veto the entry.
-      const selectedSideGaining = (lockedSide === "EVEN" || lockedSide === "ODD") &&
-        getParityMomentum(input.values, lockedSide as DigitSide)?.gaining === true;
+      const selectedSideGaining = (lockedSide === "EVEN" || lockedSide === "ODD")
+        ? getParityMomentum(input.values, lockedSide as DigitSide)?.gaining === true
+        : (lockedSide === "OVER_4" || lockedSide === "UNDER_5")
+          ? getOverUnderMomentum(input.values, lockedSide as OverUnderSide)?.gaining === true
+          : false;
       const confirmed = qualifiedReturn && selectedSideGaining && (input.entryCount !== 2 ||
         confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify, !adaptiveParity, !adaptiveParity));
       return { lockedSide, streak: { side: null, count: 0 }, shouldBuy: confirmed };
@@ -167,6 +189,7 @@ export function evaluateOverUnderEntry(input: CommonInput<OverUnderSide>): Decis
     input,
     classifyOverUnderDigit,
     (leader): leader is OverUnderSide => leader === "OVER_4" || leader === "UNDER_5",
+    { returnTouchEntry: true },
   );
 }
 
