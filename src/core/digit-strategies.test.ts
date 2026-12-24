@@ -314,11 +314,29 @@ describe("return-touch momentum protection", () => {
 
 
 describe("Green/Blue strongest digit momentum", () => {
-  const balancedBase = () => Array.from({ length: 10 }, (_, digit) => Array(90).fill(digit)).flat();
-  const spread = (exclude: number[]) => Array.from({ length: 10 }, (_, digit) => digit).filter(digit => !exclude.includes(digit)).flatMap(digit => Array(5).fill(digit));
+  const baseWithLeaders = (greenDigit: number, blueDigit: number, greenCount = 120, blueCount = 120) => {
+    const remainingDigits = Array.from({ length: 10 }, (_, digit) => digit)
+      .filter(digit => digit !== greenDigit && digit !== blueDigit);
+    const remainingCounts = Array(remainingDigits.length).fill(Math.floor((900 - greenCount - blueCount) / remainingDigits.length));
+    for (let i = 0; i < (900 - greenCount - blueCount) % remainingDigits.length; i += 1) {
+      remainingCounts[i] += 1;
+    }
+    return [
+      ...Array(greenCount).fill(greenDigit),
+      ...Array(blueCount).fill(blueDigit),
+      ...remainingDigits.flatMap((digit, index) => Array(remainingCounts[index]).fill(digit)),
+    ];
+  };
+  const spread = (exclude: number[], length: number) => {
+    const digits = Array.from({ length: 10 }, (_, digit) => digit).filter(digit => !exclude.includes(digit));
+    return Array.from({ length }, (_, index) => digits[index % digits.length]);
+
   it("marks two gaining strongest digits on the same side as strong", () => {
-    const values = [...balancedBase(), ...Array(5).fill(7), ...Array(5).fill(8), ...filler,
-      ...Array(20).fill(7), ...Array(20).fill(8), ...filler.slice(0, 10)];
+    const values = [
+      ...baseWithLeaders(7, 8),
+      ...Array(5).fill(7), ...Array(5).fill(8), ...spread([7, 8], 40),
+      ...Array(20).fill(7), ...Array(20).fill(8), ...spread([7, 8], 10),
+    ];
     const result = getGreenBlueMomentum(values);
     expect(result.green.digit).toBe(7);
     expect(result.blue.digit).toBe(8);
@@ -326,8 +344,11 @@ describe("Green/Blue strongest digit momentum", () => {
     expect(result.direction).toBe("OVER_4");
   });
   it("avoids when Green and Blue are both gaining on different sides", () => {
-    const values = [...balancedBase(), ...Array(5).fill(7), ...Array(5).fill(2), ...filler,
-      ...Array(20).fill(7), ...Array(20).fill(2), ...filler.slice(0, 10)];
+    const values = [
+      ...baseWithLeaders(2, 7),
+      ...Array(5).fill(2), ...Array(5).fill(7), ...spread([2, 7], 40),
+      ...Array(20).fill(2), ...Array(20).fill(7), ...spread([2, 7], 10),
+    ];
     const result = getGreenBlueMomentum(values);
     expect(result.green.digit).toBe(2);
     expect(result.blue.digit).toBe(7);
@@ -335,8 +356,11 @@ describe("Green/Blue strongest digit momentum", () => {
     expect(result.direction).toBeNull();
   });
   it("treats gaining Green and falling Blue on opposite sides as Green dominance", () => {
-    const values = [...balancedBase(), ...Array(5).fill(7), ...Array(20).fill(2), ...filler.slice(0, 25),
-      ...Array(25).fill(7), ...Array(5).fill(2), ...filler.slice(0, 20)];
+    const values = [
+      ...baseWithLeaders(7, 2, 130, 110),
+      ...Array(5).fill(7), ...Array(20).fill(2), ...spread([2, 7], 25),
+      ...Array(25).fill(7), ...Array(5).fill(2), ...spread([2, 7], 20),
+    ];
     const result = getGreenBlueMomentum(values);
     expect(result.green.digit).toBe(7);
     expect(result.blue.digit).toBe(2);
