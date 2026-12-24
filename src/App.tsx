@@ -81,6 +81,7 @@ function App() {
   const [lastQuote, setLastQuote] = useState("—");
   const [recentParity, setRecentParity] = useState<string[]>([]);
   const [recentThreshold, setRecentThreshold] = useState<string[]>([]);
+  const [recentOverUnder, setRecentOverUnder] = useState<string[]>([]);
   const [recentMatch, setRecentMatch] = useState<string[]>([]);
   const [thresholdDigit, setThresholdDigit] = useState(5);
   const [matchDigit, setMatchDigit] = useState(0);
@@ -239,7 +240,7 @@ function App() {
     setWindowSizeInput(String(next));
     disconnectFeed(); setWindowSize(next); runtimesRef.current.clear();
     const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
-    setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]); showRuntime(runtime);
+    setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentOverUnder([]); setRecentMatch([]); showRuntime(runtime);
   };
   const disconnectFeed = () => {
     clientRef.current?.disconnect();
@@ -717,6 +718,7 @@ function App() {
         const digit = extractFinalDigit(tick.quote);
         setLastQuote(tick.quote);
         setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
+        setRecentOverUnder(items => [...items, digit > 4 ? "O" : "U"].slice(-100));
         setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
         setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
         runtime.window.pushDigit(digit);
@@ -746,6 +748,7 @@ function App() {
           }
         }
         setRecentParity(digits.slice(-100).map(digit => digit % 2 === 0 ? "E" : "O"));
+        setRecentOverUnder(digits.slice(-100).map(digit => digit > 4 ? "O" : "U"));
         setRecentThreshold(digits.slice(-100).map(digit => digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"));
         setRecentMatch(digits.slice(-100).map(digit => digit === matchDigitRef.current ? "M" : "D"));
         const latest = history[history.length - 1];
@@ -867,7 +870,7 @@ function App() {
         digitComparisonScanStartedRef.current = false;
         digitComparisonPurchaseStartedRef.current = false;
         setDigitComparisonSelection(null);
-      }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} recentThreshold={recentThreshold} direction={overUnderDirectionLockRef.current} streak={overUnderStreakRef.current} entryCount={executionSettings.entryMode === "AUTO" ? 4 : executionSettings.entryCount} entryMode={executionSettings.entryMode} events={decisionEvents} values={runtimeFor(market).window.values.slice()} /> : <>
+      }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} recentThreshold={recentOverUnder} direction={overUnderDirectionLockRef.current} streak={overUnderStreakRef.current} entryCount={executionSettings.entryMode === "AUTO" ? 4 : executionSettings.entryCount} entryMode={executionSettings.entryMode} events={decisionEvents} values={runtimeFor(market).window.values.slice()} /> : <>
 
       <section className="analyzer-toolbar">
         <label>MARKET<select value={market} onChange={(e) => changeMarket(e.target.value)}>{MARKETS.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
