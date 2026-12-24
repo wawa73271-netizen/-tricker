@@ -551,3 +551,11 @@ body {
 .sidebar-manual-trades button:disabled {
   position: relative;
 }
+
+/* SWI automatic run toggle, placed directly below Run. */
+.sidebar-auto-run{height:32px;min-width:80px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 10px;border:1px solid #d8e0e8;border-radius:3px;background:#f4f6f8;color:#4b5968;font-size:11px;font-weight:800;cursor:pointer}
+.sidebar-auto-run i{width:30px;height:16px;display:flex;align-items:center;padding:2px;border-radius:12px;background:#cbd3dc;transition:background .15s ease}
+.sidebar-auto-run i b{width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0002;transition:transform .15s ease}
+.sidebar-auto-run.is-on{border-color:#a8d8c1;background:#eff8f3;color:#23734f}
+.sidebar-auto-run.is-on i{background:#42a878}
+.sidebar-auto-run.is-on i b{transform:translateX(14px)}
