@@ -785,3 +785,30 @@ img, canvas, svg, video, table {
   }
   .sidebar-controls { padding: 6px; }
 }
+
+
+/* Wide desktop: pin the trading sidebar to the left and reserve workspace space. */
+@media (min-width: 1200px) {
+  .trade-sidebar {
+    inset: clamp(72px, 9vh, 96px) auto 12px clamp(12px, 1.4vw, 22px) !important;
+    width: clamp(300px, 25vw, 370px) !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+  .trade-sidebar.is-collapsed {
+    width: 62px !important;
+    min-width: 62px !important;
+  }
+  .workspace-main {
+    margin-left: clamp(320px, 27vw, 390px);
+    width: calc(100% - clamp(320px, 27vw, 390px));
+  }
+}
+@media (min-width: 1500px) {
+  .trade-sidebar {
+    width: 380px !important;
+  }
+  .workspace-main {
+    margin-left: 404px;
+    width: calc(100% - 404px);
+  }
+}
