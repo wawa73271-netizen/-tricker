@@ -67,6 +67,8 @@ function App() {
   const [manualPurchasePending, setManualPurchasePending] = useState(false);
   const [autoRunEnabled, setAutoRunEnabled] = useState(false);
   const swiEnabledRef = useRef(false);
+  const swiCooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastDigitRef = useRef<number | null>(null);
   const swiContractIdsRef = useRef(new Set<number>());
   const manualPurchasePendingRef = useRef(false);
   const settledContractsRef = useRef(new Set<number>());
@@ -210,7 +212,7 @@ function App() {
         .catch((error) => setAccountNotice(error instanceof Error ? error.message : "Deriv account connection failed."));
     };
     const handleAccountLogout = () => {
-      swiEnabledRef.current = false;
+      stopSwi();
       setAutoRunEnabled(false);
       client.disconnect();
       setAccountBalance(null);
@@ -798,14 +800,14 @@ function App() {
     }
   };
 
-  // SWI sends one independent batch for every live tick. It does not wait
-  // for strategy entry signals, Run, earlier batches, or contract settlement.
+  // SWI runs in timed cycles: exactly two parallel purchases, then a
+  // newly randomized cooldown of 1–15 seconds. Contract settlement is independent.
   const dispatchSwiTick = (digit: number) => {
     if (!swiEnabledRef.current) return;
     const client = tradingRef.current;
     const settings = executionSettingsRef.current;
     if (!client || tradingStatusRef.current !== "CONNECTED") {
-      setAccountNotice("SWI is ON but Deriv trading is not connected. No purchases were sent for this tick.");
+      setAccountNotice("SWI is ON but Deriv trading is not connected. No purchases were sent.");
       return;
     }
     if (settings.tradeType !== "Digits") {
@@ -826,15 +828,34 @@ function App() {
       setAccountNotice("SWI does not support the selected digit contract.");
       return;
     }
-    if (!buy) return;
-    const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
+    const quantity = 2;
     setPendingPurchaseRequests(previous => previous + quantity);
     for (let index = 0; index < quantity; index += 1) {
       void buy().catch(error => {
         const message = error instanceof Error ? error.message : "SWI purchase could not be confirmed.";
-        setAccountNotice("SWI tick " + digit + " · purchase " + (index + 1) + "/" + quantity + " failed: " + message);
+        setAccountNotice("SWI batch · purchase " + (index + 1) + "/2 failed: " + message);
       }).finally(() => setPendingPurchaseRequests(previous => Math.max(0, previous - 1)));
     }
+  };
+
+  const scheduleNextSwiBatch = () => {
+    if (!swiEnabledRef.current) return;
+    if (swiCooldownTimerRef.current) clearTimeout(swiCooldownTimerRef.current);
+    const cooldownSeconds = Math.floor(Math.random() * 15) + 1;
+    swiCooldownTimerRef.current = setTimeout(() => {
+      swiCooldownTimerRef.current = null;
+      if (!swiEnabledRef.current) return;
+      const digit = lastDigitRef.current;
+      if (digit !== null) dispatchSwiTick(digit);
+      scheduleNextSwiBatch();
+    }, cooldownSeconds * 1_000);
+    setAccountNotice("SWI ON · 2 purchases per cycle · next batch in " + cooldownSeconds + " seconds.");
+  };
+
+  const stopSwi = () => {
+    swiEnabledRef.current = false;
+    if (swiCooldownTimerRef.current) clearTimeout(swiCooldownTimerRef.current);
+    swiCooldownTimerRef.current = null;
   };
 
   const connectFeed = () => {
@@ -857,7 +878,8 @@ function App() {
         runtime.window.pushDigit(digit);
         digitComparisonHistoryRef.current.push(digit);
         if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
-        if (swiEnabledRef.current) dispatchSwiTick(digit);
+        lastDigitRef.current = digit;
+        if (swiEnabledRef.current && !swiCooldownTimerRef.current) { dispatchSwiTick(digit); scheduleNextSwiBatch(); }
         considerEntry(digit, runtime);
         setLastDigit(digit);
         showRuntime(runtime);
@@ -1053,7 +1075,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { swiEnabledRef.current = false; setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new automatic batches will be sent."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits") { setAccountNotice("SWI currently supports digit contracts only."); } else { swiEnabledRef.current = true; setAutoRunEnabled(true); if (lastDigit !== null) { dispatchSwiTick(lastDigit); setAccountNotice("SWI ON · Immediate batch sent for latest digit " + lastDigit + ". Continuing on every new live tick."); } else { setAccountNotice("SWI ON · Waiting for the first live digit before sending the first batch."); } } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
+    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits") { setAccountNotice("SWI currently supports digit contracts only."); } else { swiEnabledRef.current = true; setAutoRunEnabled(true); const digit = lastDigitRef.current; if (digit !== null) { dispatchSwiTick(digit); scheduleNextSwiBatch(); } else { setAccountNotice("SWI ON · Waiting for the first live digit before sending the first 2-purchase batch."); } } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
     </div>
   );
 }
