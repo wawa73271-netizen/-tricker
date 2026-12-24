@@ -80,7 +80,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
     <div className="intel-section-title"><div><span>STRONG DIGIT TRACKING</span><h2>Green + Blue momentum</h2></div><small>Latest 50 vs preceding 50 ticks</small></div>
     <section className="intel-card intel-gb-card">
       <div className="intel-gb-grid">
-        {(["green", "blue"] as const).map((key, index) => {
+        {(["green", "blue"] as const).map(key => {
           const item = greenBlue[key];
           const gaining = item.trend === "GAINING";
           const falling = item.trend === "LOSING";
