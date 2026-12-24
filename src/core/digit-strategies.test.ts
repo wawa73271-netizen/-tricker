@@ -25,21 +25,24 @@ describe("independent digit entry strategies", () => {
     expect(() => classifyOverUnderDigit(10)).toThrow();
   });
 
-  it("signals an Over/Under purchase after the configured opposite-side streak", () => {
-    const first = evaluateOverUnderEntry({
-      digit: 2, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyOU,
+  it("signals an Over/Under purchase on the first return digit after the configured opposite streak", () => {
+    let streak = emptyOU;
+    let lockedSide: OverUnderSide | null = null;
+    for (const digit of [2, 3, 4]) {
+      const decision = evaluateOverUnderEntry({
+        digit, entryCount: 3, selectedSide: null, lockedSide, streak,
+        ready: true, leader: "OVER_4", values: Array(100).fill(8),
+      });
+      lockedSide = decision.lockedSide;
+      streak = decision.streak;
+      expect(decision.shouldBuy).toBe(false);
+    }
+    const returned = evaluateOverUnderEntry({
+      digit: 8, entryCount: 3, selectedSide: null, lockedSide, streak,
       ready: true, leader: "OVER_4", values: Array(100).fill(8),
     });
-    const second = evaluateOverUnderEntry({
-      digit: 3, entryCount: 3, selectedSide: null, lockedSide: first.lockedSide, streak: first.streak,
-      ready: true, leader: "OVER_4", values: Array(100).fill(8),
-    });
-    const third = evaluateOverUnderEntry({
-      digit: 4, entryCount: 3, selectedSide: null, lockedSide: second.lockedSide, streak: second.streak,
-      ready: true, leader: "OVER_4", values: Array(100).fill(8),
-    });
-    expect(third.lockedSide).toBe("OVER_4");
-    expect(third.shouldBuy).toBe(true);
+    expect(returned.lockedSide).toBe("OVER_4");
+    expect(returned.shouldBuy).toBe(true);
   });
   it("locks Even/Odd to its own leader and signals after the configured opposite streak", () => {
     const first = evaluateEvenOddEntry({
@@ -175,13 +178,31 @@ describe("independent digit entry strategies", () => {
     expect(returned.shouldBuy).toBe(true);
   });
 
-  it("does not authorize two-tick entries without 10/50 and leader agreement", () => {
+  it("allows an Over/Under two-tick return touch without parity-only 10/50 confirmation", () => {
     const decision = evaluateOverUnderEntry({
-      digit: 8, entryCount: 2, selectedSide: null, lockedSide: "UNDER_5",
-      streak: { side: "OVER_4", count: 1 }, ready: true, leader: "OVER_4",
+      digit: 3, entryCount: 2, selectedSide: "UNDER_5", lockedSide: "UNDER_5",
+      streak: { side: "OVER_4", count: 2 }, ready: true, leader: "OVER_4",
       values: Array(60).fill(8),
     });
-    expect(decision.shouldBuy).toBe(false);
+    expect(decision.shouldBuy).toBe(true);
+  });
+
+  it("allows Over/Under return touches when 20/30/40 momentum is mixed", () => {
+    const decision = evaluateOverUnderEntry({
+      digit: 3, entryCount: 3, selectedSide: "UNDER_5", lockedSide: "UNDER_5",
+      streak: { side: "OVER_4", count: 3 }, ready: true, leader: "OVER_4",
+      values: [...Array(40).fill(8), ...Array(10).fill(2)],
+    });
+    expect(decision.shouldBuy).toBe(true);
+  });
+
+  it("uses the newest 20 as the primary Over/Under direction signal", () => {
+    const values = [...Array(80).fill(2), ...Array(20).fill(8)];
+    const first = evaluateOverUnderEntry({
+      digit: 8, entryCount: 2, selectedSide: null, lockedSide: "UNDER_5",
+      streak: emptyOU, ready: true, leader: "UNDER_5", values,
+    });
+    expect(first.lockedSide).toBe("OVER_4");
   });
 });
 
