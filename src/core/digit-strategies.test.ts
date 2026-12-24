@@ -330,6 +330,7 @@ describe("Green/Blue strongest digit momentum", () => {
   const spread = (exclude: number[], length: number) => {
     const digits = Array.from({ length: 10 }, (_, digit) => digit).filter(digit => !exclude.includes(digit));
     return Array.from({ length }, (_, index) => digits[index % digits.length]);
+  };
 
   it("marks two gaining strongest digits on the same side as strong", () => {
     const values = [
