@@ -1,4 +1,5 @@
 import type { ImbalanceSnapshot } from "../core/imbalance";
+import { getGreenBlueMomentum } from "../core/digit-strategies";
 
 export type DecisionEvent = {
   id: number;
@@ -35,6 +36,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
   const under = threshold?.percentages.UNDER_5 ?? 0;
   const readiness = Math.min(100, tickCount / Math.max(1, windowSize) * 100);
   const currentStatus = events[0];
+  const greenBlue = getGreenBlueMomentum(values);
   const windows = [200, 100, 50, 40, 30, 20].map(size => {
     const sample = values.slice(-size);
     const overCount = sample.filter(value => value > 4).length;
@@ -75,6 +77,32 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
         <strong className="even-text"><span className={"intel-window-signal even" + (window.leader === "OVER_4" ? " rising" : window.leader === "UNDER_5" ? " falling" : " balanced")} aria-label={window.leader === "OVER_4" ? "Over rising" : window.leader === "UNDER_5" ? "Over falling" : "Over balanced"}>{window.leader === "OVER_4" ? "↗" : window.leader === "UNDER_5" ? "↘" : "↔"}</span>{window.ready ? window.overShare.toFixed(1) + "%" : "—"}</strong>
         <strong className="odd-text"><span className={"intel-window-signal odd" + (window.leader === "UNDER_5" ? " rising" : window.leader === "OVER_4" ? " falling" : " balanced")} aria-label={window.leader === "UNDER_5" ? "Under rising" : window.leader === "OVER_4" ? "Under falling" : "Under balanced"}>{window.leader === "UNDER_5" ? "↗" : window.leader === "OVER_4" ? "↘" : "↔"}</span>{window.ready ? window.underShare.toFixed(1) + "%" : "—"}</strong>
       </div><div className="intel-window-bar"><i style={{width: window.overShare + "%"}}/><i style={{width: window.underShare + "%"}}/></div><div className="intel-window-foot"><span>OVER 4</span><span>UNDER 5</span></div></section>)}</div>
+    <div className="intel-section-title"><div><span>STRONG DIGIT TRACKING</span><h2>Green + Blue momentum</h2></div><small>Latest 50 vs preceding 50 ticks</small></div>
+    <section className="intel-card intel-gb-card">
+      <div className="intel-gb-grid">
+        {(["green", "blue"] as const).map((key, index) => {
+          const item = greenBlue[key];
+          const gaining = item.trend === "GAINING";
+          const falling = item.trend === "LOSING";
+          return <article className={"intel-gb-digit " + key} key={key}>
+            <div className="intel-gb-head"><b>{key === "green" ? "GREEN · MOST FREQUENT" : "BLUE · SECOND MOST FREQUENT"}</b><strong>{greenBlue.status === "COLLECTING" ? "—" : item.digit}</strong></div>
+            <div className="intel-gb-side">{item.side === "OVER_4" ? "OVER 4" : "UNDER 5"}</div>
+            <div className={"intel-gb-trend " + (gaining ? "gaining" : falling ? "losing" : "stable")}>{gaining ? "↗ GAINING" : falling ? "↘ LOSING" : "↔ STABLE"}</div>
+            <div className="intel-gb-change">{item.changePp > 0 ? "+" : ""}{item.changePp.toFixed(1)} pp</div>
+            <small>{item.previousShare.toFixed(1)}% → {item.currentShare.toFixed(1)}%</small>
+          </article>;
+        })}
+      </div>
+      <div className={"intel-gb-verdict " + greenBlue.status.toLowerCase().replaceAll("_", "-")}>
+        {greenBlue.status === "COLLECTING" ? "COLLECTING 100 TICKS" :
+          greenBlue.status === "CONFLICT" ? "AVOID · GREEN AND BLUE GAINING ON DIFFERENT SIDES" :
+          greenBlue.status === "STRONG_OVER" ? "STRONG OVER · BOTH DIGITS GAINING ON OVER" :
+          greenBlue.status === "STRONG_UNDER" ? "STRONG UNDER · BOTH DIGITS GAINING ON UNDER" :
+          greenBlue.status === "GREEN_DOMINANT_OVER" ? "GREEN DOMINANCE · OVER" :
+          greenBlue.status === "GREEN_DOMINANT_UNDER" ? "GREEN DOMINANCE · UNDER" : "MIXED / NO STRONG GREEN-BLUE AGREEMENT"}
+      </div>
+      <p className="intel-muted">Digit identities are tracked by number, not by rank colour. A Green/Blue ranking swap alone does not count as momentum.</p>
+    </section>
     <div className="intel-section-title"><div><span>LIVE MARKET PULSE</span><h2>Recent Over/Under sequence</h2></div><small>Newest tick at right</small></div>
     <section className="intel-card intel-pulse-card">
       <div className="intel-pulse">{recentThreshold.slice(-40).map((side, i) => <div key={i} className={side === "O" ? "pulse-even" : "pulse-odd"}><span>{side}</span></div>)}</div>
