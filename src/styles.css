@@ -933,20 +933,6 @@ body { overflow-x:hidden; }
   footer { flex-wrap:wrap; gap:8px; }
 }
 
-/* Final viewport safeguards for desktop, tablet, and mobile sizes. */
-@media (min-width:1200px) {
-  .app-layout:not(.sidebar-collapsed) .workspace-main.shell {
-    padding-left:390px;
-  }
-  .app-layout.sidebar-collapsed .workspace-main.shell {
-    padding-left:30px;
-  }
-}
-@media (min-width:1500px) {
-  .app-layout:not(.sidebar-collapsed) .workspace-main.shell {
-    padding-left:420px;
-  }
-}
 @media (max-width:1199px) {
   .trade-sidebar {
     left:auto !important;
@@ -1105,6 +1091,101 @@ body { overflow-x:hidden; }
   }
   .intel-gb-head b {
     max-width:180px;
+  }
+}
+
+/* Keep the workspace and trading controls inside one viewport-width layout. */
+.app-layout,
+.app-layout.sidebar-collapsed {
+  display:grid !important;
+  grid-template-columns:330px minmax(0,1fr);
+  align-items:start;
+  gap:0;
+  width:100%;
+  max-width:none;
+  min-width:0;
+  margin:0;
+  padding:0;
+}
+.app-layout.sidebar-collapsed {
+  grid-template-columns:62px minmax(0,1fr);
+}
+.workspace-main.shell {
+  grid-column:2;
+  grid-row:1;
+  width:100%;
+  max-width:none;
+  min-width:0;
+  margin:0;
+  padding:clamp(14px,2vw,28px) clamp(12px,2vw,28px) 24px;
+}
+.trade-sidebar {
+  grid-column:1;
+  grid-row:1;
+  position:sticky !important;
+  inset:auto !important;
+  top:12px !important;
+  width:100% !important;
+  max-width:100% !important;
+  height:calc(100dvh - 24px);
+  max-height:calc(100dvh - 24px) !important;
+  min-height:0;
+  margin:12px 0 !important;
+  overflow-x:hidden !important;
+  overflow-y:auto !important;
+}
+.trade-sidebar.is-collapsed {
+  width:100% !important;
+  min-width:0 !important;
+  height:auto;
+  max-height:none !important;
+  overflow:hidden !important;
+}
+.workspace-main > *,
+.builder-workspace,
+.builder-canvas,
+.builder-card,
+.analyzer-card,
+.intel-card {
+  min-width:0;
+  max-width:100%;
+}
+@media (max-width:1000px) and (min-width:761px) {
+  .app-layout,
+  .app-layout.sidebar-collapsed {
+    grid-template-columns:270px minmax(0,1fr);
+  }
+  .app-layout.sidebar-collapsed {
+    grid-template-columns:62px minmax(0,1fr);
+  }
+}
+@media (max-width:760px) {
+  .app-layout,
+  .app-layout.sidebar-collapsed {
+    display:flex !important;
+    flex-direction:column;
+    gap:0;
+    padding:0 8px;
+  }
+  .workspace-main.shell {
+    order:1;
+    width:100%;
+    padding:12px 4px 18px;
+  }
+  .trade-sidebar,
+  .trade-sidebar.is-collapsed {
+    position:static !important;
+    order:2;
+    inset:auto !important;
+    width:100% !important;
+    min-width:0 !important;
+    height:auto;
+    max-height:none !important;
+    margin:0 0 12px !important;
+    overflow:visible !important;
+  }
+  .trade-sidebar.is-collapsed {
+    align-self:stretch;
   }
 }
 }
