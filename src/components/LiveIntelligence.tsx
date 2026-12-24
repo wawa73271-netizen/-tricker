@@ -18,7 +18,7 @@ type Props = {
   windowSize: number;
   lastDigit: number | null;
   snapshot: ImbalanceSnapshot;
-  recentParity: string[];
+  recentThreshold: string[];
   direction: string | null;
   streak: { side: string | null; count: number };
   entryCount: number;
@@ -29,19 +29,19 @@ type Props = {
 
 const pct = (value?: number) => value === undefined ? "—" : value.toFixed(1) + "%";
 
-export default function LiveIntelligence({ market, feedStatus, running, paused, tickCount, windowSize, lastDigit, snapshot, recentParity, direction, streak, entryCount, entryMode, events, values }: Props) {
-  const parity = snapshot.evenOdd;
-  const even = parity?.percentages.EVEN ?? 0;
-  const odd = parity?.percentages.ODD ?? 0;
+export default function LiveIntelligence({ market, feedStatus, running, paused, tickCount, windowSize, lastDigit, snapshot, recentThreshold, direction, streak, entryCount, entryMode, events, values }: Props) {
+  const threshold = snapshot.overUnder;
+  const over = threshold?.percentages.OVER_4 ?? 0;
+  const under = threshold?.percentages.UNDER_5 ?? 0;
   const readiness = Math.min(100, tickCount / Math.max(1, windowSize) * 100);
   const currentStatus = events[0];
   const windows = [200, 100, 50, 40, 30, 20].map(size => {
     const sample = values.slice(-size);
-    const evenCount = sample.filter(value => value % 2 === 0).length;
-    const evenShare = sample.length ? evenCount / sample.length * 100 : 0;
-    const oddShare = sample.length ? 100 - evenShare : 0;
-    const leader = evenShare > 50 ? "EVEN" : oddShare > 50 ? "ODD" : "BALANCED";
-    return { size, evenShare, oddShare, leader, ready: sample.length === size };
+    const overCount = sample.filter(value => value > 4).length;
+    const overShare = sample.length ? overCount / sample.length * 100 : 0;
+    const underShare = sample.length ? 100 - overShare : 0;
+    const leader = overShare > 50 ? "OVER_4" : underShare > 50 ? "UNDER_5" : "BALANCED";
+    return { size, overShare, underShare, leader, ready: sample.length === size };
   });
   return <div className="intelligence-page">
     <div className="intel-hero">
@@ -56,15 +56,15 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
         <div className="intel-progress"><i style={{width: readiness + "%"}} /></div>
         <div className="intel-muted">{readiness >= 100 ? "Full analysis window ready" : "Collecting market history"}</div>
       </section>
-      <section className="intel-card intel-parity-card">
-        <div className="intel-card-head"><span>PARITY BALANCE</span><b>1,000 TICK CONTEXT</b></div>
-        <div className="intel-parity-values"><div><strong>{pct(parity?.percentages.EVEN)}</strong><span>EVEN</span></div><div className="intel-vs">VS</div><div><strong>{pct(parity?.percentages.ODD)}</strong><span>ODD</span></div></div>
-        <div className="intel-split-track"><i style={{width: even + "%"}}/><i style={{width: odd + "%"}}/></div>
-        <div className="intel-muted">{parity ? parity.counts.EVEN + " even · " + parity.counts.ODD + " odd" : "Waiting for complete sample"}</div>
+      <section className="intel-card intel-threshold-card">
+        <div className="intel-card-head"><span>OVER / UNDER BALANCE</span><b>1,000 TICK CONTEXT</b></div>
+        <div className="intel-parity-values"><div><strong>{pct(threshold?.percentages.OVER_4)}</strong><span>OVER 4</span></div><div className="intel-vs">VS</div><div><strong>{pct(threshold?.percentages.UNDER_5)}</strong><span>UNDER 5</span></div></div>
+        <div className="intel-split-track"><i style={{width: over + "%"}}/><i style={{width: under + "%"}}/></div>
+        <div className="intel-muted">{threshold ? threshold.counts.OVER_4 + " over · " + threshold.counts.UNDER_5 + " under" : "Waiting for complete sample"}</div>
       </section>
       <section className="intel-card intel-direction-card">
         <div className="intel-card-head"><span>ACTIVE DIRECTION</span><b>AUTO / MANUAL</b></div>
-        <div className={"intel-direction-value " + (direction === "EVEN" ? "even" : direction === "ODD" ? "odd" : "")}>{direction ?? "—"}</div>
+        <div className={"intel-direction-value " + (direction === "OVER_4" ? "over" : direction === "UNDER_5" ? "under" : "")}>{direction ?? "—"}</div>
         <div className="intel-muted">Current strategy direction</div>
         <div className="intel-streak"><span>Opposite streak</span><strong>{streak.count} <small>/ {entryMode === "AUTO" ? "AUTO" : entryCount}</small></strong></div>
         <div className="intel-streak-track">{Array.from({length: entryCount}, (_, i) => <i key={i} className={i < streak.count ? "filled" : ""}/>)}</div>
@@ -72,13 +72,13 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
     </div>
     <div className="intel-section-title"><div><span>MOMENTUM WINDOWS</span><h2>Short-term direction evidence</h2></div><small>Live rolling calculations</small></div>
     <div className="intel-window-grid">{windows.map(window => <section className="intel-card intel-window-card" key={window.size}><div className="intel-card-head"><span>{window.size}-TICK WINDOW</span><b>{window.ready ? "LIVE" : "COLLECTING"}</b></div><div className={"intel-window-values" + (window.ready ? " has-signal" : "")}>
-        <strong className="even-text"><span className={"intel-window-signal even" + (window.leader === "EVEN" ? " rising" : window.leader === "ODD" ? " falling" : " balanced")} aria-label={window.leader === "EVEN" ? "Even rising" : window.leader === "ODD" ? "Even falling" : "Even balanced"}>{window.leader === "EVEN" ? "↗" : window.leader === "ODD" ? "↘" : "↔"}</span>{window.ready ? window.evenShare.toFixed(1) + "%" : "—"}</strong>
-        <strong className="odd-text"><span className={"intel-window-signal odd" + (window.leader === "ODD" ? " rising" : window.leader === "EVEN" ? " falling" : " balanced")} aria-label={window.leader === "ODD" ? "Odd rising" : window.leader === "EVEN" ? "Odd falling" : "Odd balanced"}>{window.leader === "ODD" ? "↗" : window.leader === "EVEN" ? "↘" : "↔"}</span>{window.ready ? window.oddShare.toFixed(1) + "%" : "—"}</strong>
-      </div><div className="intel-window-bar"><i style={{width: window.evenShare + "%"}}/><i style={{width: window.oddShare + "%"}}/></div><div className="intel-window-foot"><span>EVEN</span><span>ODD</span></div></section>)}</div>
-    <div className="intel-section-title"><div><span>LIVE MARKET PULSE</span><h2>Recent parity sequence</h2></div><small>Newest tick at right</small></div>
+        <strong className="over-text"><span className={"intel-window-signal over" + (window.leader === "OVER_4" ? " rising" : window.leader === "UNDER_5" ? " falling" : " balanced")} aria-label={window.leader === "EVEN" ? "Over rising" : window.leader === "ODD" ? "Over falling" : "Over balanced"}>{window.leader === "EVEN" ? "↗" : window.leader === "ODD" ? "↘" : "↔"}</span>{window.ready ? window.overShare.toFixed(1) + "%" : "—"}</strong>
+        <strong className="under-text"><span className={"intel-window-signal under" + (window.leader === "ODD" ? " rising" : window.leader === "EVEN" ? " falling" : " balanced")} aria-label={window.leader === "ODD" ? "Under rising" : window.leader === "EVEN" ? "Under falling" : "Under balanced"}>{window.leader === "ODD" ? "↗" : window.leader === "EVEN" ? "↘" : "↔"}</span>{window.ready ? window.underShare.toFixed(1) + "%" : "—"}</strong>
+      </div><div className="intel-window-bar"><i style={{width: window.evenShare + "%"}}/><i style={{width: window.oddShare + "%"}}/></div><div className="intel-window-foot"><span>OVER 4</span><span>UNDER 5</span></div></section>)}</div>
+    <div className="intel-section-title"><div><span>LIVE MARKET PULSE</span><h2>Recent Over/Under sequence</h2></div><small>Newest tick at right</small></div>
     <section className="intel-card intel-pulse-card">
-      <div className="intel-pulse">{recentParity.slice(-40).map((side, i) => <div key={i} className={side === "E" ? "pulse-even" : "pulse-odd"}><span>{side}</span></div>)}</div>
-      <div className="intel-pulse-legend"><span><i className="pulse-even-dot"/> EVEN</span><span><i className="pulse-odd-dot"/> ODD</span><small>{recentParity.length} recent ticks visible</small></div>
+      <div className="intel-pulse">{recentThreshold.slice(-40).map((side, i) => <div key={i} className={side === "O" ? "pulse-even" : "pulse-odd"}><span>{side}</span></div>)}</div>
+      <div className="intel-pulse-legend"><span><i className="pulse-even-dot"/> OVER 4</span><span><i className="pulse-odd-dot"/> UNDER 5</span><small>{recentThreshold.length} recent ticks visible</small></div>
     </section>
     <div className="intel-section-title"><div><span>DECISION TRACE</span><h2>What the bot is doing</h2></div><small>Newest event first</small></div>
     <section className="intel-decision-layout">
