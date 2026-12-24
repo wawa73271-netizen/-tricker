@@ -804,7 +804,7 @@ function App() {
     if (!swiEnabledRef.current) return;
     const client = tradingRef.current;
     const settings = executionSettingsRef.current;
-    if (!client || tradingStatus !== "CONNECTED") {
+    if (!client || tradingStatusRef.current !== "CONNECTED") {
       setAccountNotice("SWI is ON but Deriv trading is not connected. No purchases were sent for this tick.");
       return;
     }
