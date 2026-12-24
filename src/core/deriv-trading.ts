@@ -78,7 +78,7 @@ export class DerivTradingClient {
     onStatus: (status: TradingStatus, message?: string) => void;
     onBalance?: (balance: number, currency: string) => void;
     onContract?: (contract: Record<string, any>) => void;
-    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" }) => void;
+    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" | "SWI" }) => void;
   }) {
     this.status = handlers.onStatus;
     this.onBalance = handlers.onBalance ?? (() => undefined);
