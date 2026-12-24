@@ -559,3 +559,54 @@ body {
 .sidebar-auto-run.is-on{border-color:#a8d8c1;background:#eff8f3;color:#23734f}
 .sidebar-auto-run.is-on i{background:#42a878}
 .sidebar-auto-run.is-on i b{transform:translateX(14px)}
+
+
+/* Trading sidebar: float above the workspace instead of reserving a grid column. */
+.app-layout,
+.app-layout.sidebar-collapsed {
+  display: block !important;
+  width: 100%;
+  max-width: 100%;
+  padding-right: 14px;
+  padding-left: 14px;
+}
+.workspace-main {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+}
+.trade-sidebar {
+  position: fixed !important;
+  z-index: 1200 !important;
+  top: 88px !important;
+  right: 14px !important;
+  bottom: 14px !important;
+  width: min(350px, calc(100vw - 28px)) !important;
+  max-height: calc(100vh - 102px);
+  margin: 0 !important;
+  overflow: auto !important;
+  box-shadow: 0 12px 36px rgba(15, 23, 42, .24) !important;
+  transition: width .2s ease, transform .2s ease;
+}
+.trade-sidebar.is-collapsed {
+  width: 62px !important;
+  min-width: 62px !important;
+}
+@media (max-width: 760px) {
+  .app-layout,
+  .app-layout.sidebar-collapsed {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+  .trade-sidebar {
+    top: 76px !important;
+    right: 8px !important;
+    bottom: 8px !important;
+    width: min(330px, calc(100vw - 16px)) !important;
+    max-height: calc(100vh - 84px);
+  }
+  .trade-sidebar.is-collapsed {
+    width: 54px !important;
+    min-width: 54px !important;
+  }
+}
