@@ -1,5 +1,5 @@
 import type { DigitSide, OverUnderSide, DigitComparisonSide } from "./deriv-trading";
-import { getInitialParityLeader, hasAdaptiveParityReversal } from "./even-odd-intelligence";
+import { getInitialParityLeader, getParityMomentum, hasAdaptiveParityReversal } from "./even-odd-intelligence";
 
 export type StrategyStreak<T extends DigitSide | OverUnderSide = DigitSide | OverUnderSide> = { side: T | null; count: number };
 type Decision<T extends DigitSide | OverUnderSide> = {
@@ -83,7 +83,12 @@ function evaluate<T extends DigitSide | OverUnderSide>(
       const qualifiedReturn = !switchedThisTick &&
         input.streak.side === oppositeSide &&
         input.streak.count === input.entryCount;
-      const confirmed = qualifiedReturn && (input.entryCount !== 2 ||
+      // A return-touch is only an entry candidate. Require the selected side
+      // to be gaining across 20/30/40 ticks, with newest-20 acceleration.
+      // The 50-tick window remains context only and cannot veto the entry.
+      const selectedSideGaining = (lockedSide === "EVEN" || lockedSide === "ODD") &&
+        getParityMomentum(input.values, lockedSide as DigitSide)?.gaining === true;
+      const confirmed = qualifiedReturn && selectedSideGaining && (input.entryCount !== 2 ||
         confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify, !adaptiveParity, !adaptiveParity));
       return { lockedSide, streak: { side: null, count: 0 }, shouldBuy: confirmed };
     }
