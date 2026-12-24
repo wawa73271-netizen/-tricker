@@ -867,17 +867,27 @@ body { overflow-x:hidden; }
 }
 
 .app-layout,
-.workspace-main,
-.workspace-main > *,
-.trade-sidebar,
-.builder-workspace,
-.builder-canvas,
-.intel-top-grid,
-.intel-window-grid,
-.intel-decision-layout {
+.workspace-main {
+  width:100%;
   max-width:100%;
   min-width:0;
-  overflow-x:hidden;
+}
+
+.workspace-main > *,
+.workspace-main :where(*) {
+  min-width:0;
+  max-width:100%;
+}
+
+.workspace-main :where(h1,h2,h3,p,span,b,strong,small,time,label,button) {
+  overflow-wrap:anywhere;
+}
+
+.intel-card-head,
+.intel-pulse-legend,
+.intel-event-title,
+.recent-line {
+  flex-wrap:wrap;
 }
 
 }
