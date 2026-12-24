@@ -72,7 +72,7 @@ export class DerivTradingClient {
   private status: (status: TradingStatus, message?: string) => void;
   private onBalance: (balance: number, currency: string) => void;
   private onContract: (contract: Record<string, any>) => void;
-  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" }) => void;
+  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" | "SWI" }) => void;
 
   constructor(handlers: {
     onStatus: (status: TradingStatus, message?: string) => void;
@@ -113,16 +113,16 @@ export class DerivTradingClient {
     this.status("DISCONNECTED");
   }
 
-  async buyEvenOdd(side: DigitSide, stake: number, symbol: string): Promise<number> {
-    return this.buyDigitContract(side, stake, symbol);
-  }
-
-  async buyOverUnder(side: OverUnderSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" = "AUTO"): Promise<number> {
+  async buyEvenOdd(side: DigitSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
     return this.buyDigitContract(side, stake, symbol, undefined, source);
   }
 
-  async buyDigitComparison(side: DigitComparisonSide, comparisonDigit: number, stake: number, symbol: string): Promise<number> {
-    return this.buyDigitContract(side, stake, symbol, comparisonDigit);
+  async buyOverUnder(side: OverUnderSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
+    return this.buyDigitContract(side, stake, symbol, undefined, source);
+  }
+
+  async buyDigitComparison(side: DigitComparisonSide, comparisonDigit: number, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
+    return this.buyDigitContract(side, stake, symbol, comparisonDigit, source);
   }
 
   /**
@@ -258,7 +258,7 @@ export class DerivTradingClient {
     return contractId;
   }
 
-  private async buyDigitContract(side: TradeSide, stake: number, symbol: string, comparisonDigit?: number, source: "AUTO" | "MANUAL" = "AUTO"): Promise<number> {
+  private async buyDigitContract(side: TradeSide, stake: number, symbol: string, comparisonDigit?: number, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
     const account = this.account;
     if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
