@@ -315,9 +315,10 @@ describe("return-touch momentum protection", () => {
 
 describe("Green/Blue strongest digit momentum", () => {
   const balancedBase = () => Array.from({ length: 10 }, (_, digit) => Array(90).fill(digit)).flat();
+  const filler = [0, 1, 3, 4, 5, 6, 8, 9].flatMap(digit => Array(5).fill(digit));
   it("marks two gaining strongest digits on the same side as strong", () => {
-    const values = [...balancedBase(), ...Array(5).fill(7), ...Array(5).fill(8), ...Array(40).fill(1),
-      ...Array(20).fill(7), ...Array(20).fill(8), ...Array(10).fill(1)];
+    const values = [...balancedBase(), ...Array(5).fill(7), ...Array(5).fill(8), ...filler,
+      ...Array(20).fill(7), ...Array(20).fill(8), ...filler.slice(0, 10)];
     const result = getGreenBlueMomentum(values);
     expect(result.green.digit).toBe(7);
     expect(result.blue.digit).toBe(8);
@@ -325,8 +326,8 @@ describe("Green/Blue strongest digit momentum", () => {
     expect(result.direction).toBe("OVER_4");
   });
   it("avoids when Green and Blue are both gaining on different sides", () => {
-    const values = [...balancedBase(), ...Array(5).fill(7), ...Array(5).fill(2), ...Array(40).fill(1),
-      ...Array(20).fill(7), ...Array(20).fill(2), ...Array(10).fill(1)];
+    const values = [...balancedBase(), ...Array(5).fill(7), ...Array(5).fill(2), ...filler,
+      ...Array(20).fill(7), ...Array(20).fill(2), ...filler.slice(0, 10)];
     const result = getGreenBlueMomentum(values);
     expect(result.green.digit).toBe(2);
     expect(result.blue.digit).toBe(7);
@@ -334,8 +335,8 @@ describe("Green/Blue strongest digit momentum", () => {
     expect(result.direction).toBeNull();
   });
   it("treats gaining Green and falling Blue on opposite sides as Green dominance", () => {
-    const values = [...balancedBase(), ...Array(5).fill(7), ...Array(20).fill(2), ...Array(25).fill(1),
-      ...Array(25).fill(7), ...Array(5).fill(2), ...Array(20).fill(1)];
+    const values = [...balancedBase(), ...Array(5).fill(7), ...Array(20).fill(2), ...filler.slice(0, 25),
+      ...Array(25).fill(7), ...Array(5).fill(2), ...filler.slice(0, 20)];
     const result = getGreenBlueMomentum(values);
     expect(result.green.digit).toBe(7);
     expect(result.blue.digit).toBe(2);
