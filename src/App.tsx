@@ -694,17 +694,23 @@ function App() {
       setAccountNotice("Sign in to Deriv before placing a manual purchase.");
       return;
     }
-    const stake = executionSettingsRef.current.stake;
-    setPendingPurchaseRequests(previous => previous + 1);
-    setAccountNotice("Sending manual " + (side === "OVER_4" ? "Over 4" : "Under 5") + " purchase...");
-    try {
-      await client.buyOverUnder(side, stake, market, "MANUAL");
-      setAccountNotice("Manual " + (side === "OVER_4" ? "Over 4" : "Under 5") + " purchase confirmed by Deriv. Settlement is tracked separately.");
-    } catch (error) {
-      setAccountNotice(error instanceof Error ? error.message : "Manual purchase could not be confirmed.");
-    } finally {
-      setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
-    }
+    const settings = executionSettingsRef.current;
+    const stake = settings.stake;
+    const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
+    const label = side === "OVER_4" ? "Over 4" : "Under 5";
+    setPendingPurchaseRequests(previous => previous + quantity);
+    setAccountNotice("Sending " + quantity + " manual " + label + " purchase(s) concurrently...");
+    const requests = Array.from({ length: quantity }, async (_, index) => {
+      try {
+        await client.buyOverUnder(side, stake, market, "MANUAL");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Manual purchase could not be confirmed.";
+        setAccountNotice("Manual " + label + " purchase " + (index + 1) + "/" + quantity + " failed: " + message);
+      } finally {
+        setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
+      }
+    });
+    await Promise.all(requests);
   };
 
   const showRuntime = (runtime: Runtime) => {
