@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyOverUnderDigit, evaluateEvenOddEntry, evaluateOverUnderEntry, evaluateDigitComparisonEntry, type StrategyStreak, type DigitComparisonStreak } from "./digit-strategies";
+import { classifyOverUnderDigit, evaluateEvenOddEntry, evaluateOverUnderEntry, evaluateDigitComparisonEntry, getGreenBlueMomentum, type StrategyStreak, type DigitComparisonStreak } from "./digit-strategies";
 import type { DigitSide, OverUnderSide } from "./deriv-trading";
 
 const emptyEO: StrategyStreak<DigitSide> = { side: null, count: 0 };
@@ -309,5 +309,30 @@ describe("return-touch momentum protection", () => {
       streak: { side: "ODD", count: 3 }, ready: true, leader: "ODD", values,
     });
     expect(decision.shouldBuy).toBe(true);
+  });
+});
+
+
+describe("Green/Blue strongest digit momentum", () => {
+  it("marks two gaining strongest digits on the same side as strong", () => {
+    const values = [...Array(900).fill(1), ...Array(20).fill(7), ...Array(20).fill(8), ...Array(30).fill(7), ...Array(30).fill(8)];
+    const result = getGreenBlueMomentum(values);
+    expect(result.status).toBe("STRONG_OVER");
+    expect(result.direction).toBe("OVER_4");
+  });
+  it("avoids when Green and Blue are both gaining on different sides", () => {
+    const values = [...Array(900).fill(4), ...Array(20).fill(7), ...Array(20).fill(2), ...Array(30).fill(7), ...Array(30).fill(2)];
+    const result = getGreenBlueMomentum(values);
+    expect(result.status).toBe("CONFLICT");
+    expect(result.direction).toBeNull();
+  });
+  it("treats gaining Green and falling Blue on opposite sides as Green dominance", () => {
+    const values = [...Array(900).fill(2), ...Array(20).fill(2), ...Array(20).fill(7), ...Array(30).fill(2), ...Array(30).fill(7)];
+    const result = getGreenBlueMomentum(values);
+    expect(result.status).toBe("GREEN_DOMINANT_OVER");
+    expect(result.direction).toBe("OVER_4");
+  });
+  it("collects enough history before classifying momentum", () => {
+    expect(getGreenBlueMomentum(Array(99).fill(1)).status).toBe("COLLECTING");
   });
 });
