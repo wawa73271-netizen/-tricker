@@ -812,3 +812,27 @@ img, canvas, svg, video, table {
     width: calc(100% - 404px);
   }
 }
+
+
+/* Desktop sidebar overlays the workspace; it must never reserve or push a column. */
+@media (min-width: 1200px) {
+  .app-layout,
+  .app-layout.sidebar-collapsed {
+    display: block !important;
+    width: 100%;
+    max-width: none;
+    padding: 0 clamp(8px, 1.4vw, 22px);
+  }
+  .workspace-main {
+    display: block;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding-left: clamp(12px, 1.8vw, 26px);
+    padding-right: clamp(12px, 1.8vw, 26px);
+  }
+  .trade-sidebar {
+    left: clamp(12px, 1.4vw, 22px) !important;
+    right: auto !important;
+  }
+}
