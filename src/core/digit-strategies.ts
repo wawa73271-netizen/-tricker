@@ -140,7 +140,17 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   const adaptiveParity = options.guardParityReversal === true &&
     input.selectedSide === null &&
     (lockedSide === "EVEN" || lockedSide === "ODD");
-  const reversalConfirmed = adaptiveParity && hasConfirmedParityReversal(lockedSide as DigitSide, input.values);
+  const candidateParity = adaptiveParity
+    ? (lockedSide === "EVEN" ? "ODD" : "EVEN") as DigitSide
+    : null;
+  const candidateParityMomentum = candidateParity
+    ? getParityMomentum(input.values, candidateParity)
+    : null;
+  const reversalConfirmed = adaptiveParity &&
+    (hasConfirmedParityReversal(lockedSide as DigitSide, input.values) ||
+      (candidateParityMomentum !== null &&
+        candidateParityMomentum.window20Share > 0.5 &&
+        candidateParityMomentum.changePp > 0));
   const adaptiveOverUnder = options.guardOverUnderReversal === true && input.selectedSide === null &&
     (lockedSide === "OVER_4" || lockedSide === "UNDER_5");
   const oppositeOverUnder = adaptiveOverUnder
@@ -169,13 +179,18 @@ function evaluate<T extends DigitSide | OverUnderSide>(
       // followed by the first return tick. Momentum is recorded, not a veto.
       // Preserve the existing Even/Odd confirmation safeguards.
       const isOverUnderSide = lockedSide === "OVER_4" || lockedSide === "UNDER_5";
+      const parityMomentum = (lockedSide === "EVEN" || lockedSide === "ODD")
+        ? getParityMomentum(input.values, lockedSide as DigitSide)
+        : null;
       const selectedSideGaining = isOverUnderSide
         ? true
-        : (lockedSide === "EVEN" || lockedSide === "ODD")
-          ? getParityMomentum(input.values, lockedSide as DigitSide)?.gaining === true
-          : false;
-      const confirmed = qualifiedReturn && selectedSideGaining && (isOverUnderSide || input.entryCount !== 2 ||
-        confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify, !adaptiveParity, !adaptiveParity));
+        : input.selectedSide !== null
+          ? parityMomentum !== null && parityMomentum.window20Share > 0.25 && parityMomentum.window30Share > 0.25
+          : parityMomentum !== null &&
+            parityMomentum.window20Share > 0.5 &&
+            parityMomentum.window30Share > 0.5 &&
+            parityMomentum.changePp >= 0;
+      const confirmed = qualifiedReturn && selectedSideGaining;
       return { lockedSide, streak: { side: null, count: 0 }, shouldBuy: confirmed };
     }
     const count = !switchedThisTick && input.streak.side === currentSide

@@ -1014,13 +1014,13 @@ function App() {
   const total = tickCount;
 
   return (
-    <div className={`app-layout grid min-h-screen w-full min-w-0 grid-cols-1 overflow-x-hidden px-2 transition-[grid-template-columns] sm:px-3 ${sidebarCollapsed ? "md:grid-cols-[62px_minmax(0,1fr)] xl:grid-cols-[62px_minmax(0,1fr)]" : "md:grid-cols-[270px_minmax(0,1fr)] xl:grid-cols-[330px_minmax(0,1fr)]"}`}>
-      <main className="shell workspace-main col-start-1 row-start-1 m-0 min-w-0 w-full max-w-none px-3 py-6 md:col-start-2 md:row-start-1 md:px-4 xl:px-6">
-      <header className="topbar flex-wrap items-start gap-3 lg:items-center">
+    <div className={`app-layout !grid min-h-dvh w-full min-w-0 !grid-cols-1 overflow-x-hidden px-2 transition-[grid-template-columns] sm:px-3 ${sidebarCollapsed ? "md:!grid-cols-[62px_minmax(0,1fr)]" : "md:!grid-cols-[270px_minmax(0,1fr)] xl:!grid-cols-[330px_minmax(0,1fr)]"}`}>
+      <main className="shell workspace-main !col-start-1 !row-start-1 m-0 min-h-dvh min-w-0 w-full max-w-none px-3 py-6 md:!col-start-2 md:!row-start-1 md:px-4 xl:px-6">
+      <header className="topbar flex w-full flex-wrap items-start justify-between gap-3 lg:items-center">
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
         <div className="topbar-actions flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2"><span className="status" title={feedMessage}><i /> Market data{displayFeedStatus ? " · " + displayFeedStatus.replace("_", " ") : ""}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
-      <nav className="main-tabs flex w-full min-w-0 flex-wrap" aria-label="Main sections"><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:text-sm ${activeTab === "builder" ? "selected" : ""}`} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:text-sm ${activeTab === "analyzer" ? "selected" : ""}`} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:text-sm ${activeTab === "intelligence" ? "selected" : ""}`} onClick={() => setActiveTab("intelligence")}>Live Intelligence</button></nav>
+      <nav className="main-tabs flex w-full min-w-0 flex-wrap items-stretch" aria-label="Main sections"><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "builder" ? "selected" : ""}`} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "analyzer" ? "selected" : ""}`} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "intelligence" ? "selected" : ""}`} onClick={() => setActiveTab("intelligence")}>Live Intelligence</button></nav>
       {activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
         evenOddRunGenerationRef.current += 1;
         evenOddPurchasePendingRef.current = false;
@@ -1036,7 +1036,7 @@ function App() {
         setDigitComparisonSelection(null);
       }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} recentThreshold={recentOverUnder} direction={overUnderDirectionLockRef.current} streak={overUnderStreakRef.current} entryCount={executionSettings.entryMode === "AUTO" ? 4 : executionSettings.entryCount} entryMode={executionSettings.entryMode} events={decisionEvents} values={runtimeFor(market).window.values.slice()} /> : <>
 
-      <section className="analyzer-toolbar">
+      <section className="analyzer-toolbar flex w-full min-w-0 flex-wrap items-end gap-3 sm:gap-4">
         <label>MARKET<select value={market} disabled={marketsLoading || markets.length === 0} onChange={(e) => changeMarket(e.target.value)}>{!market && <option value="">{marketsLoading ? "Discovering markets..." : "No markets available"}</option>}{markets.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
         <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={windowSizeInput} onChange={e => setWindowSizeInput(e.target.value)} onBlur={() => changeWindowSize(Number(windowSizeInput))} onKeyDown={e => { if (e.key === "Enter") changeWindowSize(Number(windowSizeInput)); }}/></label>
         <span className="analyzer-connection" title={marketDiscoveryError || feedMessage}>{marketsLoading ? "DISCOVERING MARKETS" : marketDiscoveryError ? "MARKET LIST ERROR" : (displayFeedStatus?.replace("_"," ") ?? "")}</span>
@@ -1107,15 +1107,15 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
     setSampleSize("1,000 ticks"); setEntryRule("3 consecutive opposite results");
     setSection("Trade parameters"); setSaved(false);
   };
-  return <section className="builder-workspace">
-    <aside className="builder-blocks">
+  return <section className="builder-workspace !grid w-full min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-[220px_minmax(0,1fr)] xl:!grid-cols-[220px_minmax(0,1fr)]">
+    <aside className="builder-blocks min-w-0 lg:max-h-none">
       <button className="quick-strategy" onClick={quickStrategy}>Quick strategy</button>
       <h3>Blocks menu</h3>
       <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search" aria-label="Search blocks" />
       {visibleSections.map(item=><button key={item} className={section===item?"block-group active":"block-group"} onClick={()=>setSection(item)}>{item}</button>)}
       {!visibleSections.length && <p className="builder-help">No matching section.</p>}
     </aside>
-    <div className="builder-canvas">
+    <div className="builder-canvas !grid min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-2">
       <div className="builder-tools"><span>Strategy setup</span><button onClick={()=>setSaved(false)} title="Refresh setup">↻</button><button onClick={quickStrategy} title="Reset strategy">↶</button><span className="builder-tool-hint">Changes are saved in this session</span></div>
       {section==="Trade parameters" && <>
         <article className="builder-card"><h3>1. Trade parameters</h3>
@@ -1163,7 +1163,7 @@ type SidebarProps = {
 function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,autoRunEnabled,onAutoRunToggle,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const active = running;
-  return <aside className={`trade-sidebar static col-start-1 row-start-2 mb-3 flex h-auto min-h-0 w-full min-w-0 max-w-full flex-col overflow-visible md:sticky md:top-3 md:row-start-1 md:h-[calc(100dvh-24px)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain${collapsed ? " is-collapsed" : ""}`}>
+  return <aside className={`trade-sidebar static !col-start-1 !row-start-2 mb-3 flex h-auto min-h-0 w-full min-w-0 max-w-full flex-col overflow-visible md:sticky md:top-3 md:!row-start-1 md:h-[calc(100dvh-24px)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain${collapsed ? " is-collapsed" : ""}`}>
     <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "‹" : "›"}<span>{collapsed ? "Expand" : "Collapse"}</span></button>
     <div className="sidebar-controls">
       <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>

@@ -98,7 +98,8 @@ export type ParityMomentum = {
  * Score all four nested rolling windows as correlated, multi-scale views of
  * the same recent tick stream (not four independent confirmations).
  * The newest 20 ticks carry the most weight; 30 and 40 add trend context;
- * 20, 30, and 40 must each favour the candidate; 50 is context only.
+ * The newest 20 ticks carry the live direction signal; 30, 40, and 50 provide
+ * supporting context and diagnostics.
  */
 export function getParityMomentum(
   values: readonly number[],
@@ -137,18 +138,16 @@ export function getParityMomentum(
     window50Share,
     changePp,
     momentumScore,
-    // Require agreement from 20/30/40 plus positive acceleration.
-    // The 50-tick window is supporting context only and cannot veto the shift.
+    // Require agreement from 20/30/40, but never let 50-tick context veto it.
     gaining: window20Share > 0.5 && window30Share > 0.5 &&
-      window40Share > 0.5 && changePp > 0,
+      window40Share > 0.5 && changePp >= 0,
   };
 }
 
 /**
- * AUTO may change direction when 20/30/40 all favour the candidate and
- * the newest 20 improve against the preceding 30. The 50-tick window is
- * supporting context only; it does not veto an emerging reversal. The 1,000-tick sample is only the
- * starting reference and does not veto a live momentum shift.
+ * AUTO may change direction when the newest 20 favour the candidate and are
+ * not losing against the preceding 30. Older windows remain supporting context
+ * and cannot veto an emerging reversal.
  */
 export function hasAdaptiveParityReversal(
   lockedSide: ParitySide,
@@ -156,5 +155,9 @@ export function hasAdaptiveParityReversal(
 ): boolean {
   if (values.length < 1_000) return false;
   const candidate: ParitySide = lockedSide === "EVEN" ? "ODD" : "EVEN";
-  return getParityMomentum(values, candidate)?.gaining === true;
+  const momentum = getParityMomentum(values, candidate);
+  return momentum !== null &&
+    momentum.window20Share > 0.5 &&
+    momentum.window30Share > 0.5 &&
+    momentum.changePp >= 0;
 }
