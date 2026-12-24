@@ -69,7 +69,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   input: CommonInput<T>,
   classify: (digit: number) => T,
   validLeader: (leader: CommonInput<T>["leader"]) => leader is T,
-  options: { guardParityReversal?: boolean; returnTouchEntry?: boolean } = {},
+  options: { guardParityReversal?: boolean; guardOverUnderReversal?: boolean; returnTouchEntry?: boolean } = {},
 ): Decision<T> {
   let lockedSide = input.selectedSide ?? input.lockedSide;
   const initialParityLeader = options.guardParityReversal === true ? getInitialParityLeader(input.values) : null;
@@ -86,12 +86,20 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     input.selectedSide === null &&
     (lockedSide === "EVEN" || lockedSide === "ODD");
   const reversalConfirmed = adaptiveParity && hasConfirmedParityReversal(lockedSide as DigitSide, input.values);
+  const adaptiveOverUnder = options.guardOverUnderReversal === true && input.selectedSide === null &&
+    (lockedSide === "OVER_4" || lockedSide === "UNDER_5");
+  const oppositeOverUnder = adaptiveOverUnder
+    ? (lockedSide === "OVER_4" ? "UNDER_5" : "OVER_4") as OverUnderSide
+    : null;
+  const overUnderReversalConfirmed = adaptiveOverUnder && oppositeOverUnder !== null &&
+    getOverUnderMomentum(input.values, oppositeOverUnder)?.gaining === true;
 
   // Even/Odd buys on the first return tick after the configured opposite run.
   if (options.returnTouchEntry === true) {
     let switchedThisTick = false;
-    if (reversalConfirmed) {
-      const newSide = (lockedSide === "EVEN" ? "ODD" : "EVEN") as T;
+    if (reversalConfirmed || overUnderReversalConfirmed) {
+      const newSide = (lockedSide === "EVEN" ? "ODD" : lockedSide === "ODD" ? "EVEN" :
+        lockedSide === "OVER_4" ? "UNDER_5" : "OVER_4") as T;
       if (newSide !== lockedSide) {
         lockedSide = newSide;
         switchedThisTick = true;
@@ -110,7 +118,8 @@ function evaluate<T extends DigitSide | OverUnderSide>(
         : (lockedSide === "OVER_4" || lockedSide === "UNDER_5")
           ? getOverUnderMomentum(input.values, lockedSide as OverUnderSide)?.gaining === true
           : false;
-      const confirmed = qualifiedReturn && selectedSideGaining && (input.entryCount !== 2 ||
+      const isOverUnderSide = lockedSide === "OVER_4" || lockedSide === "UNDER_5";
+      const confirmed = qualifiedReturn && selectedSideGaining && (isOverUnderSide || input.entryCount !== 2 ||
         confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify, !adaptiveParity, !adaptiveParity));
       return { lockedSide, streak: { side: null, count: 0 }, shouldBuy: confirmed };
     }
@@ -189,7 +198,7 @@ export function evaluateOverUnderEntry(input: CommonInput<OverUnderSide>): Decis
     input,
     classifyOverUnderDigit,
     (leader): leader is OverUnderSide => leader === "OVER_4" || leader === "UNDER_5",
-    { returnTouchEntry: true },
+    { guardOverUnderReversal: true, returnTouchEntry: true },
   );
 }
 
