@@ -516,6 +516,12 @@ function App() {
       selectedEntryCount = chosen.entryCount;
       overUnderDirectionLockRef.current = decision.lockedSide;
       overUnderStreakRef.current = decision.streak;
+      if (decision.lockedSide && decision.lockedSide !== previousDirection) recordDecision({
+        title: "Over/Under direction updated",
+        detail: "The automatic direction changed after the opposite side showed confirmed 20/30/40 momentum and newest-20 acceleration.",
+        status: "INFO",
+        metrics: ["50-tick window is context only", "1,000-tick baseline retained"],
+      });
       if (decision.streak.count > 0 && decision.streak.count !== previousStreak.count) recordDecision({
         title: decision.shouldBuy ? "Over/Under return touch qualified" : "Opposite streak progressing",
         detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.",
@@ -839,7 +845,7 @@ function App() {
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
-    setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]);
+    setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentOverUnder([]); setRecentMatch([]);
     showRuntime(runtimeFor(symbol));
   };
   const parity = snapshot.evenOdd;
