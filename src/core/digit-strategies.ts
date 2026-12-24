@@ -34,7 +34,7 @@ export function getOverUnderMomentum(values: readonly number[], side: OverUnderS
   const preceding30 = values.slice(-50, -20);
   const changePp = (window20Share - share(preceding30)) * 100;
   return { window20Share, window30Share, window40Share, window50Share, window100Share, window200Share,
-    changePp, gaining: window20Share > 0.5 && window30Share > 0.5 && window40Share > 0.5 && changePp > 0 };
+    changePp, gaining: window20Share > 0.5 };
 }
 
 function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
@@ -105,20 +105,20 @@ function evaluate<T extends DigitSide | OverUnderSide>(
         switchedThisTick = true;
       }
     }
-    const oppositeSide = (lockedSide === "EVEN" ? "ODD" : "EVEN") as T;
+    const oppositeSide = (lockedSide === "EVEN" ? "ODD" : lockedSide === "ODD" ? "EVEN" : lockedSide === "OVER_4" ? "UNDER_5" : "OVER_4") as T;
     if (currentSide === lockedSide) {
       const qualifiedReturn = !switchedThisTick &&
         input.streak.side === oppositeSide &&
         input.streak.count === input.entryCount;
-      // A return-touch is only an entry candidate. Require the selected side
-      // to be gaining across 20/30/40 ticks, with newest-20 acceleration.
-      // The 50-tick window remains context only and cannot veto the entry.
-      const selectedSideGaining = (lockedSide === "EVEN" || lockedSide === "ODD")
-        ? getParityMomentum(input.values, lockedSide as DigitSide)?.gaining === true
-        : (lockedSide === "OVER_4" || lockedSide === "UNDER_5")
-          ? getOverUnderMomentum(input.values, lockedSide as OverUnderSide)?.gaining === true
-          : false;
+      // Over/Under candidates are triggered by the configured opposite run
+      // followed by the first return tick. Momentum is recorded, not a veto.
+      // Preserve the existing Even/Odd confirmation safeguards.
       const isOverUnderSide = lockedSide === "OVER_4" || lockedSide === "UNDER_5";
+      const selectedSideGaining = isOverUnderSide
+        ? true
+        : (lockedSide === "EVEN" || lockedSide === "ODD")
+          ? getParityMomentum(input.values, lockedSide as DigitSide)?.gaining === true
+          : false;
       const confirmed = qualifiedReturn && selectedSideGaining && (isOverUnderSide || input.entryCount !== 2 ||
         confirmTwoTickEntry(lockedSide, input.values, effectiveLeader, classify, !adaptiveParity, !adaptiveParity));
       return { lockedSide, streak: { side: null, count: 0 }, shouldBuy: confirmed };
