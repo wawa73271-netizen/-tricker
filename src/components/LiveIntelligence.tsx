@@ -64,7 +64,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
       </section>
       <section className="intel-card intel-direction-card">
         <div className="intel-card-head"><span>ACTIVE DIRECTION</span><b>AUTO / MANUAL</b></div>
-        <div className={"intel-direction-value " + (direction === "OVER_4" ? "over" : direction === "UNDER_5" ? "under" : "")}>{direction ?? "—"}</div>
+        <div className={"intel-direction-value " + (direction === "OVER_4" ? "even" : direction === "UNDER_5" ? "odd" : "")}>{direction ?? "—"}</div>
         <div className="intel-muted">Current strategy direction</div>
         <div className="intel-streak"><span>Opposite streak</span><strong>{streak.count} <small>/ {entryMode === "AUTO" ? "AUTO" : entryCount}</small></strong></div>
         <div className="intel-streak-track">{Array.from({length: entryCount}, (_, i) => <i key={i} className={i < streak.count ? "filled" : ""}/>)}</div>
@@ -72,8 +72,8 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
     </div>
     <div className="intel-section-title"><div><span>MOMENTUM WINDOWS</span><h2>Short-term direction evidence</h2></div><small>Live rolling calculations</small></div>
     <div className="intel-window-grid">{windows.map(window => <section className="intel-card intel-window-card" key={window.size}><div className="intel-card-head"><span>{window.size}-TICK WINDOW</span><b>{window.ready ? "LIVE" : "COLLECTING"}</b></div><div className={"intel-window-values" + (window.ready ? " has-signal" : "")}>
-        <strong className="over-text"><span className={"intel-window-signal over" + (window.leader === "OVER_4" ? " rising" : window.leader === "UNDER_5" ? " falling" : " balanced")} aria-label={window.leader === "OVER_4" ? "Over rising" : window.leader === "UNDER_5" ? "Over falling" : "Over balanced"}>{window.leader === "OVER_4" ? "↗" : window.leader === "UNDER_5" ? "↘" : "↔"}</span>{window.ready ? window.overShare.toFixed(1) + "%" : "—"}</strong>
-        <strong className="under-text"><span className={"intel-window-signal under" + (window.leader === "UNDER_5" ? " rising" : window.leader === "OVER_4" ? " falling" : " balanced")} aria-label={window.leader === "UNDER_5" ? "Under rising" : window.leader === "OVER_4" ? "Under falling" : "Under balanced"}>{window.leader === "UNDER_5" ? "↗" : window.leader === "OVER_4" ? "↘" : "↔"}</span>{window.ready ? window.underShare.toFixed(1) + "%" : "—"}</strong>
+        <strong className="even-text"><span className={"intel-window-signal even" + (window.leader === "OVER_4" ? " rising" : window.leader === "UNDER_5" ? " falling" : " balanced")} aria-label={window.leader === "OVER_4" ? "Over rising" : window.leader === "UNDER_5" ? "Over falling" : "Over balanced"}>{window.leader === "OVER_4" ? "↗" : window.leader === "UNDER_5" ? "↘" : "↔"}</span>{window.ready ? window.overShare.toFixed(1) + "%" : "—"}</strong>
+        <strong className="odd-text"><span className={"intel-window-signal odd" + (window.leader === "UNDER_5" ? " rising" : window.leader === "OVER_4" ? " falling" : " balanced")} aria-label={window.leader === "UNDER_5" ? "Under rising" : window.leader === "OVER_4" ? "Under falling" : "Under balanced"}>{window.leader === "UNDER_5" ? "↗" : window.leader === "OVER_4" ? "↘" : "↔"}</span>{window.ready ? window.underShare.toFixed(1) + "%" : "—"}</strong>
       </div><div className="intel-window-bar"><i style={{width: window.overShare + "%"}}/><i style={{width: window.underShare + "%"}}/></div><div className="intel-window-foot"><span>OVER 4</span><span>UNDER 5</span></div></section>)}</div>
     <div className="intel-section-title"><div><span>LIVE MARKET PULSE</span><h2>Recent Over/Under sequence</h2></div><small>Newest tick at right</small></div>
     <section className="intel-card intel-pulse-card">
