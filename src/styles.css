@@ -780,7 +780,7 @@ img, canvas, svg, video, table {
 }
 @media (max-height: 620px) {
   .trade-sidebar {
-    inset-top: 58px !important;
+    top: 58px !important;
     max-height: calc(100dvh - 66px) !important;
   }
   .sidebar-controls { padding: 6px; }
