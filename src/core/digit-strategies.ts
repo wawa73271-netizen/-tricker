@@ -18,6 +18,61 @@ type CommonInput<T extends DigitSide | OverUnderSide> = {
   values: readonly number[];
 };
 
+export type GreenBlueMomentum = {
+  green: { digit: number; side: OverUnderSide; previousShare: number; currentShare: number; changePp: number; trend: "GAINING" | "LOSING" | "STABLE" };
+  blue: { digit: number; side: OverUnderSide; previousShare: number; currentShare: number; changePp: number; trend: "GAINING" | "LOSING" | "STABLE" };
+  status: "STRONG_OVER" | "STRONG_UNDER" | "GREEN_DOMINANT_OVER" | "GREEN_DOMINANT_UNDER" | "CONFLICT" | "MIXED" | "COLLECTING";
+  direction: OverUnderSide | null;
+};
+
+/**
+ * Tracks the two most frequent digits in the current 1,000-tick sample.
+ * Their momentum compares the latest 50 ticks with the immediately preceding 50.
+ * This preserves digit identity even if their Green/Blue ranking changes.
+ */
+export function getGreenBlueMomentum(values: readonly number[]): GreenBlueMomentum {
+  if (values.length < 100) {
+    const empty = { digit: 0, side: "UNDER_5" as const, previousShare: 0, currentShare: 0, changePp: 0, trend: "STABLE" as const };
+    return { green: empty, blue: { ...empty }, status: "COLLECTING", direction: null };
+  }
+  const baseline = values.slice(-1_000);
+  const counts = Array(10).fill(0) as number[];
+  baseline.forEach(digit => { counts[digit] += 1; });
+  const ranked = counts.map((count, digit) => ({ digit, count }))
+    .sort((a, b) => b.count - a.count || a.digit - b.digit);
+  const latest = values.slice(-50);
+  const previous = values.slice(-100, -50);
+  const measure = (digit: number) => {
+    const currentShare = latest.filter(value => value === digit).length / 50 * 100;
+    const previousShare = previous.filter(value => value === digit).length / 50 * 100;
+    const changePp = currentShare - previousShare;
+    return {
+      digit,
+      side: classifyOverUnderDigit(digit),
+      previousShare,
+      currentShare,
+      changePp,
+      trend: changePp > 0 ? "GAINING" as const : changePp < 0 ? "LOSING" as const : "STABLE" as const,
+    };
+  };
+  const green = measure(ranked[0].digit);
+  const blue = measure(ranked[1].digit);
+  let status: GreenBlueMomentum["status"] = "MIXED";
+  let direction: OverUnderSide | null = null;
+  if (green.trend === "GAINING" && blue.trend === "GAINING") {
+    if (green.side === blue.side) {
+      direction = green.side;
+      status = direction === "OVER_4" ? "STRONG_OVER" : "STRONG_UNDER";
+    } else {
+      status = "CONFLICT";
+    }
+  } else if (green.trend === "GAINING" && blue.trend === "LOSING" && green.side !== blue.side) {
+    direction = green.side;
+    status = direction === "OVER_4" ? "GREEN_DOMINANT_OVER" : "GREEN_DOMINANT_UNDER";
+  }
+  return { green, blue, status, direction };
+}
+
 export type SideMomentum = {
   window20Share: number; window30Share: number; window40Share: number; window50Share: number;
   window100Share: number; window200Share: number; changePp: number; gaining: boolean;
