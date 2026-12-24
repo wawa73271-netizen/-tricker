@@ -64,6 +64,8 @@ function App() {
   const [tradeStats, setTradeStats] = useState<TradeStats>({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 });
   const [tradeRecords, setTradeRecords] = useState<TradeRecord[]>([]);
   const [pendingPurchaseRequests, setPendingPurchaseRequests] = useState(0);
+  const [manualPurchasePending, setManualPurchasePending] = useState(false);
+  const manualPurchasePendingRef = useRef(false);
   const settledContractsRef = useRef(new Set<number>());
   const manualContractIdsRef = useRef(new Set<number>());
   const runProfitRef = useRef(0);
@@ -704,7 +706,8 @@ function App() {
     void runSignalPurchases().catch(error => setAccountNotice(error instanceof Error ? error.message : "Purchase batch failed."));
   };
 
-  const manualBuyOverUnder = async (side: OverUnderSide) => {
+  const manualBuyOverUnder = (side: OverUnderSide) => {
+    if (manualPurchasePendingRef.current) return;
     const client = tradingRef.current;
     if (!client || tradingStatus !== "CONNECTED") {
       setAccountNotice("Sign in to Deriv before placing a manual purchase.");
@@ -714,8 +717,12 @@ function App() {
     const stake = settings.stake;
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
     const label = side === "OVER_4" ? "Over 4" : "Under 5";
+    manualPurchasePendingRef.current = true;
+    setManualPurchasePending(true);
     setPendingPurchaseRequests(previous => previous + quantity);
-    setAccountNotice("Sending " + quantity + " manual " + label + " purchase(s) concurrently...");
+    setAccountNotice("Sending " + quantity + " manual " + label + " purchase(s)...");
+    // Keep the click handler non-blocking. Deriv still requires its quote
+    // response before the buy request can be authorized and confirmed.
     const requests = Array.from({ length: quantity }, async (_, index) => {
       try {
         await client.buyOverUnder(side, stake, market, "MANUAL");
@@ -726,7 +733,10 @@ function App() {
         setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
       }
     });
-    await Promise.all(requests);
+    void Promise.all(requests).finally(() => {
+      manualPurchasePendingRef.current = false;
+      setManualPurchasePending(false);
+    });
   };
 
   const showRuntime = (runtime: Runtime) => {
@@ -991,7 +1001,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
+    <TradingSidebar executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
     </div>
   );
 }
@@ -1065,14 +1075,14 @@ export default App;
 
 type SidebarProps = {
   executionMode: "FAST" | "NORMAL"; onExecutionModeChange: (mode: "FAST" | "NORMAL") => void;
-  pendingPurchaseRequests: number;
+  pendingPurchaseRequests: number; manualPurchasePending: boolean;
   collapsed: boolean; onToggleCollapse: () => void;
   feedStatus: FeedStatus | null; running: boolean; paused: boolean; onRun: () => void; onPause: () => void;
   onResume: () => void; onStop: () => void; journal: JournalEntry[]; onReset: () => void;
   tradeStats: TradeStats; tradeRecords: TradeRecord[];
   showManualOverUnder: boolean; tradingConnected: boolean; onManualBuy: (side: OverUnderSide) => void;
 };
-function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
+function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const active = running;
   return <aside className={`trade-sidebar${collapsed ? " is-collapsed" : ""}`}>
@@ -1089,8 +1099,8 @@ function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequ
     {tab==="summary" && <div className="sidebar-summary">
       <div className="sidebar-empty"><strong>{paused ? "Purchases paused" : active ? "Run is active" : "When you're ready, hit Run."}</strong><p>{paused ? "No new purchases will be made. Live ticks and analysis continue." : active ? "Live ticks and analysis are running. Valid entries can be purchased when trading is enabled." : "You'll be able to follow your activity here."}</p></div>
       {showManualOverUnder && <div className="sidebar-manual-trades">
-        <button className="manual-buy-over" onClick={() => onManualBuy("OVER_4")} disabled={!tradingConnected}>Buy Over 4</button>
-        <button className="manual-buy-under" onClick={() => onManualBuy("UNDER_5")} disabled={!tradingConnected}>Buy Under 5</button>
+        <button className="manual-buy-over" onClick={() => onManualBuy("OVER_4")} disabled={!tradingConnected || manualPurchasePending}>{manualPurchasePending ? "Sending…" : "Buy Over 4"}</button>
+        <button className="manual-buy-under" onClick={() => onManualBuy("UNDER_5")} disabled={!tradingConnected || manualPurchasePending}>{manualPurchasePending ? "Sending…" : "Buy Under 5"}</button>
       </div>}
       <div className="sidebar-stats">
         <div><b>Total stake</b><span>{tradeStats.totalStake.toFixed(2)} USD</span></div><div><b>Total payout</b><span>{tradeStats.totalPayout.toFixed(2)} USD</span></div><div><b>Purchases</b><span>{tradeStats.purchases}</span></div>
