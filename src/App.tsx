@@ -68,6 +68,9 @@ function App() {
   const [autoRunEnabled, setAutoRunEnabled] = useState(false);
   const swiEnabledRef = useRef(false);
   const swiNextAllowedAtRef = useRef(0);
+  const swiTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const swiBatchPendingRef = useRef(false);
+  const swiGenerationRef = useRef(0);
   const lastDigitRef = useRef<number | null>(null);
   const swiContractIdsRef = useRef(new Set<number>());
   const manualPurchasePendingRef = useRef(false);
@@ -806,23 +809,108 @@ function App() {
     }
   };
 
-  // SWI is a timed permission layer over the same Bot Builder entry engine.
-  // It never invents a side or bypasses the configured entry conditions.
-  const allowSwiBatch = () => {
-    if (!swiEnabledRef.current) return true;
-    const now = Date.now();
-    if (now < swiNextAllowedAtRef.current) return false;
-    const cooldownSeconds = Math.floor(Math.random() * 15) + 1;
-    swiNextAllowedAtRef.current = now + cooldownSeconds * 1_000;
-    const settings = executionSettingsRef.current;
-    const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
-    setAccountNotice("SWI · " + quantity + " configured purchase(s) sent for this signal · next eligible batch in " + cooldownSeconds + " seconds.");
-    return true;
+  // SWI directly submits configured purchase batches; it does not wait for strategy signals.
+  const clearSwiTimer = () => {
+    if (swiTimerRef.current !== null) {
+      clearTimeout(swiTimerRef.current);
+      swiTimerRef.current = null;
+    }
   };
 
   const stopSwi = () => {
     swiEnabledRef.current = false;
     swiNextAllowedAtRef.current = 0;
+    swiGenerationRef.current += 1;
+    clearSwiTimer();
+  };
+
+  const scheduleSwiBatch = (generation: number) => {
+    if (!swiEnabledRef.current || generation !== swiGenerationRef.current) return;
+    const cooldownSeconds = Math.floor(Math.random() * 15) + 1;
+    swiNextAllowedAtRef.current = Date.now() + cooldownSeconds * 1_000;
+    setAccountNotice("SWI · next direct purchase batch in " + cooldownSeconds + " seconds.");
+    swiTimerRef.current = setTimeout(() => {
+      swiTimerRef.current = null;
+      void dispatchSwiBatch(generation);
+    }, cooldownSeconds * 1_000);
+  };
+
+  const dispatchSwiBatch = async (generation: number) => {
+    if (!swiEnabledRef.current || generation !== swiGenerationRef.current || swiBatchPendingRef.current) return;
+    const client = tradingRef.current;
+    if (!client || tradingStatusRef.current !== "CONNECTED") {
+      setAccountNotice("SWI paused · Sign in to Deriv before purchases can continue.");
+      return;
+    }
+    if (!feedHealthyRef.current || pausedRef.current) {
+      setAccountNotice("SWI waiting · Market feed must be live and purchases must not be paused.");
+      scheduleSwiBatch(generation);
+      return;
+    }
+
+    const settings = executionSettingsRef.current;
+    if (settings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(settings.digitContract)) {
+      setAccountNotice("SWI supports the Bot Builder Digits · Even/Odd and Over/Under settings.");
+      stopSwi();
+      setAutoRunEnabled(false);
+      return;
+    }
+
+    const runtime = runtimeFor(market);
+    const latestDigit = lastDigitRef.current;
+    let side: OverUnderSide | DigitSide | null = null;
+    if (settings.digitContract === "Over / Under") {
+      if (settings.contractSide === "Over 4") side = "OVER_4";
+      else if (settings.contractSide === "Under 5") side = "UNDER_5";
+      else {
+        const leader = runtime.window.snapshot().overUnder?.leader;
+        side = leader === "OVER_4" || leader === "UNDER_5"
+          ? leader
+          : latestDigit === null ? null : latestDigit > 4 ? "OVER_4" : "UNDER_5";
+      }
+    } else {
+      if (settings.contractSide === "Even") side = "EVEN";
+      else if (settings.contractSide === "Odd") side = "ODD";
+      else {
+        const leader = runtime.window.snapshot().evenOdd?.leader;
+        side = leader === "EVEN" || leader === "ODD"
+          ? leader
+          : latestDigit === null ? null : latestDigit % 2 === 0 ? "EVEN" : "ODD";
+      }
+    }
+    if (!side) {
+      setAccountNotice("SWI waiting for the first live tick so it can choose the configured Both-side direction.");
+      scheduleSwiBatch(generation);
+      return;
+    }
+
+    const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
+    swiBatchPendingRef.current = true;
+    setPendingPurchaseRequests(previous => previous + quantity);
+    setAccountNotice("SWI · sending " + quantity + " direct " + (side === "OVER_4" ? "Over 4" : side === "UNDER_5" ? "Under 5" : side) + " purchase(s) · no signal check.");
+    const requests = Array.from({ length: quantity }, async (_, index) => {
+      try {
+        if (!swiEnabledRef.current || generation !== swiGenerationRef.current) return;
+        if (settings.digitContract === "Over / Under") {
+          await client.buyOverUnder(side as OverUnderSide, settings.stake, market, "SWI");
+        } else {
+          await client.buyEvenOdd(side as DigitSide, settings.stake, market, "SWI");
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
+        setAccountNotice("SWI purchase " + (index + 1) + "/" + quantity + " failed: " + message);
+      } finally {
+        setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
+      }
+    });
+    try {
+      await Promise.all(requests);
+    } finally {
+      swiBatchPendingRef.current = false;
+    }
+    if (swiEnabledRef.current && generation === swiGenerationRef.current) {
+      scheduleSwiBatch(generation);
+    }
   };
 
   const connectFeed = () => {
@@ -1044,7 +1132,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI currently uses the Bot Builder Digits · Even/Odd or Over/Under strategy."); } else { const runtime = runtimeFor(market); evenOddRunGenerationRef.current += 1; evenOddPurchasePendingRef.current = false; evenOddDirectionLockRef.current = null; evenOddStreakRef.current = { side: null, count: 0 }; overUnderDirectionLockRef.current = null; overUnderStreakRef.current = { side: null, count: 0 }; const settings = executionSettingsRef.current; if (settings.digitContract === "Over / Under") { if (settings.contractSide === "Over 4") overUnderDirectionLockRef.current = "OVER_4"; else if (settings.contractSide === "Under 5") overUnderDirectionLockRef.current = "UNDER_5"; else if (runtime.window.ready) { const leader = runtime.window.snapshot().overUnder?.leader; if (leader === "OVER_4" || leader === "UNDER_5") overUnderDirectionLockRef.current = leader; } } else { if (settings.contractSide === "Even") evenOddDirectionLockRef.current = "EVEN"; else if (settings.contractSide === "Odd") evenOddDirectionLockRef.current = "ODD"; else if (runtime.window.ready) evenOddDirectionLockRef.current = getInitialParityLeader(runtime.window.values); } swiNextAllowedAtRef.current = 0; swiEnabledRef.current = true; setAutoRunEnabled(true); setAccountNotice("SWI ON · Using Bot Builder settings: " + settings.digitContract + " · " + settings.contractSide + " · stake " + settings.stake + " · " + settings.purchasesPerSignal + " purchase(s) per signal. Waiting for a qualifying bot signal."); connectFeed(); } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
+    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI currently uses the Bot Builder Digits · Even/Odd or Over/Under strategy."); } else { swiGenerationRef.current += 1; swiEnabledRef.current = true; swiBatchPendingRef.current = false; swiNextAllowedAtRef.current = 0; setAutoRunEnabled(true); setAccountNotice("SWI ON · Direct purchases using Bot Builder settings. No signal qualification."); connectFeed(); const generation = swiGenerationRef.current; void dispatchSwiBatch(generation); } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
     </div>
   );
 }
