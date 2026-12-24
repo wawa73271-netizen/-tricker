@@ -248,3 +248,45 @@ describe("Even/Odd return-touch entry protection", () => {
     expect(returned.shouldBuy).toBe(true);
   });
 });
+
+
+describe("return-touch momentum protection", () => {
+  it("blocks an EVEN purchase when the return touch arrives but EVEN is not gaining", () => {
+    const decision = evaluateEvenOddEntry({
+      digit: 2, entryCount: 3, selectedSide: "EVEN", lockedSide: "EVEN",
+      streak: { side: "ODD", count: 3 }, ready: true, leader: "ODD",
+      values: [...Array(996).fill(1), 1, 1, 1, 2],
+    });
+    expect(decision.shouldBuy).toBe(false);
+    expect(decision.lockedSide).toBe("EVEN");
+    expect(decision.streak).toEqual({ side: null, count: 0 });
+  });
+
+  it("allows an EVEN purchase when 20/30/40 favour EVEN and newest 20 accelerate", () => {
+    const values = gainingEvenValues();
+    const decision = evaluateEvenOddEntry({
+      digit: 2, entryCount: 3, selectedSide: "EVEN", lockedSide: "EVEN",
+      streak: { side: "ODD", count: 3 }, ready: true, leader: "ODD", values,
+    });
+    expect(decision.shouldBuy).toBe(true);
+  });
+
+  it("allows an ODD purchase when 20/30/40 favour ODD and newest 20 accelerate", () => {
+    const values = gainingOddValues();
+    const decision = evaluateEvenOddEntry({
+      digit: 1, entryCount: 3, selectedSide: "ODD", lockedSide: "ODD",
+      streak: { side: "EVEN", count: 3 }, ready: true, leader: "EVEN", values,
+    });
+    expect(decision.shouldBuy).toBe(true);
+  });
+
+  it("does not let the 50-tick window veto a valid recent momentum entry", () => {
+    const values = gainingEvenValues();
+    expect(values.slice(-50).filter(digit => digit % 2 === 0).length / 50).toBeLessThan(0.5);
+    const decision = evaluateEvenOddEntry({
+      digit: 2, entryCount: 3, selectedSide: "EVEN", lockedSide: "EVEN",
+      streak: { side: "ODD", count: 3 }, ready: true, leader: "ODD", values,
+    });
+    expect(decision.shouldBuy).toBe(true);
+  });
+});
