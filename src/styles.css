@@ -891,3 +891,178 @@ body { overflow-x:hidden; }
 }
 
 }
+
+
+/* Responsive overflow correction: keep every workspace section inside the viewport. */
+html, body, #root, .app-layout, .workspace-main {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace-main {
+  overflow-x: clip;
+}
+.workspace-main *,
+.workspace-main *::before,
+.workspace-main *::after {
+  box-sizing: border-box;
+}
+.workspace-main :where(section, article, aside, header, nav, main, div, form, fieldset) {
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace-main :where(input, select, textarea, img, canvas, svg, video) {
+  min-width: 0;
+  max-width: 100%;
+}
+.topbar,
+.topbar-actions,
+.brand,
+.main-tabs,
+.builder-tools,
+.builder-save-row,
+.analyzer-toolbar,
+.price-ticker,
+.analysis-title,
+.recent-line {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.topbar-actions {
+  flex: 1 1 420px;
+  justify-content: flex-end;
+}
+.main-tabs button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+.builder-workspace {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+}
+.builder-blocks,
+.builder-canvas,
+.builder-card,
+.builder-tools {
+  min-width: 0;
+  max-width: 100%;
+}
+.builder-canvas {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.builder-card label {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.builder-card label > *,
+.builder-card select,
+.builder-card input,
+.builder-card textarea {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.trade-sidebar {
+  width: min(330px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  overflow-x: hidden;
+}
+.trade-sidebar.is-collapsed {
+  width: 62px;
+}
+.replay-table-wrap,
+.table-scroll,
+.transactions-list {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+@media (max-width: 1100px) {
+  .builder-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .builder-blocks {
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .builder-canvas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .topbar-actions {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 760px) {
+  .workspace-main {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+  .topbar {
+    align-items: flex-start;
+  }
+  .topbar-actions {
+    width: 100%;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+  .main-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .main-tabs button {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 6px;
+    overflow-wrap: anywhere;
+  }
+  .builder-workspace {
+    padding: 8px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .builder-canvas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .builder-card label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .builder-tools {
+    gap: 8px;
+  }
+  .analysis-pair,
+  .analysis-triple,
+  .intel-top-grid,
+  .intel-decision-layout,
+  .intel-window-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .trade-sidebar:not(.is-collapsed) {
+    width: min(330px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+  }
+}
+@media (max-width: 420px) {
+  .workspace-main {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+  .brand small {
+    max-width: min(190px, calc(100vw - 90px));
+    overflow-wrap: anywhere;
+  }
+  .topbar-actions .status,
+  .deriv-auth-message {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .sidebar-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
