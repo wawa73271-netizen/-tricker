@@ -45,12 +45,12 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
     const leader = overShare > 50 ? "OVER_4" : underShare > 50 ? "UNDER_5" : "BALANCED";
     return { size, overShare, underShare, leader, ready: sample.length === size };
   });
-  return <div className="intelligence-page">
+  return <div className="intelligence-page flex min-w-0 w-full max-w-full flex-col gap-4 sm:gap-5">
     <div className="intel-hero">
       <div><div className="intel-eyebrow">TRICKER / DECISION ENGINE</div><h1>Live Intelligence</h1><p>See the market evidence, entry signals and reasons behind every decision.</p></div>
       <div className={"intel-live-state " + (feedStatus === "CONNECTED" ? "is-live" : "")}><i />{feedStatus || "WAITING"}<small>{running ? paused ? "RUN PAUSED" : "RUN ACTIVE" : "MONITORING"}</small></div>
     </div>
-    <div className="intel-top-grid">
+    <div className="intel-top-grid grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <section className="intel-card intel-market-card">
         <div className="intel-card-head"><span>MARKET SNAPSHOT</span><b>{market}</b></div>
         <div className="intel-market-number">{lastDigit ?? "—"}<small>LATEST DIGIT</small></div>
@@ -73,7 +73,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
       </section>
     </div>
     <div className="intel-section-title"><div><span>MOMENTUM WINDOWS</span><h2>Short-term direction evidence</h2></div><small>Live rolling calculations</small></div>
-    <div className="intel-window-grid">{windows.map(window => <section className="intel-card intel-window-card" key={window.size}><div className="intel-card-head"><span>{window.size}-TICK WINDOW</span><b>{window.ready ? "LIVE" : "COLLECTING"}</b></div><div className={"intel-window-values" + (window.ready ? " has-signal" : "")}>
+    <div className="intel-window-grid grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{windows.map(window => <section className="intel-card intel-window-card min-w-0" key={window.size}><div className="intel-card-head"><span>{window.size}-TICK WINDOW</span><b>{window.ready ? "LIVE" : "COLLECTING"}</b></div><div className={"intel-window-values" + (window.ready ? " has-signal" : "")}>
         <strong className="even-text"><span className={"intel-window-signal even" + (window.leader === "OVER_4" ? " rising" : window.leader === "UNDER_5" ? " falling" : " balanced")} aria-label={window.leader === "OVER_4" ? "Over rising" : window.leader === "UNDER_5" ? "Over falling" : "Over balanced"}>{window.leader === "OVER_4" ? "↗" : window.leader === "UNDER_5" ? "↘" : "↔"}</span>{window.ready ? window.overShare.toFixed(1) + "%" : "—"}</strong>
         <strong className="odd-text"><span className={"intel-window-signal odd" + (window.leader === "UNDER_5" ? " rising" : window.leader === "OVER_4" ? " falling" : " balanced")} aria-label={window.leader === "UNDER_5" ? "Under rising" : window.leader === "OVER_4" ? "Under falling" : "Under balanced"}>{window.leader === "UNDER_5" ? "↗" : window.leader === "OVER_4" ? "↘" : "↔"}</span>{window.ready ? window.underShare.toFixed(1) + "%" : "—"}</strong>
       </div><div className="intel-window-bar"><i style={{width: window.overShare + "%"}}/><i style={{width: window.underShare + "%"}}/></div><div className="intel-window-foot"><span>OVER 4</span><span>UNDER 5</span></div></section>)}</div>
@@ -109,7 +109,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
       <div className="intel-pulse-legend"><span><i className="pulse-even-dot"/> OVER 4</span><span><i className="pulse-odd-dot"/> UNDER 5</span><small>{recentThreshold.length} recent ticks visible</small></div>
     </section>
     <div className="intel-section-title"><div><span>DECISION TRACE</span><h2>What the bot is doing</h2></div><small>Newest event first</small></div>
-    <section className="intel-decision-layout">
+    <section className="intel-decision-layout grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-[minmax(220px,.8fr)_minmax(0,1.5fr)]">
       <div className="intel-card intel-current-decision">
         <div className="intel-card-head"><span>LATEST DECISION</span><b className={currentStatus ? "intel-status-" + currentStatus.status.toLowerCase() : ""}>{currentStatus?.status ?? "WAITING"}</b></div>
         <h3>{currentStatus?.title ?? "Waiting for a qualifying signal"}</h3>

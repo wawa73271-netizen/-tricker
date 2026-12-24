@@ -238,7 +238,7 @@ export default function AuthControl() {
   }
 
   return (
-    <div className="deriv-auth-control">
+    <div className="deriv-auth-control flex min-w-0 flex-wrap items-center gap-2">
       {connected ? (
         <>
           <span className="deriv-auth-message" role="status">Deriv account · Signed in</span>
