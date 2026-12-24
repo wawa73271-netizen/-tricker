@@ -4,6 +4,17 @@ import type { DigitSide, OverUnderSide } from "./deriv-trading";
 
 const emptyEO: StrategyStreak<DigitSide> = { side: null, count: 0 };
 const emptyOU: StrategyStreak<OverUnderSide> = { side: null, count: 0 };
+function gainingEvenValues(): number[] {
+  const preceding20 = [...Array(8).fill(2), ...Array(12).fill(1)];
+  const preceding10 = [...Array(4).fill(2), ...Array(6).fill(1)];
+  const newest16 = [...Array(11).fill(2), ...Array(5).fill(1)];
+  return [...Array(950).fill(1), ...preceding20, ...preceding10, ...newest16, 1, 1, 1, 2];
+}
+
+function gainingOddValues(): number[] {
+  return gainingEvenValues().map(digit => digit % 2 === 0 ? 1 : 2);
+}
+
 
 describe("independent digit entry strategies", () => {
   it("classifies the Over 4 / Under 5 boundary exactly", () => {
@@ -48,7 +59,7 @@ describe("independent digit entry strategies", () => {
     expect(third.shouldBuy).toBe(false);
     const returned = evaluateEvenOddEntry({
       digit: 2, entryCount: 3, selectedSide: null, lockedSide: third.lockedSide, streak: third.streak,
-      ready: true, leader: "EVEN", values: Array(1_000).fill(2),
+      ready: true, leader: "EVEN", values: gainingEvenValues(),
     });
     expect(returned.shouldBuy).toBe(true);
   });
@@ -75,20 +86,20 @@ describe("independent digit entry strategies", () => {
     expect(switched.streak).toEqual({ side: null, count: 0 });
     const first = evaluateEvenOddEntry({
       digit: 2, entryCount: 3, selectedSide: null, lockedSide: switched.lockedSide,
-      streak: switched.streak, ready: true, leader: "ODD", values: Array(1_000).fill(1),
+      streak: switched.streak, ready: true, leader: "ODD", values: gainingOddValues(),
     });
     const second = evaluateEvenOddEntry({
       digit: 4, entryCount: 3, selectedSide: null, lockedSide: first.lockedSide,
-      streak: first.streak, ready: true, leader: "ODD", values: Array(1_000).fill(1),
+      streak: first.streak, ready: true, leader: "ODD", values: gainingOddValues(),
     });
     const third = evaluateEvenOddEntry({
       digit: 6, entryCount: 3, selectedSide: null, lockedSide: second.lockedSide,
-      streak: second.streak, ready: true, leader: "ODD", values: Array(1_000).fill(1),
+      streak: second.streak, ready: true, leader: "ODD", values: gainingOddValues(),
     });
     expect(third.shouldBuy).toBe(false);
     const returned = evaluateEvenOddEntry({
       digit: 3, entryCount: 3, selectedSide: null, lockedSide: third.lockedSide,
-      streak: third.streak, ready: true, leader: "ODD", values: Array(1_000).fill(1),
+      streak: third.streak, ready: true, leader: "ODD", values: gainingOddValues(),
     });
     expect(returned.shouldBuy).toBe(true);
   });
@@ -232,7 +243,7 @@ describe("Even/Odd return-touch entry protection", () => {
     }
     const returned = evaluateEvenOddEntry({
       digit: 2, entryCount, selectedSide: "EVEN", lockedSide, streak,
-      ready: true, leader: "EVEN", values: Array(1_000).fill(2),
+      ready: true, leader: "EVEN", values: gainingEvenValues(),
     });
     expect(returned.shouldBuy).toBe(true);
   });
