@@ -940,6 +940,8 @@ function App() {
   const resumeFeed = () => updatePurchaseControl(false, true);
   // Stop blocks purchases and ends the run. Public market data remains connected.
   const stopFeed = () => {
+    stopSwi();
+    setAutoRunEnabled(false);
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
     updatePurchaseControl(false, false);
