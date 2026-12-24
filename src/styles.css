@@ -932,4 +932,179 @@ body { overflow-x:hidden; }
   .digit-circle { width:28px; height:28px; }
   footer { flex-wrap:wrap; gap:8px; }
 }
+
+/* Final viewport safeguards for desktop, tablet, and mobile sizes. */
+@media (min-width:1200px) {
+  .app-layout:not(.sidebar-collapsed) .workspace-main.shell {
+    padding-left:390px;
+  }
+  .app-layout.sidebar-collapsed .workspace-main.shell {
+    padding-left:30px;
+  }
+}
+@media (min-width:1500px) {
+  .app-layout:not(.sidebar-collapsed) .workspace-main.shell {
+    padding-left:420px;
+  }
+}
+@media (max-width:1199px) {
+  .trade-sidebar {
+    left:auto !important;
+    right:12px !important;
+  }
+  .trade-sidebar.is-collapsed {
+    right:12px !important;
+  }
+}
+@media (max-width:700px) {
+  .topbar,
+  .topbar-actions,
+  .brand,
+  .main-tabs,
+  .analyzer-toolbar,
+  .price-ticker,
+  .analysis-title,
+  .recent-line,
+  .sidebar-controls,
+  .sidebar-bottom,
+  .intel-hero,
+  .intel-section-title,
+  .intel-pulse-legend,
+  .intel-event-title,
+  .builder-save-row {
+    max-width:100%;
+  }
+  .topbar-actions {
+    justify-content:flex-start;
+  }
+  .status {
+    max-width:100%;
+    overflow-wrap:anywhere;
+  }
+  .main-tabs button {
+    min-height:44px;
+  }
+  .price-ticker,
+  .analysis-title,
+  .recent-line,
+  .intel-hero,
+  .intel-section-title,
+  .intel-pulse-legend,
+  .intel-event-title,
+  .builder-save-row {
+    flex-wrap:wrap;
+  }
+  .trade-sidebar {
+    left:8px !important;
+    right:8px !important;
+    width:auto !important;
+  }
+  .trade-sidebar.is-collapsed {
+    left:auto !important;
+    right:8px !important;
+    width:54px !important;
+  }
+  .sidebar-controls {
+    align-items:stretch;
+  }
+  .sidebar-run,
+  .sidebar-auto-run,
+  .execution-setting {
+    min-height:40px;
+  }
+  .sidebar-stats {
+    grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+  .analyzer-toolbar {
+    padding:10px;
+  }
+  .analyzer-toolbar select,
+  .analyzer-toolbar input,
+  .builder-card select,
+  .builder-card input,
+  .journal-label input {
+    max-width:100%;
+  }
+  .mini-circles {
+    max-width:100%;
+  }
+  .intel-card,
+  .intel-gb-digit,
+  .analyzer-card,
+  .builder-card,
+  .panel {
+    min-width:0;
+  }
+  .intel-card-head,
+  .intel-window-foot,
+  .intel-pulse-legend {
+    gap:6px;
+  }
+  .intel-parity-values strong {
+    font-size:22px;
+  }
+  .intel-event-row {
+    gap:7px;
+  }
+  .intel-event-tag {
+    flex:none;
+  }
+}
+@media (max-width:420px) {
+  .workspace-main.shell {
+    padding-left:4px;
+    padding-right:4px;
+  }
+  .topbar {
+    padding-left:2px;
+    padding-right:2px;
+  }
+  .brand small {
+    max-width:155px;
+  }
+  .topbar-actions {
+    gap:4px;
+  }
+  .main-tabs button {
+    padding:10px 3px;
+  }
+  .sidebar-controls {
+    display:grid;
+    grid-template-columns:minmax(68px,.7fr) minmax(108px,1.3fr);
+  }
+  .sidebar-run {
+    width:100%;
+  }
+  .execution-setting {
+    min-width:0;
+  }
+  .sidebar-stats {
+    gap:10px 4px;
+    padding:16px 8px 12px;
+  }
+  .sidebar-stats b,
+  .sidebar-stats span {
+    font-size:10px;
+  }
+  .digit-row {
+    grid-template-columns:repeat(5,minmax(0,1fr));
+  }
+  .digit-circle {
+    width:26px;
+    height:26px;
+  }
+  .intel-hero {
+    align-items:flex-start;
+  }
+  .intel-live-state {
+    text-align:left;
+  }
+  .intel-parity-values strong,
+  .intel-window-values strong {
+    font-size:18px;
+  }
+  .intel-gb-head b {
+    max-width:180px;
+  }
+}
 }
