@@ -102,6 +102,7 @@ function App() {
   const [feedMessage, setFeedMessage] = useState("");
   const [accountNotice, setAccountNotice] = useState("");
   const [tradingStatus, setTradingStatus] = useState<TradingStatus>("DISCONNECTED");
+  const tradingStatusRef = useRef<TradingStatus>("DISCONNECTED");
   const [accountBalance, setAccountBalance] = useState<{ value: number; currency: string } | null>(null);
   const tradingRef = useRef<DerivTradingClient | null>(null);
   const evenOddDirectionLockRef = useRef<DigitSide | null>(null);
@@ -145,6 +146,7 @@ function App() {
   useEffect(() => {
     const client = new DerivTradingClient({
       onStatus: (status, message) => {
+        tradingStatusRef.current = status;
         setTradingStatus(status);
         if (message) setAccountNotice(message);
       },
@@ -208,8 +210,11 @@ function App() {
         .catch((error) => setAccountNotice(error instanceof Error ? error.message : "Deriv account connection failed."));
     };
     const handleAccountLogout = () => {
+      swiEnabledRef.current = false;
+      setAutoRunEnabled(false);
       client.disconnect();
       setAccountBalance(null);
+      tradingStatusRef.current = "DISCONNECTED";
       setTradingStatus("DISCONNECTED");
       setAccountNotice("Signed out · Market analysis continues");
     };
@@ -715,7 +720,7 @@ function App() {
   const manualBuyOverUnder = (side: OverUnderSide) => {
     if (manualPurchasePendingRef.current) return;
     const client = tradingRef.current;
-    if (!client || tradingStatus !== "CONNECTED") {
+    if (!client || tradingStatusRef.current !== "CONNECTED") {
       setAccountNotice("Sign in to Deriv before placing a manual purchase.");
       return;
     }
