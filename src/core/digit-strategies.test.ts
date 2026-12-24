@@ -315,7 +315,7 @@ describe("return-touch momentum protection", () => {
 
 describe("Green/Blue strongest digit momentum", () => {
   const balancedBase = () => Array.from({ length: 10 }, (_, digit) => Array(90).fill(digit)).flat();
-  const filler = [0, 1, 3, 4, 5, 6, 8, 9].flatMap(digit => Array(5).fill(digit));
+  const spread = (exclude: number[]) => Array.from({ length: 10 }, (_, digit) => digit).filter(digit => !exclude.includes(digit)).flatMap(digit => Array(5).fill(digit));
   it("marks two gaining strongest digits on the same side as strong", () => {
     const values = [...balancedBase(), ...Array(5).fill(7), ...Array(5).fill(8), ...filler,
       ...Array(20).fill(7), ...Array(20).fill(8), ...filler.slice(0, 10)];
