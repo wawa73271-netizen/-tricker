@@ -1068,9 +1068,10 @@ html, body, #root, .app-layout, .workspace-main {
 
 /* Compact sticky header: visible navigation without consuming excessive height. */
 .app-sticky-header {
-  position: sticky; top: 0; z-index: 40;
-  width: 100%; min-width: 0; max-width: 100%;
-  padding: 6px 0 0; background: #080e19; isolation: isolate;
+  position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important;
+  z-index: 1000 !important; width: 100% !important; min-width: 0; max-width: 100%;
+  padding: 6px 12px 0; background: var(--page-bg, #080e19);
+  isolation: isolate; box-shadow: 0 3px 12px rgba(0,0,0,.18);
 }
 .app-sticky-header .topbar {
   align-items: center; flex-wrap: nowrap; gap: 10px;
@@ -1136,4 +1137,18 @@ html, body, #root, .app-layout, .workspace-main {
 @media (max-width: 760px) {
   .app-sticky-header .analyzer-toolbar { gap: 8px; padding: 5px 0 7px; }
   .app-sticky-header .analyzer-toolbar select { min-width: 150px; }
+}
+
+
+/* Reserve compact space below the viewport-fixed header. */
+.app-sticky-header-spacer { height: 88px; width: 100%; }
+.app-sticky-header-spacer.has-analyzer-toolbar { height: 132px; }
+@media (max-width: 760px) {
+  .app-sticky-header { padding: 4px 8px 0; }
+  .app-sticky-header-spacer { height: 126px; }
+  .app-sticky-header-spacer.has-analyzer-toolbar { height: 166px; }
+}
+@media (max-width: 420px) {
+  .app-sticky-header-spacer { height: 130px; }
+  .app-sticky-header-spacer.has-analyzer-toolbar { height: 170px; }
 }
