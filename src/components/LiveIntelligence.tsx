@@ -28,6 +28,7 @@ type Props = {
   values: number[];
   digitContract: string;
   contractSide: string;
+  swiEnabled?: boolean;
 };
 
 const pct = (value?: number) => value === undefined ? "—" : value.toFixed(1) + "%";
@@ -58,7 +59,7 @@ function getParityGreenBlue(values: number[]) {
   return { green, blue, status };
 }
 
-export default function LiveIntelligence({ market, feedStatus, running, paused, tickCount, windowSize, lastDigit, snapshot, direction, streak, entryCount, entryMode, events, values, digitContract, contractSide }: Props) {
+export default function LiveIntelligence({ market, feedStatus, running, paused, tickCount, windowSize, lastDigit, snapshot, direction, streak, entryCount, entryMode, events, values, digitContract, contractSide, swiEnabled = false }: Props) {
   const isOverUnder = digitContract === "Over / Under";
   const strategyLabel = isOverUnder ? "OVER / UNDER" : "EVEN / ODD";
   const firstLabel = isOverUnder ? "OVER 4" : "EVEN";
@@ -78,14 +79,14 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
   const overUnderAdaptiveSide = overUnderAutoSide && getOverUnderMomentum(values,
     overUnderAutoSide === "OVER_4" ? "UNDER_5" : "OVER_4")?.gaining
       ? (overUnderAutoSide === "OVER_4" ? "UNDER_5" : "OVER_4") : overUnderAutoSide;
-  const autoSide = direction ?? (contractSide === "Both" ? (isOverUnder ? overUnderAdaptiveSide : parityAdaptiveSide) : null);
+  const autoSide = direction ?? (!swiEnabled && contractSide === "Both" ? (isOverUnder ? overUnderAdaptiveSide : parityAdaptiveSide) : null);
   const manualSide = contractSide === "Both" ? null :
     isOverUnder ? (contractSide === "Over 4" ? "OVER_4" : "UNDER_5") :
       (contractSide === "Even" ? "EVEN" : "ODD");
   const activeDirection = manualSide ?? autoSide;
   const displayDirection = activeDirection === "OVER_4" ? "OVER 4" : activeDirection === "UNDER_5" ? "UNDER 5" :
-    activeDirection === "EVEN" ? (contractSide === "Both" ? "AUTO · EVEN" : "EVEN") :
-      activeDirection === "ODD" ? (contractSide === "Both" ? "AUTO · ODD" : "ODD") : "WAITING";
+    activeDirection === "EVEN" ? (swiEnabled ? "SWI · EVEN" : contractSide === "Both" ? "AUTO · EVEN" : "EVEN") :
+      activeDirection === "ODD" ? (swiEnabled ? "SWI · ODD" : contractSide === "Both" ? "AUTO · ODD" : "ODD") : "WAITING";
   const windows = [200, 100, 50, 40, 30, 20].map(size => {
     const sample = values.slice(-size);
     const firstCount = sample.filter(value => isOverUnder ? value > 4 : value % 2 === 0).length;
