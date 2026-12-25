@@ -149,6 +149,28 @@ describe("independent digit entry strategies", () => {
     expect(returned.shouldBuy).toBe(true);
   });
 
+  it("keeps the SWI Even/Odd direction fixed when adaptive switching is disabled", () => {
+    const values = [...Array(950).fill(2), ...Array(12).fill(1), ...Array(18).fill(2), ...Array(14).fill(1), ...Array(6).fill(2)];
+    const decision = evaluateEvenOddEntry({
+      digit: 1, entryCount: 3, selectedSide: null, lockedSide: "EVEN", streak: emptyEO,
+      ready: true, leader: "EVEN", values,
+    }, false);
+    expect(decision.lockedSide).toBe("EVEN");
+    expect(decision.streak).toEqual({ side: "ODD", count: 1 });
+    expect(decision.shouldBuy).toBe(false);
+  });
+
+  it("keeps the SWI Over/Under direction fixed when adaptive switching is disabled", () => {
+    const values = [...Array(80).fill(2), ...Array(20).fill(8)];
+    const decision = evaluateOverUnderEntry({
+      digit: 8, entryCount: 3, selectedSide: null, lockedSide: "UNDER_5", streak: emptyOU,
+      ready: true, leader: "OVER_4", values,
+    }, false);
+    expect(decision.lockedSide).toBe("UNDER_5");
+    expect(decision.streak).toEqual({ side: "OVER_4", count: 1 });
+    expect(decision.shouldBuy).toBe(false);
+  });
+
   it("keeps Over/Under direction and streak independent from Even/Odd", () => {
     const evenOdd = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: null, lockedSide: null, streak: emptyEO,
