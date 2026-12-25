@@ -1112,3 +1112,28 @@ html, body, #root, .app-layout, .workspace-main {
   .app-sticky-header .topbar-actions { gap: 6px; }
   .app-sticky-header .main-tabs button { padding: 7px 11px; }
 }
+
+
+/* Analyzer market controls stay with the compact header and scroll sideways on narrow screens. */
+.app-sticky-header .analyzer-toolbar {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 10px;
+  width: 100%; margin: 0; padding: 6px 0 8px;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain;
+  scrollbar-width: thin; border-bottom: 1px solid #26364b;
+}
+.app-sticky-header .analyzer-toolbar > * { flex: 0 0 auto; }
+.app-sticky-header .analyzer-toolbar label {
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0; white-space: nowrap; font-size: 9px;
+}
+.app-sticky-header .analyzer-toolbar select,
+.app-sticky-header .analyzer-toolbar input {
+  width: auto; min-width: 110px; max-width: 230px;
+  padding: 6px 8px; font-size: 11px;
+}
+.app-sticky-header .analyzer-toolbar input { width: 90px; min-width: 90px; }
+.app-sticky-header .analyzer-connection { flex: 0 0 auto; white-space: nowrap; font-size: 9px; }
+@media (max-width: 760px) {
+  .app-sticky-header .analyzer-toolbar { gap: 8px; padding: 5px 0 7px; }
+  .app-sticky-header .analyzer-toolbar select { min-width: 150px; }
+}
