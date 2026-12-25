@@ -683,7 +683,22 @@ function App() {
     unsupportedModeNoticeRef.current = false;
     if (!lockedSide) return;
     if (swiEnabledRef.current) {
-      swiDirectionRef.current = lockedSide;
+      const fixedDirection = swiDirectionRef.current;
+      if (fixedDirection && fixedDirection !== lockedSide) {
+        if (fixedDirection === "EVEN" || fixedDirection === "ODD") {
+          evenOddDirectionLockRef.current = fixedDirection;
+          evenOddStreakRef.current = { side: null, count: 0 };
+        } else {
+          overUnderDirectionLockRef.current = fixedDirection;
+          overUnderStreakRef.current = { side: null, count: 0 };
+        }
+        setDisplayDirection(fixedDirection);
+        setDisplayStreak({ side: null, count: 0 });
+        recordDecision({ title: "SWI direction change blocked", detail: "A direction change was rejected. SWI remains locked to its starting direction.", status: "BLOCK", metrics: ["No direction switch", "No purchase sent for this mismatched signal"] });
+        setAccountNotice("SWI direction lock blocked a changed entry side. The original direction remains active.");
+        return;
+      }
+      swiDirectionRef.current ??= lockedSide;
       swiEntryCountRef.current = selectedEntryCount;
       swiEntryReadyRef.current = true;
       setAccountNotice("SWI · Entry trigger qualified for " + (lockedSide === "EVEN" ? "Even" : lockedSide === "ODD" ? "Odd" : lockedSide === "OVER_4" ? "Over 4" : "Under 5") + ". Preparing the first batch.");
