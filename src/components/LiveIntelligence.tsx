@@ -84,7 +84,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
     isOverUnder ? (contractSide === "Over 4" ? "OVER_4" : "UNDER_5") :
       (contractSide === "Even" ? "EVEN" : "ODD");
   const activeDirection = manualSide ?? autoSide;
-  const displayDirection = activeDirection === "OVER_4" ? "OVER 4" : activeDirection === "UNDER_5" ? "UNDER 5" :
+  const displayDirection = activeDirection === "OVER_4" ? (swiEnabled ? "SWI · OVER 4" : "OVER 4") : activeDirection === "UNDER_5" ? (swiEnabled ? "SWI · UNDER 5" : "UNDER 5") :
     activeDirection === "EVEN" ? (swiEnabled ? "SWI · EVEN" : contractSide === "Both" ? "AUTO · EVEN" : "EVEN") :
       activeDirection === "ODD" ? (swiEnabled ? "SWI · ODD" : contractSide === "Both" ? "AUTO · ODD" : "ODD") : "WAITING";
   const windows = [200, 100, 50, 40, 30, 20].map(size => {
