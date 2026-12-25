@@ -1110,6 +1110,7 @@ function App() {
         overUnderStreakRef.current = { side: null, count: 0 };
         setDisplayDirection(null);
         setDisplayStreak({ side: null, count: 0 });
+        setDecisionEvents([]);
         digitComparisonSelectionRef.current = null;
         digitComparisonScanStartedRef.current = false;
         digitComparisonPurchaseStartedRef.current = false;
