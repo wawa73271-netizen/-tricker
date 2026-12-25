@@ -1154,6 +1154,12 @@ html, body, #root, .app-layout, .workspace-main {
 }
 
 
+
+/* Keep the floating sidebar above the viewport-fixed app header. */
+.trade-sidebar {
+  z-index: 1101 !important;
+}
+
 /* Sidebar resilience: keep controls visible and let the selected panel scroll independently. */
 .trade-sidebar {
   display: flex;
