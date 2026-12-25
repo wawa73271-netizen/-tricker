@@ -688,9 +688,14 @@ function App() {
         if (fixedDirection === "EVEN" || fixedDirection === "ODD") {
           evenOddDirectionLockRef.current = fixedDirection;
           evenOddStreakRef.current = { side: null, count: 0 };
-        } else {
+        } else if (fixedDirection === "OVER_4" || fixedDirection === "UNDER_5") {
           overUnderDirectionLockRef.current = fixedDirection;
           overUnderStreakRef.current = { side: null, count: 0 };
+        } else {
+          recordDecision({ title: "SWI stopped · Unsupported direction", detail: "SWI only accepts Even/Odd and Over/Under directions.", status: "BLOCK" });
+          stopSwi();
+          setAutoRunEnabled(false);
+          return;
         }
         setDisplayDirection(fixedDirection);
         setDisplayStreak({ side: null, count: 0 });
