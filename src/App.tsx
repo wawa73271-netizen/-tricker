@@ -934,7 +934,6 @@ function App() {
         const digit = extractFinalDigit(tick.quote);
         setLastQuote(tick.quote);
         setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
-        setRecentOverUnder(items => [...items, digit > 4 ? "O" : "U"].slice(-100));
         setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
         setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
         runtime.window.pushDigit(digit);
@@ -965,7 +964,6 @@ function App() {
           }
         }
         setRecentParity(digits.slice(-100).map(digit => digit % 2 === 0 ? "E" : "O"));
-        setRecentOverUnder(digits.slice(-100).map(digit => digit > 4 ? "O" : "U"));
         setRecentThreshold(digits.slice(-100).map(digit => digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"));
         setRecentMatch(digits.slice(-100).map(digit => digit === matchDigitRef.current ? "M" : "D"));
         const latest = history[history.length - 1];
@@ -1069,7 +1067,7 @@ function App() {
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
-    setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentOverUnder([]); setRecentMatch([]);
+    setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]);
     showRuntime(runtimeFor(symbol));
   };
   const parity = snapshot.evenOdd;
