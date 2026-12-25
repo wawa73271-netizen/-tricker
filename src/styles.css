@@ -386,7 +386,7 @@ body {
 .intel-parity-values>div:not(.intel-vs){display:flex;flex-direction:column;gap:3px}.intel-parity-values strong{font-size:25px;color:#1e3456}.intel-parity-values span{font-size:9px;letter-spacing:1px;font-weight:800;color:#8794a8}
 .intel-vs{font-size:9px;color:#a5afbd;font-weight:800}
 .intel-split-track{display:flex;height:9px;border-radius:10px;overflow:hidden;background:#f0f2f6;gap:2px}.intel-split-track i:first-child{background:#4779d0}.intel-split-track i:last-child{background:#d18b53}
-.intel-direction-value{font-size:30px;font-weight:900;margin:13px 0 0;color:#7a8798}.intel-direction-value.even{color:#3977d4}.intel-direction-value.odd{color:#c47a3e}
+.intel-direction-value{font-size:30px;font-weight:900;margin:13px 0 0;color:#7a8798}.intel-direction-value.even{color:#3977d4}.intel-direction-value.odd{color:#c47a3e}.intel-direction-value.waiting{color:#8793a5;font-size:24px;letter-spacing:.08em}
 .intel-streak{display:flex;justify-content:space-between;align-items:center;margin-top:13px;font-size:10px;color:#77849a}.intel-streak strong{font-size:15px;color:#233752}.intel-streak strong small{font-size:10px;color:#94a0b0}
 .intel-streak-track{display:flex;gap:4px;margin-top:7px;background:transparent}.intel-streak-track i{flex:1;border-radius:5px;background:#edf0f5}.intel-streak-track i.filled{background:#4b83d7}
 .intel-section-title{display:flex;justify-content:space-between;align-items:end;margin:4px 1px -8px}.intel-section-title h2{font-size:17px;margin:4px 0 0;color:#1c2d49}.intel-section-title>small{font-size:10px;color:#929daf}
