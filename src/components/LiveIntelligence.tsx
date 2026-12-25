@@ -89,8 +89,6 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
   });
   const greenBlue = isOverUnder ? getGreenBlueMomentum(values) : getParityGreenBlue(values);
   const pulse = values.slice(-40).map(value => isOverUnder ? (value > 4 ? "O" : "U") : (value % 2 === 0 ? "E" : "O"));
-  const green = greenBlue.green;
-  const blue = greenBlue.blue;
   const gbStatus = greenBlue.status;
   const strongVerdict = isOverUnder
     ? gbStatus === "COLLECTING" ? "COLLECTING 100 TICKS" : gbStatus === "CONFLICT" ? "CONFLICT · GREEN AND BLUE FAVOUR DIFFERENT SIDES" :
