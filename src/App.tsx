@@ -1050,6 +1050,13 @@ function App() {
         <div className="topbar-actions flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2"><span className="status" title={feedMessage}><i /> Market data{displayFeedStatus ? " · " + displayFeedStatus.replace("_", " ") : ""}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
       <nav className="main-tabs flex w-full min-w-0 flex-wrap items-stretch" aria-label="Main sections"><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "builder" ? "selected" : ""}`} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "analyzer" ? "selected" : ""}`} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "intelligence" ? "selected" : ""}`} onClick={() => setActiveTab("intelligence")}>Live Intelligence</button></nav>
+      {activeTab === "analyzer" && (
+      <section className="analyzer-toolbar flex w-full min-w-0 flex-wrap items-end gap-3 sm:gap-4">
+        <label>MARKET<select value={market} disabled={marketsLoading || markets.length === 0} onChange={(e) => changeMarket(e.target.value)}>{!market && <option value="">{marketsLoading ? "Discovering markets..." : "No markets available"}</option>}{markets.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
+        <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={windowSizeInput} onChange={e => setWindowSizeInput(e.target.value)} onBlur={() => changeWindowSize(Number(windowSizeInput))} onKeyDown={e => { if (e.key === "Enter") changeWindowSize(Number(windowSizeInput)); }}/></label>
+        <span className="analyzer-connection" title={marketDiscoveryError || feedMessage}>{marketsLoading ? "DISCOVERING MARKETS" : marketDiscoveryError ? "MARKET LIST ERROR" : (displayFeedStatus?.replace("_"," ") ?? "")}</span>
+      </section>
+      )}
       </div>
       {activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
         evenOddRunGenerationRef.current += 1;
@@ -1066,11 +1073,6 @@ function App() {
         setDigitComparisonSelection(null);
       }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} recentThreshold={recentOverUnder} direction={overUnderDirectionLockRef.current} streak={overUnderStreakRef.current} entryCount={executionSettings.entryMode === "AUTO" ? 4 : executionSettings.entryCount} entryMode={executionSettings.entryMode} events={decisionEvents} values={runtimeFor(market).window.values.slice()} /> : <>
 
-      <section className="analyzer-toolbar flex w-full min-w-0 flex-wrap items-end gap-3 sm:gap-4">
-        <label>MARKET<select value={market} disabled={marketsLoading || markets.length === 0} onChange={(e) => changeMarket(e.target.value)}>{!market && <option value="">{marketsLoading ? "Discovering markets..." : "No markets available"}</option>}{markets.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
-        <label>TICK WINDOW<input type="number" min="10" max="100000" step="10" value={windowSizeInput} onChange={e => setWindowSizeInput(e.target.value)} onBlur={() => changeWindowSize(Number(windowSizeInput))} onKeyDown={e => { if (e.key === "Enter") changeWindowSize(Number(windowSizeInput)); }}/></label>
-        <span className="analyzer-connection" title={marketDiscoveryError || feedMessage}>{marketsLoading ? "DISCOVERING MARKETS" : marketDiscoveryError ? "MARKET LIST ERROR" : (displayFeedStatus?.replace("_"," ") ?? "")}</span>
-      </section>
       <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{lastQuote}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
       <section className="analyzer-card digit-frequency">
         <div className="analyzer-heading"><div><small>DIGIT ANALYSIS</small><h2>Digit frequency</h2></div><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} ticks</span></div>
