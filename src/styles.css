@@ -1064,3 +1064,51 @@ html, body, #root, .app-layout, .workspace-main {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+
+/* Compact sticky header: visible navigation without consuming excessive height. */
+.app-sticky-header {
+  position: sticky; top: 0; z-index: 40;
+  width: 100%; min-width: 0; max-width: 100%;
+  padding: 6px 0 0; background: #080e19; isolation: isolate;
+}
+.app-sticky-header .topbar {
+  align-items: center; flex-wrap: nowrap; gap: 10px;
+  padding: 4px 0 8px; border-bottom: 0;
+}
+.app-sticky-header .brand { flex: 0 0 auto; gap: 8px; }
+.app-sticky-header .brand-mark { width: 34px; height: 34px; font-size: 18px; }
+.app-sticky-header .brand small { margin-top: 2px; font-size: 8px; }
+.app-sticky-header .topbar-actions {
+  flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; gap: 8px;
+  overflow-x: auto; overflow-y: hidden; white-space: nowrap;
+  scrollbar-width: thin; justify-content: flex-end;
+}
+.app-sticky-header .topbar-actions > * { flex: 0 0 auto; }
+.app-sticky-header .main-tabs {
+  display: flex; flex-wrap: nowrap; align-items: stretch; gap: 4px;
+  width: 100%; margin: 0; overflow-x: auto; overflow-y: hidden;
+  overscroll-behavior-inline: contain; scrollbar-width: thin;
+  background: #080e19; border: 0; border-bottom: 1px solid #26364b;
+}
+.app-sticky-header .main-tabs button {
+  flex: 0 0 auto; min-width: max-content; min-height: 38px;
+  padding: 8px 16px; white-space: nowrap; font-size: 12px;
+}
+@media (max-width: 760px) {
+  .app-sticky-header { padding-top: 4px; }
+  .app-sticky-header .topbar {
+    flex-wrap: wrap; align-items: center; gap: 5px 8px; padding: 2px 0 6px;
+  }
+  .app-sticky-header .topbar-actions {
+    flex: 1 1 100%; width: 100%; justify-content: flex-start; padding-bottom: 2px;
+  }
+  .app-sticky-header .main-tabs button {
+    min-width: max-content; min-height: 36px; padding: 7px 13px; font-size: 12px;
+  }
+}
+@media (max-width: 420px) {
+  .app-sticky-header .brand small { max-width: 180px; }
+  .app-sticky-header .topbar-actions { gap: 6px; }
+  .app-sticky-header .main-tabs button { padding: 7px 11px; }
+}
