@@ -1,6 +1,6 @@
 import type { ImbalanceSnapshot } from "../core/imbalance";
-import { getGreenBlueMomentum } from "../core/digit-strategies";
-import { getInitialParityLeader } from "../core/even-odd-intelligence";
+import { getGreenBlueMomentum, getOverUnderMomentum } from "../core/digit-strategies";
+import { getInitialParityLeader, hasAdaptiveParityReversal } from "../core/even-odd-intelligence";
 
 export type DecisionEvent = {
   id: number;
@@ -71,7 +71,14 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
   const readiness = Math.min(100, tickCount / Math.max(1, windowSize) * 100);
   const currentStatus = events[0];
   const parityAutoSide = getInitialParityLeader(values);
-  const autoSide = direction ?? (contractSide === "Both" ? parityAutoSide : null);
+  const overUnderAutoSide = snapshot.overUnder?.leader === "OVER_4" || snapshot.overUnder?.leader === "UNDER_5"
+    ? snapshot.overUnder.leader : null;
+  const parityAdaptiveSide = parityAutoSide && hasAdaptiveParityReversal(parityAutoSide, values)
+    ? (parityAutoSide === "EVEN" ? "ODD" : "EVEN") : parityAutoSide;
+  const overUnderAdaptiveSide = overUnderAutoSide && getOverUnderMomentum(values,
+    overUnderAutoSide === "OVER_4" ? "UNDER_5" : "OVER_4")?.gaining
+      ? (overUnderAutoSide === "OVER_4" ? "UNDER_5" : "OVER_4") : overUnderAutoSide;
+  const autoSide = direction ?? (contractSide === "Both" ? (isOverUnder ? overUnderAdaptiveSide : parityAdaptiveSide) : null);
   const manualSide = contractSide === "Both" ? null :
     isOverUnder ? (contractSide === "Over 4" ? "OVER_4" : "UNDER_5") :
       (contractSide === "Even" ? "EVEN" : "ODD");
