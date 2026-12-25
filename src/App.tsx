@@ -55,6 +55,8 @@ function createRuntime(windowSize = 1_000): Runtime {
 }
 function App() {
   const [activeTab, setActiveTab] = useState<"builder" | "analyzer" | "intelligence">("builder");
+  const [displayDirection, setDisplayDirection] = useState<string | null>(null);
+  const [displayStreak, setDisplayStreak] = useState<{ side: string | null; count: number }>({ side: null, count: 0 });
   const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, entryMode: "3", tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1, negativeEvTolerancePercent: 1 });
   const [executionMode, setExecutionMode] = useState<"FAST" | "NORMAL">("FAST");
   const executionModeRef = useRef<"FAST" | "NORMAL">("FAST");
@@ -560,6 +562,8 @@ function App() {
       selectedEntryCount = chosen.entryCount;
       overUnderDirectionLockRef.current = decision.lockedSide;
       overUnderStreakRef.current = decision.streak;
+      setDisplayDirection(decision.lockedSide);
+      setDisplayStreak(decision.streak);
       if (decision.lockedSide && decision.lockedSide !== previousDirection) recordDecision({
         title: "Over/Under direction updated",
         detail: "The automatic direction changed after the opposite side showed confirmed 20/30/40 momentum and newest-20 acceleration.",
@@ -637,6 +641,8 @@ function App() {
       selectedEntryCount = chosen.entryCount;
       evenOddDirectionLockRef.current = decision.lockedSide;
       evenOddStreakRef.current = decision.streak;
+      setDisplayDirection(decision.lockedSide);
+      setDisplayStreak(decision.streak);
       if (decision.lockedSide && decision.lockedSide !== previousDirection) recordDecision({ title: "Direction updated", detail: "Automatic direction changed to " + decision.lockedSide + " after the adaptive reversal check.", status: "INFO", metrics: ["20/30/40 momentum agreement + newest 20 acceleration", "50-tick context cannot veto", "1,000-tick context retained"] });
       if (decision.streak.count > 0 && decision.streak.count <= (settings.entryMode === "AUTO" ? 4 : selectedEntryCount) && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryMode, "Latest digit: " + digit] });
       const returnedToLockedSide = previousDirection && previousStreak.side !== null &&
@@ -926,10 +932,10 @@ function App() {
           const settings = executionSettingsRef.current;
           if (settings.tradeType === "Digits" && settings.digitContract === "Over / Under" && !overUnderDirectionLockRef.current && settings.contractSide === "Both") {
             const leader = runtime.window.snapshot().overUnder?.leader;
-            if (leader === "OVER_4" || leader === "UNDER_5") overUnderDirectionLockRef.current = leader;
+            if (leader === "OVER_4" || leader === "UNDER_5") { overUnderDirectionLockRef.current = leader; setDisplayDirection(leader); }
           } else if (settings.tradeType === "Digits" && settings.digitContract === "Even / Odd" && !evenOddDirectionLockRef.current && settings.contractSide === "Both") {
             const leader = getInitialParityLeader(runtime.window.values);
-            if (leader) evenOddDirectionLockRef.current = leader;
+            if (leader) { evenOddDirectionLockRef.current = leader; setDisplayDirection(leader); }
           }
         }
         setRecentParity(digits.slice(-100).map(digit => digit % 2 === 0 ? "E" : "O"));
@@ -969,6 +975,8 @@ function App() {
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
     overUnderStreakRef.current = { side: null, count: 0 };
+    setDisplayDirection(null);
+    setDisplayStreak({ side: null, count: 0 });
     runProfitRef.current = 0;
     digitComparisonSelectionRef.current = null;
     digitComparisonScanStartedRef.current = false;
@@ -993,6 +1001,9 @@ function App() {
         if (leader) evenOddDirectionLockRef.current = leader;
       }
     }
+    const initialDirection = settings.tradeType !== "Digits" ? null : settings.digitContract === "Over / Under" ? overUnderDirectionLockRef.current : settings.digitContract === "Even / Odd" ? evenOddDirectionLockRef.current : null;
+    setDisplayDirection(initialDirection);
+    setDisplayStreak({ side: null, count: 0 });
     updatePurchaseControl(false, true);
     connectFeed();
     if (settings.tradeType === "Digits" && settings.digitContract === "Matches / Differs") {
@@ -1072,7 +1083,7 @@ function App() {
         digitComparisonScanStartedRef.current = false;
         digitComparisonPurchaseStartedRef.current = false;
         setDigitComparisonSelection(null);
-      }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} recentThreshold={recentOverUnder} direction={overUnderDirectionLockRef.current} streak={overUnderStreakRef.current} entryCount={executionSettings.entryMode === "AUTO" ? 4 : executionSettings.entryCount} entryMode={executionSettings.entryMode} events={decisionEvents} values={runtimeFor(market).window.values.slice()} /> : <>
+      }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} recentThreshold={recentOverUnder} direction={displayDirection} streak={displayStreak} entryCount={executionSettings.entryMode === "AUTO" ? 4 : executionSettings.entryCount} entryMode={executionSettings.entryMode} events={decisionEvents} values={runtimeFor(market).window.values.slice()} /> : <>
 
       <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{lastQuote}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
       <section className="analyzer-card digit-frequency">
