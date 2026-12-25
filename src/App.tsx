@@ -513,9 +513,44 @@ function App() {
 
   const considerEntry = (digit: number, runtime: Runtime) => {
     if (!feedHealthyRef.current || (!runningRef.current && !swiEnabledRef.current) || pausedRef.current) return;
-    if (swiEnabledRef.current && swiEntryReadyRef.current) return;
-    // SWI shares the selected Even/Odd or Over/Under entry evaluator; its batch loop owns purchases.
     const settings = executionSettingsRef.current;
+    // During SWI, the four short parity windows may change the active side.
+    // A change re-arms the configured opposite-streak/return-touch trigger.
+    if (swiEnabledRef.current && settings.digitContract === "Even / Odd") {
+      const values = runtime.window.values;
+      if (values.length >= 30) {
+        const windows = [15, 20, 25, 30];
+        let evenVotes = 0;
+        let oddVotes = 0;
+        for (const size of windows) {
+          const sample = values.slice(-size);
+          const evenShare = sample.filter(value => value % 2 === 0).length / size;
+          if (evenShare > 0.5) evenVotes += 1;
+          else if (evenShare < 0.5) oddVotes += 1;
+        }
+        const shiftedSide: DigitSide | null = evenVotes >= 3 ? "EVEN" : oddVotes >= 3 ? "ODD" : null;
+        if (shiftedSide && shiftedSide !== swiDirectionRef.current) {
+          const previousSide = swiDirectionRef.current;
+          swiDirectionRef.current = shiftedSide;
+          swiEntryReadyRef.current = false;
+          evenOddDirectionLockRef.current = shiftedSide;
+          evenOddStreakRef.current = { side: null, count: 0 };
+          setDisplayDirection(shiftedSide);
+          setDisplayStreak({ side: null, count: 0 });
+          recordDecision({
+            title: "SWI parity direction shifted",
+            detail: "The 15/20/25/30-tick windows reached 3-of-4 agreement for " + shiftedSide + " (previous direction: " + (previousSide ?? "unselected") + "). SWI is waiting for the configured opposite-streak then return-touch trigger before trading the new side.",
+            status: "INFO",
+            metrics: ["15/20/25/30 windows", "3 of 4 windows required", "New-side entry trigger re-armed"],
+          });
+          setAccountNotice("SWI direction shifted to " + shiftedSide + " · Waiting for the configured entry trigger before the next batch.");
+        }
+      }
+      if (swiEntryReadyRef.current) return;
+    } else if (swiEnabledRef.current && swiEntryReadyRef.current) {
+      return;
+    }
+    // SWI shares the selected Even/Odd or Over/Under entry evaluator; its batch loop owns purchases.
     if (settings.tradeType !== "Digits" || !["Even / Odd", "Over / Under", "Matches / Differs"].includes(settings.digitContract)) {
       if (!unsupportedModeNoticeRef.current) {
         unsupportedModeNoticeRef.current = true;
@@ -621,7 +656,9 @@ function App() {
       if (!decision.shouldBuy || !decision.lockedSide) return;
       lockedSide = decision.lockedSide;
     } else {
-      const selectedSide: DigitSide | null = settings.contractSide === "Even" ? "EVEN" : settings.contractSide === "Odd" ? "ODD" : null;
+      const selectedSide: DigitSide | null = swiEnabledRef.current
+        ? (swiDirectionRef.current === "EVEN" || swiDirectionRef.current === "ODD" ? swiDirectionRef.current : null)
+        : settings.contractSide === "Even" ? "EVEN" : settings.contractSide === "Odd" ? "ODD" : null;
       if (!["Both", "Even", "Odd"].includes(settings.contractSide)) return;
       const previousDirection = evenOddDirectionLockRef.current;
       const previousStreak = evenOddStreakRef.current;
@@ -862,13 +899,17 @@ function App() {
       const startingBalance = swiStartingBalanceRef.current;
       if (startingBalance === null || !Number.isFinite(startingBalance)) throw new Error("Starting account balance is unavailable.");
       setAccountNotice("SWI ON · Waiting for the selected " + settings.entryMode + " opposite-streak then return-touch entry. " + quantity + " purchases per batch · " + initialRuns + " initial batches.");
-      while (swiEnabledRef.current && generation === swiGenerationRef.current && !swiEntryReadyRef.current) await new Promise(resolve => window.setTimeout(resolve, 100));
-      if (!swiEnabledRef.current || generation !== swiGenerationRef.current) return;
-      const side = swiDirectionRef.current;
-      if (!side) throw new Error("Entry trigger qualified without a selected direction.");
-      const label = side === "OVER_4" ? "Over 4" : side === "UNDER_5" ? "Under 5" : side === "EVEN" ? "Even" : "Odd";
       let completedInitialRuns = 0;
       while (swiEnabledRef.current && generation === swiGenerationRef.current) {
+        // If the short-window parity monitor changes direction during a batch,
+        // wait here until the new direction's entry trigger qualifies.
+        while (swiEnabledRef.current && generation === swiGenerationRef.current && !swiEntryReadyRef.current) {
+          await new Promise(resolve => window.setTimeout(resolve, 100));
+        }
+        if (!swiEnabledRef.current || generation !== swiGenerationRef.current) break;
+        const side = swiDirectionRef.current;
+        if (!side) throw new Error("Entry trigger qualified without a selected direction.");
+        const label = side === "OVER_4" ? "Over 4" : side === "UNDER_5" ? "Under 5" : side === "EVEN" ? "Even" : "Odd";
         const client = tradingRef.current;
         if (!client || tradingStatusRef.current !== "CONNECTED") throw new Error("Trading session is not connected. No replacement batch was sent.");
         if (!feedHealthyRef.current) { await new Promise(resolve => window.setTimeout(resolve, 250)); continue; }
