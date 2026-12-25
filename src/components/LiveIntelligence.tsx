@@ -84,7 +84,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
     const firstCount = sample.filter(value => isOverUnder ? value > 4 : value % 2 === 0).length;
     const firstShare = sample.length ? firstCount / sample.length * 100 : 0;
     const secondShare = 100 - firstShare;
-    const leader = firstShare > 50 ? firstKey : secondShare > 50 ? secondKey : "BALANCED";
+    const leader = firstShare > 50 ? (isOverUnder ? "OVER_4" : "EVEN") : secondShare > 50 ? (isOverUnder ? "UNDER_5" : "ODD") : "BALANCED";
     return { size, firstShare, secondShare, leader, ready: sample.length === size };
   });
   const greenBlue = isOverUnder ? getGreenBlueMomentum(values) : getParityGreenBlue(values);
