@@ -24,6 +24,7 @@ type ExecutionSettings = {
   contractSide: string;
   comparisonDigit: number;
   purchasesPerSignal: number;
+  swiRuns: 3 | 4;
   negativeEvTolerancePercent: number;
 };
 type TradeStats = {
@@ -57,7 +58,7 @@ function App() {
   const [activeTab, setActiveTab] = useState<"builder" | "analyzer" | "intelligence">("builder");
   const [displayDirection, setDisplayDirection] = useState<string | null>(null);
   const [displayStreak, setDisplayStreak] = useState<{ side: string | null; count: number }>({ side: null, count: 0 });
-  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, entryMode: "3", tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1, negativeEvTolerancePercent: 1 });
+  const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, entryMode: "3", tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1, swiRuns: 3, negativeEvTolerancePercent: 1 });
   const [executionMode, setExecutionMode] = useState<"FAST" | "NORMAL">("FAST");
   const executionModeRef = useRef<"FAST" | "NORMAL">("FAST");
   executionModeRef.current = executionMode;
@@ -72,6 +73,10 @@ function App() {
   const swiGenerationRef = useRef(0);
   const swiDirectionRef = useRef<TradeSide | null>(null);
   const swiBatchLoopRunningRef = useRef(false);
+  const swiEntryReadyRef = useRef(false);
+  const swiEntryCountRef = useRef<2 | 3 | 4>(3);
+  const swiStartingBalanceRef = useRef<number | null>(null);
+  const balanceRef = useRef<number | null>(null);
   const lastDigitRef = useRef<number | null>(null);
   const swiContractIdsRef = useRef(new Set<number>());
   const manualPurchasePendingRef = useRef(false);
@@ -156,7 +161,7 @@ function App() {
         setTradingStatus(status);
         if (message) setAccountNotice(message);
       },
-      onBalance: (value, currency) => setAccountBalance({ value, currency }),
+      onBalance: (value, currency) => { balanceRef.current = value; setAccountBalance({ value, currency }); },
       onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source }) => {
         if (source === "MANUAL") manualContractIdsRef.current.add(contractId);
         if (source === "SWI") swiContractIdsRef.current.add(contractId);
@@ -509,8 +514,7 @@ function App() {
 
   const considerEntry = (digit: number, runtime: Runtime) => {
     if (!feedHealthyRef.current || (!runningRef.current && !swiEnabledRef.current) || pausedRef.current) return;
-    // SWI has its own direct batch loop; never also submit signal-triggered buys.
-    if (swiEnabledRef.current) return;
+    // SWI shares the selected Even/Odd or Over/Under entry evaluator; its batch loop owns purchases.
     const settings = executionSettingsRef.current;
     if (settings.tradeType !== "Digits" || !["Even / Odd", "Over / Under", "Matches / Differs"].includes(settings.digitContract)) {
       if (!unsupportedModeNoticeRef.current) {
@@ -668,6 +672,13 @@ function App() {
     }
     unsupportedModeNoticeRef.current = false;
     if (!lockedSide) return;
+    if (swiEnabledRef.current) {
+      swiDirectionRef.current = lockedSide;
+      swiEntryCountRef.current = selectedEntryCount;
+      swiEntryReadyRef.current = true;
+      setAccountNotice("SWI · Entry trigger qualified for " + (lockedSide === "EVEN" ? "Even" : lockedSide === "ODD" ? "Odd" : lockedSide === "OVER_4" ? "Over 4" : "Under 5") + ". Preparing the first batch.");
+      return;
+    }
     if (!isOverUnder) {
       if (evenOddPurchasePendingRef.current) return;
       const client = tradingRef.current;
@@ -841,57 +852,71 @@ function App() {
   };
 
   const runSwiBatches = async (generation: number, runtime: Runtime, settings: ExecutionSettings) => {
-    // If SWI is switched off and back on during an in-flight batch, let the
-    // previous batch finish submitting before the new generation takes over.
-    while (swiBatchLoopRunningRef.current && swiEnabledRef.current && generation === swiGenerationRef.current) {
-      await new Promise(resolve => window.setTimeout(resolve, 25));
-    }
+    while (swiBatchLoopRunningRef.current && swiEnabledRef.current && generation === swiGenerationRef.current) await new Promise(resolve => window.setTimeout(resolve, 25));
     if (!swiEnabledRef.current || generation !== swiGenerationRef.current) return;
     swiBatchLoopRunningRef.current = true;
     try {
+      const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
+      const initialRuns = settings.swiRuns === 4 ? 4 : 3;
+      const startingBalance = swiStartingBalanceRef.current;
+      if (startingBalance === null || !Number.isFinite(startingBalance)) throw new Error("Starting account balance is unavailable.");
+      setAccountNotice("SWI ON · Waiting for the selected " + settings.entryMode + " opposite-streak then return-touch entry. " + quantity + " purchases per batch · " + initialRuns + " initial batches.");
+      while (swiEnabledRef.current && generation === swiGenerationRef.current && !swiEntryReadyRef.current) await new Promise(resolve => window.setTimeout(resolve, 100));
+      if (!swiEnabledRef.current || generation !== swiGenerationRef.current) return;
+      const side = swiDirectionRef.current;
+      if (!side) throw new Error("Entry trigger qualified without a selected direction.");
+      const label = side === "OVER_4" ? "Over 4" : side === "UNDER_5" ? "Under 5" : side === "EVEN" ? "Even" : "Odd";
+      let completedInitialRuns = 0;
       while (swiEnabledRef.current && generation === swiGenerationRef.current) {
         const client = tradingRef.current;
-        if (!client || tradingStatusRef.current !== "CONNECTED") {
-          stopSwi();
-          setAutoRunEnabled(false);
-          setAccountNotice("SWI stopped · Your Deriv trading session is not connected.");
+        if (!client || tradingStatusRef.current !== "CONNECTED") throw new Error("Trading session is not connected. No replacement batch was sent.");
+        if (!feedHealthyRef.current) { await new Promise(resolve => window.setTimeout(resolve, 250)); continue; }
+        setPendingPurchaseRequests(previous => previous + quantity);
+        const results = await Promise.allSettled(Array.from({ length: quantity }, async (_, index) => {
+          try {
+            if (side === "EVEN" || side === "ODD") {
+              const sample = runtime.window.values.slice(-1_000);
+              const quotes = await client.rankEvenOddQuotes(settings.stake, market, sample, swiEntryCountRef.current, [side as DigitSide]);
+              const quote = quotes[0];
+              const allowedNegative = settings.stake * (settings.negativeEvTolerancePercent / 100);
+              if (!quote || quote.expectedProfit < -allowedNegative) throw new Error("Even/Odd quote failed the existing historical probability and configured expected-net check.");
+              return await client.buyEvenOddFromQuote(quote, "SWI");
+            }
+            return await client.buyOverUnder(side as OverUnderSide, settings.stake, market, "SWI");
+          } catch (error) {
+            setAccountNotice("SWI " + label + " purchase " + (index + 1) + "/" + quantity + " failed. No automatic retry will be made.");
+            throw error;
+          } finally { setPendingPurchaseRequests(previous => Math.max(0, previous - 1)); }
+        }));
+        const ids = results.filter((item): item is PromiseFulfilledResult<number> => item.status === "fulfilled").map(item => item.value);
+        if (ids.length !== quantity) {
+          if (ids.length) await Promise.all(ids.map(id => client.waitForContractSettlement(id)));
+          throw new Error("Only " + ids.length + "/" + quantity + " purchases were confirmed. Check Transactions before restarting to avoid duplicates.");
+        }
+        setAccountNotice("SWI · " + label + " batch confirmed (" + quantity + "). Waiting for every contract to settle.");
+        await Promise.all(ids.map(id => client.waitForContractSettlement(id)));
+        if (!swiEnabledRef.current || generation !== swiGenerationRef.current) break;
+        if (completedInitialRuns < initialRuns) completedInitialRuns += 1;
+        await new Promise(resolve => window.setTimeout(resolve, 350));
+        const currentBalance = balanceRef.current;
+        if (currentBalance === null || !Number.isFinite(currentBalance)) throw new Error("Current balance could not be verified after settlement.");
+        const drawdown = startingBalance - currentBalance;
+        if (settings.lossLimit > 0 && drawdown >= settings.lossLimit) {
+          stopSwi(); setAutoRunEnabled(false);
+          setAccountNotice("SWI stopped · Loss limit reached. Balance drawdown: " + drawdown.toFixed(2) + ".");
           break;
         }
-        let side = swiDirectionRef.current;
-        if (!side) {
-          side = resolveSwiDirection(settings, runtime);
-          if (side) swiDirectionRef.current = side;
-          else {
-            // Both retains the Bot Builder's existing 1,000-tick leader rule.
-            await new Promise(resolve => window.setTimeout(resolve, 100));
-            continue;
-          }
+        if (completedInitialRuns >= initialRuns && currentBalance >= startingBalance) {
+          stopSwi(); setAutoRunEnabled(false);
+          setAccountNotice("SWI complete · " + completedInitialRuns + " initial batches finished and starting balance restored.");
+          break;
         }
-        const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
-        const label = side === "OVER_4" ? "Over 4" : side === "UNDER_5" ? "Under 5" : side === "EVEN" ? "Even" : "Odd";
-        setPendingPurchaseRequests(previous => previous + quantity);
-        let accepted = 0;
-        const requests = Array.from({ length: quantity }, async (_, index) => {
-          try {
-            if (side === "OVER_4" || side === "UNDER_5") await client.buyOverUnder(side, settings.stake, market, "SWI");
-            else await client.buyEvenOdd(side as DigitSide, settings.stake, market, "SWI");
-            accepted += 1;
-          } catch (error) {
-            const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
-            setAccountNotice("SWI " + label + " purchase " + (index + 1) + "/" + quantity + " failed: " + message);
-          } finally {
-            setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
-          }
-        });
-        // Wait for every buy request in this batch to finish submission/acknowledgement,
-        // not for any contract to settle. Contract monitoring remains independent.
-        await Promise.all(requests);
-        if (!swiEnabledRef.current || generation !== swiGenerationRef.current) break;
-        setAccountNotice("SWI · " + accepted + "/" + quantity + " " + label + " purchase(s) accepted. Sending the next batch immediately.");
+        setAccountNotice("SWI · " + (completedInitialRuns < initialRuns ? "Initial batch " + (completedInitialRuns + 1) + " of " + initialRuns : "Recovery batch") + " · previous batch settled. Sending next batch.");
       }
-    } finally {
-      swiBatchLoopRunningRef.current = false;
-    }
+    } catch (error) {
+      stopSwi(); setAutoRunEnabled(false);
+      setAccountNotice("SWI stopped safely · " + (error instanceof Error ? error.message : "Batch execution failed.") + " No automatic retry was made.");
+    } finally { swiBatchLoopRunningRef.current = false; }
   };
 
   const connectFeed = () => {
@@ -1127,7 +1152,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI currently uses the Bot Builder Digits · Even/Odd or Over/Under strategy."); } else { const runtime = runtimeFor(market); const settings = { ...executionSettingsRef.current }; swiDirectionRef.current = resolveSwiDirection(settings, runtime); swiGenerationRef.current += 1; const generation = swiGenerationRef.current; swiEnabledRef.current = true; setAutoRunEnabled(true); setAccountNotice("SWI ON · " + settings.digitContract + " · " + settings.contractSide + " · stake " + settings.stake + " · " + settings.purchasesPerSignal + " purchase(s) per batch. Sending the first batch immediately."); connectFeed(); void runSwiBatches(generation, runtime, settings); } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
+    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI supports only Bot Builder Digits · Even/Odd and Over/Under."); } else if (accountBalance === null || !Number.isFinite(accountBalance.value)) { setAccountNotice("SWI cannot start until your Deriv account balance is available."); } else { const runtime = runtimeFor(market); const settings = { ...executionSettingsRef.current }; if (runtime.window.values.length < 1000) { setAccountNotice("SWI is waiting for the complete 1,000-tick market sample before evaluating the entry trigger."); } else { swiDirectionRef.current = resolveSwiDirection(settings, runtime); swiEntryReadyRef.current = false; swiStartingBalanceRef.current = accountBalance.value; balanceRef.current = accountBalance.value; evenOddDirectionLockRef.current = null; evenOddStreakRef.current = { side: null, count: 0 }; overUnderDirectionLockRef.current = null; overUnderStreakRef.current = { side: null, count: 0 }; pausedRef.current = false; swiGenerationRef.current += 1; const generation = swiGenerationRef.current; swiEnabledRef.current = true; setAutoRunEnabled(true); connectFeed(); void runSwiBatches(generation, runtime, settings); } } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
     </div>
   );
 }
@@ -1143,6 +1168,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
   const [target,setTarget] = useState(String(initialSettings.profitTarget));
   const [stopLoss,setStopLoss] = useState(String(initialSettings.lossLimit));
   const [purchasesPerSignal,setPurchasesPerSignal] = useState(String(initialSettings.purchasesPerSignal));
+  const [swiRuns,setSwiRuns] = useState(String(initialSettings.swiRuns));
   const [negativeEvTolerancePercent,setNegativeEvTolerancePercent] = useState(String(initialSettings.negativeEvTolerancePercent));
   const [entryRule,setEntryRule] = useState(initialSettings.entryMode === "AUTO" ? "AUTO" : initialSettings.entryMode === "2" ? "2 consecutive opposite results (confirmed by 10/50-tick trend)" : initialSettings.entryMode === "4" ? "4 consecutive opposite results" : "3 consecutive opposite results");
   const [sellRule,setSellRule] = useState("At contract expiry");
@@ -1181,6 +1207,8 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
           <label>Profit target (USD) <input type="number" min="0" step="0.01" value={target} onChange={e=>{setTarget(e.target.value);setSaved(false)}} /></label>
           <label>Loss limit (USD) <input type="number" min="0" step="0.01" value={stopLoss} onChange={e=>{setStopLoss(e.target.value);setSaved(false)}} /></label>
           <label>Purchases per signal <select value={purchasesPerSignal} onChange={e=>{setPurchasesPerSignal(e.target.value);setSaved(false)}}>{[1,2,3,4,5,7,10,15,20].map(value=><option key={value} value={value}>{value} {value===1?"purchase":"purchases"}</option>)}</select></label>
+          <label>SWI runs <select value={swiRuns} onChange={e=>{setSwiRuns(e.target.value);setSaved(false)}}><option value="3">3 initial batches</option><option value="4">4 initial batches</option></select></label>
+          <p className="builder-help">SWI runs are the number of initial batches, not individual contracts. Example: 4 purchases per signal × 3 SWI runs = 12 initial contracts. SWI waits for all contracts in each batch to settle before sending the next batch. If balance is still below its starting level after the initial runs, recovery batches continue until balance is restored or the Loss limit is reached.</p>
           {digitContract === "Even / Odd" && <label>Allowed negative expected net (% of stake) <input type="number" min="0" max="100" step="0.1" value={negativeEvTolerancePercent} onChange={e=>{setNegativeEvTolerancePercent(e.target.value);setSaved(false)}} /></label>}
           {digitContract === "Even / Odd" && <p className="builder-help">Default: 1.0%. A quote slightly below estimated break-even may proceed within this allowance. A quote beyond it is blocked. This setting does not create an edge or guarantee profit; it controls how much estimated negative net you are willing to tolerate per contract.</p>}
           <p className="builder-help">This quantity is used for each purchase batch. FAST dispatches all purchases independently; NORMAL waits for each contract to settle before the next purchase. For Matches/Differs, the selected side and digit are priced on Run and this batch is sent immediately once a positive expected-value quote is found. Each contract is confirmed and tracked individually.</p>
@@ -1192,7 +1220,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>Any future live trading mode must respect account permissions, available balance and the loss limit.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div><div className="builder-rule"><b>Digit Matches / Differs</b><p>Track how often the selected digit appears. Matches uses DIGITMATCH; Differs uses DIGITDIFF; both send the selected digit as the Deriv barrier.</p></div></article>}
       {section==="Utility" && <article className="builder-card wide-card"><h3>Utility</h3><div className="builder-rule"><b>Reset setup</b><p>Restore the recommended starting values for the Even / Odd strategy.</p><button className="builder-action" onClick={quickStrategy}>Reset to quick strategy</button></div></article>}
-      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);const negativeEvToleranceValue=Number(negativeEvTolerancePercent);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0||!Number.isFinite(negativeEvToleranceValue)||negativeEvToleranceValue<0||negativeEvToleranceValue>100)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryMode: "AUTO" | "2" | "3" | "4" = entryRule === "AUTO" ? "AUTO" : entryRule.startsWith("2") ? "2" : entryRule.startsWith("4") ? "4" : "3";const entryCount:2|3|4=entryMode === "AUTO" ? 2 : Number(entryMode) as 2|3|4;const comparisonDigitValue=matchDigit;if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,entryMode,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity,negativeEvTolerancePercent:negativeEvToleranceValue});setSaved(true);}}>Save setup</button></div>
+      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);const negativeEvToleranceValue=Number(negativeEvTolerancePercent);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0||!Number.isFinite(negativeEvToleranceValue)||negativeEvToleranceValue<0||negativeEvToleranceValue>100)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryMode: "AUTO" | "2" | "3" | "4" = entryRule === "AUTO" ? "AUTO" : entryRule.startsWith("2") ? "2" : entryRule.startsWith("4") ? "4" : "3";const entryCount:2|3|4=entryMode === "AUTO" ? 2 : Number(entryMode) as 2|3|4;const comparisonDigitValue=matchDigit;if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,entryMode,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity,swiRuns:(Number(swiRuns)===4?4:3),negativeEvTolerancePercent:negativeEvToleranceValue});setSaved(true);}}>Save setup</button></div>
     </div>
   </section>;
 }
