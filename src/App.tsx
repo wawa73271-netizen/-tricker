@@ -513,6 +513,7 @@ function App() {
 
   const considerEntry = (digit: number, runtime: Runtime) => {
     if (!feedHealthyRef.current || (!runningRef.current && !swiEnabledRef.current) || pausedRef.current) return;
+    const settings = executionSettingsRef.current;
     if (swiEnabledRef.current && swiEntryReadyRef.current) return;
     // SWI shares the selected Even/Odd or Over/Under entry evaluator; its batch loop owns purchases.
 
