@@ -514,6 +514,7 @@ function App() {
 
   const considerEntry = (digit: number, runtime: Runtime) => {
     if (!feedHealthyRef.current || (!runningRef.current && !swiEnabledRef.current) || pausedRef.current) return;
+    if (swiEnabledRef.current && swiEntryReadyRef.current) return;
     // SWI shares the selected Even/Odd or Over/Under entry evaluator; its batch loop owns purchases.
     const settings = executionSettingsRef.current;
     if (settings.tradeType !== "Digits" || !["Even / Odd", "Over / Under", "Matches / Differs"].includes(settings.digitContract)) {
@@ -832,6 +833,7 @@ function App() {
     swiEnabledRef.current = false;
     swiGenerationRef.current += 1;
     swiDirectionRef.current = null;
+    swiEntryReadyRef.current = false;
   };
 
   const resolveSwiDirection = (settings: ExecutionSettings, runtime: Runtime): TradeSide | null => {
@@ -852,7 +854,7 @@ function App() {
   };
 
   const runSwiBatches = async (generation: number, runtime: Runtime, settings: ExecutionSettings) => {
-    while (swiBatchLoopRunningRef.current && swiEnabledRef.current && generation === swiGenerationRef.current) await new Promise(resolve => window.setTimeout(resolve, 25));
+    while (swiBatchLoopRunningRef.current) await new Promise(resolve => window.setTimeout(resolve, 25));
     if (!swiEnabledRef.current || generation !== swiGenerationRef.current) return;
     swiBatchLoopRunningRef.current = true;
     try {
