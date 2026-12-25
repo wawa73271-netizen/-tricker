@@ -1058,6 +1058,7 @@ function App() {
       </section>
       )}
       </div>
+      <div className={`app-sticky-header-spacer ${activeTab === "analyzer" ? "has-analyzer-toolbar" : ""}`} aria-hidden="true" />
       {activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
         evenOddRunGenerationRef.current += 1;
         evenOddPurchasePendingRef.current = false;
