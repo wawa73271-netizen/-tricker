@@ -1114,7 +1114,7 @@ function App() {
         digitComparisonScanStartedRef.current = false;
         digitComparisonPurchaseStartedRef.current = false;
         setDigitComparisonSelection(null);
-      }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} recentThreshold={recentOverUnder} direction={displayDirection} streak={displayStreak} entryCount={executionSettings.entryMode === "AUTO" ? 4 : executionSettings.entryCount} entryMode={executionSettings.entryMode} events={decisionEvents} values={runtimeFor(market).window.values.slice()} /> : <>
+      }} /> : activeTab === "intelligence" ? <LiveIntelligence market={market} feedStatus={displayFeedStatus ?? "WAITING"} running={runActive} paused={paused} tickCount={tickCount} windowSize={windowSize} lastDigit={lastDigit} snapshot={snapshot} direction={displayDirection} streak={displayStreak} entryCount={executionSettings.entryMode === "AUTO" ? 4 : executionSettings.entryCount} entryMode={executionSettings.entryMode} events={decisionEvents} values={runtimeFor(market).window.values.slice()} digitContract={executionSettings.digitContract} contractSide={executionSettings.contractSide} /> : <>
 
       <section className="price-ticker"><div><small>LIVE PRICE</small><strong>{lastQuote}</strong></div><div className="ticker-digit"><small>LATEST DIGIT</small><strong>{lastDigit ?? "—"}</strong></div></section>
       <section className="analyzer-card digit-frequency">
