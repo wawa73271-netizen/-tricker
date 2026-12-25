@@ -1,6 +1,6 @@
 import type { ImbalanceSnapshot } from "../core/imbalance";
 import { getGreenBlueMomentum } from "../core/digit-strategies";
-import { getInitialParityLeader, getParityMomentum } from "../core/even-odd-intelligence";
+import { getInitialParityLeader } from "../core/even-odd-intelligence";
 
 export type DecisionEvent = {
   id: number;
@@ -63,11 +63,11 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
   const strategyLabel = isOverUnder ? "OVER / UNDER" : "EVEN / ODD";
   const firstLabel = isOverUnder ? "OVER 4" : "EVEN";
   const secondLabel = isOverUnder ? "UNDER 5" : "ODD";
-  const firstKey = isOverUnder ? "OVER_4" : "EVEN";
-  const secondKey = isOverUnder ? "UNDER_5" : "ODD";
   const stats = isOverUnder ? snapshot.overUnder : snapshot.evenOdd;
-  const firstPercent = stats?.percentages[firstKey as keyof typeof stats.percentages] ?? 0;
-  const secondPercent = stats?.percentages[secondKey as keyof typeof stats.percentages] ?? 0;
+  const firstPercent = isOverUnder ? (snapshot.overUnder?.percentages.OVER_4 ?? 0) : (snapshot.evenOdd?.percentages.EVEN ?? 0);
+  const secondPercent = isOverUnder ? (snapshot.overUnder?.percentages.UNDER_5 ?? 0) : (snapshot.evenOdd?.percentages.ODD ?? 0);
+  const firstCount = isOverUnder ? snapshot.overUnder?.counts.OVER_4 : snapshot.evenOdd?.counts.EVEN;
+  const secondCount = isOverUnder ? snapshot.overUnder?.counts.UNDER_5 : snapshot.evenOdd?.counts.ODD;
   const readiness = Math.min(100, tickCount / Math.max(1, windowSize) * 100);
   const currentStatus = events[0];
   const parityAutoSide = getInitialParityLeader(values);
@@ -114,9 +114,9 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
       </section>
       <section className="intel-card intel-threshold-card">
         <div className="intel-card-head"><span>{strategyLabel} BALANCE</span><b>{windowSize.toLocaleString()} TICK CONTEXT</b></div>
-        <div className="intel-parity-values"><div><strong>{pct(stats?.percentages[firstKey as keyof typeof stats.percentages])}</strong><span>{firstLabel}</span></div><div className="intel-vs">VS</div><div><strong>{pct(stats?.percentages[secondKey as keyof typeof stats.percentages])}</strong><span>{secondLabel}</span></div></div>
+        <div className="intel-parity-values"><div><strong>{pct(firstPercent)}</strong><span>{firstLabel}</span></div><div className="intel-vs">VS</div><div><strong>{pct(secondPercent)}</strong><span>{secondLabel}</span></div></div>
         <div className="intel-split-track"><i style={{width: firstPercent + "%"}}/><i style={{width: secondPercent + "%"}}/></div>
-        <div className="intel-muted">{stats ? stats.counts[firstKey as keyof typeof stats.counts] + " " + firstLabel + " · " + stats.counts[secondKey as keyof typeof stats.counts] + " " + secondLabel : "Waiting for complete sample"}</div>
+        <div className="intel-muted">{stats ? firstCount + " " + firstLabel + " · " + secondCount + " " + secondLabel : "Waiting for complete sample"}</div>
       </section>
       <section className="intel-card intel-direction-card">
         <div className="intel-card-head"><span>ACTIVE DIRECTION</span><b>{contractSide === "Both" ? "AUTO" : "MANUAL"}</b></div>
@@ -127,8 +127,8 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
       </section>
     </div>
     <div className="intel-section-title"><div><span>{strategyLabel} MOMENTUM</span><h2>{firstLabel} vs {secondLabel} evidence</h2></div><small>Live rolling calculations</small></div>
-    <div className="intel-window-grid !grid min-w-0 !grid-cols-1 gap-3 sm:!grid-cols-2 xl:!grid-cols-3">{windows.map(window => <section className="intel-card intel-window-card min-w-0" key={window.size}><div className="intel-card-head"><span>{window.size}-TICK WINDOW</span><b>{window.ready ? "LIVE" : "COLLECTING"}</b></div><div className="intel-window-values" + (window.ready ? " has-signal" : "")>
-        <strong className="even-text"><span className={"intel-window-signal even" + (window.leader === firstKey ? " rising" : window.leader === secondKey ? " falling" : " balanced")} aria-label={firstLabel + (window.leader === firstKey ? " rising" : window.leader === secondKey ? " falling" : " balanced")}>{window.leader === firstKey ? "↗" : window.leader === secondKey ? "↘" : "↔"}</span>{window.ready ? window.firstShare.toFixed(1) + "%" : "—"}</strong>
+    <div className="intel-window-grid !grid min-w-0 !grid-cols-1 gap-3 sm:!grid-cols-2 xl:!grid-cols-3">{windows.map(window => <section className="intel-card intel-window-card min-w-0" key={window.size}><div className="intel-card-head"><span>{window.size}-TICK WINDOW</span><b>{window.ready ? "LIVE" : "COLLECTING"}</b></div><div className={"intel-window-values" + (window.ready ? " has-signal" : "")}>
+        <strong className="even-text"><span className={"intel-window-signal even" + (window.leader === (isOverUnder ? "OVER_4" : "EVEN") ? " rising" : window.leader === (isOverUnder ? "UNDER_5" : "ODD") ? " falling" : " balanced")} aria-label={firstLabel + (window.leader === firstKey ? " rising" : window.leader === secondKey ? " falling" : " balanced")}>{window.leader === firstKey ? "↗" : window.leader === secondKey ? "↘" : "↔"}</span>{window.ready ? window.firstShare.toFixed(1) + "%" : "—"}</strong>
         <strong className="odd-text"><span className={"intel-window-signal odd" + (window.leader === secondKey ? " rising" : window.leader === firstKey ? " falling" : " balanced")} aria-label={secondLabel + (window.leader === secondKey ? " rising" : window.leader === firstKey ? " falling" : " balanced")}>{window.leader === secondKey ? "↗" : window.leader === firstKey ? "↘" : "↔"}</span>{window.ready ? window.secondShare.toFixed(1) + "%" : "—"}</strong>
       </div><div className="intel-window-bar"><i style={{width: window.firstShare + "%"}}/><i style={{width: window.secondShare + "%"}}/></div><div className="intel-window-foot"><span>{firstLabel}</span><span>{secondLabel}</span></div></section>)}</div>
     <div className="intel-section-title"><div><span>STRONG DIGIT TRACKING</span><h2>Green + Blue {isOverUnder ? "Over/Under" : "Even/Odd"} momentum</h2></div><small>Latest 50 vs preceding 50 ticks</small></div>
@@ -152,7 +152,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
     </section>
     <div className="intel-section-title"><div><span>LIVE MARKET PULSE</span><h2>Recent {strategyLabel} sequence</h2></div><small>Newest tick at right</small></div>
     <section className="intel-card intel-pulse-card">
-      <div className="intel-pulse">{pulse.map((side, i) => <div key={i} className={side === "E" || side === "O" && isOverUnder ? "pulse-even" : "pulse-odd"}><span>{side}</span></div>)}</div>
+      <div className="intel-pulse">{pulse.map((side, i) => <div key={i} className={(isOverUnder ? side === "O" : side === "E") ? "pulse-even" : "pulse-odd"}><span>{side}</span></div>)}</div>
       <div className="intel-pulse-legend"><span><i className="pulse-even-dot"/> {firstLabel}</span><span><i className="pulse-odd-dot"/> {secondLabel}</span><small>{pulse.length} recent ticks visible</small></div>
     </section>
     <div className="intel-section-title"><div><span>DECISION TRACE</span><h2>What the bot is doing</h2></div><small>Newest event first</small></div>
