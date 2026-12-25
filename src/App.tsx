@@ -94,7 +94,6 @@ function App() {
   const [lastQuote, setLastQuote] = useState("—");
   const [recentParity, setRecentParity] = useState<string[]>([]);
   const [recentThreshold, setRecentThreshold] = useState<string[]>([]);
-  const [recentOverUnder, setRecentOverUnder] = useState<string[]>([]);
   const [recentMatch, setRecentMatch] = useState<string[]>([]);
   const [thresholdDigit, setThresholdDigit] = useState(5);
   const [matchDigit, setMatchDigit] = useState(0);
@@ -287,7 +286,7 @@ function App() {
     setWindowSizeInput(String(next));
     disconnectFeed(); setWindowSize(next); runtimesRef.current.clear();
     const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
-    setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentOverUnder([]); setRecentMatch([]); showRuntime(runtime);
+    setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]); showRuntime(runtime);
   };
   const disconnectFeed = () => {
     clientRef.current?.disconnect();
