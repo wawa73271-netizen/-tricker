@@ -66,8 +66,8 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
       </section>
       <section className="intel-card intel-direction-card">
         <div className="intel-card-head"><span>ACTIVE DIRECTION</span><b>AUTO / MANUAL</b></div>
-        <div className={"intel-direction-value " + (direction === "OVER_4" ? "even" : direction === "UNDER_5" ? "odd" : "")}>{direction ?? "—"}</div>
-        <div className="intel-muted">Current strategy direction</div>
+        <div className={"intel-direction-value " + (direction === "OVER_4" || direction === "EVEN" ? "even" : direction === "UNDER_5" || direction === "ODD" ? "odd" : "waiting")}>{direction === "OVER_4" ? "OVER 4" : direction === "UNDER_5" ? "UNDER 5" : direction === "EVEN" ? "EVEN" : direction === "ODD" ? "ODD" : "WAITING"}</div>
+        <div className="intel-muted">Selected direction · updates live when the strategy changes</div>
         <div className="intel-streak"><span>Opposite streak</span><strong>{streak.count} <small>/ {entryMode === "AUTO" ? "AUTO" : entryCount}</small></strong></div>
         <div className="intel-streak-track">{Array.from({length: entryCount}, (_, i) => <i key={i} className={i < streak.count ? "filled" : ""}/>)}</div>
       </section>
