@@ -124,7 +124,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   input: CommonInput<T>,
   classify: (digit: number) => T,
   validLeader: (leader: CommonInput<T>["leader"]) => leader is T,
-  options: { guardParityReversal?: boolean; guardOverUnderReversal?: boolean; returnTouchEntry?: boolean } = {},
+  options: { guardParityReversal?: boolean; guardOverUnderReversal?: boolean; returnTouchEntry?: boolean; allowAdaptiveDirectionChanges?: boolean } = {},
 ): Decision<T> {
   let lockedSide = input.selectedSide ?? input.lockedSide;
   const initialParityLeader = options.guardParityReversal === true ? getInitialParityLeader(input.values) : null;
@@ -137,7 +137,8 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   if (!lockedSide) return { lockedSide: null, streak: input.streak, shouldBuy: false };
 
   const currentSide = classify(input.digit);
-  const adaptiveParity = options.guardParityReversal === true &&
+  const allowAdaptiveDirectionChanges = options.allowAdaptiveDirectionChanges !== false;
+  const adaptiveParity = allowAdaptiveDirectionChanges && options.guardParityReversal === true &&
     input.selectedSide === null &&
     (lockedSide === "EVEN" || lockedSide === "ODD");
   const candidateParity = adaptiveParity
@@ -151,7 +152,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
       (candidateParityMomentum !== null &&
         candidateParityMomentum.window20Share > 0.5 &&
         candidateParityMomentum.changePp > 0));
-  const adaptiveOverUnder = options.guardOverUnderReversal === true && input.selectedSide === null &&
+  const adaptiveOverUnder = allowAdaptiveDirectionChanges && options.guardOverUnderReversal === true && input.selectedSide === null &&
     (lockedSide === "OVER_4" || lockedSide === "UNDER_5");
   const oppositeOverUnder = adaptiveOverUnder
     ? (lockedSide === "OVER_4" ? "UNDER_5" : "OVER_4") as OverUnderSide
@@ -247,12 +248,12 @@ function evaluate<T extends DigitSide | OverUnderSide>(
 }
 
 /** Original Even/Odd direction lock and opposite-streak entry rules. */
-export function evaluateEvenOddEntry(input: CommonInput<DigitSide>): Decision<DigitSide> {
+export function evaluateEvenOddEntry(input: CommonInput<DigitSide>, allowAdaptiveDirectionChanges = true): Decision<DigitSide> {
   return evaluate(
     input,
     digit => digit % 2 === 0 ? "EVEN" : "ODD",
     (leader): leader is DigitSide => leader === "EVEN" || leader === "ODD",
-    { guardParityReversal: true, returnTouchEntry: true },
+    { guardParityReversal: true, returnTouchEntry: true, allowAdaptiveDirectionChanges },
   );
 }
 
@@ -263,12 +264,12 @@ export function classifyOverUnderDigit(digit: number): OverUnderSide {
 }
 
 /** Independent Over 4 / Under 5 direction and entry rules. */
-export function evaluateOverUnderEntry(input: CommonInput<OverUnderSide>): Decision<OverUnderSide> {
+export function evaluateOverUnderEntry(input: CommonInput<OverUnderSide>, allowAdaptiveDirectionChanges = true): Decision<OverUnderSide> {
   return evaluate(
     input,
     classifyOverUnderDigit,
     (leader): leader is OverUnderSide => leader === "OVER_4" || leader === "UNDER_5",
-    { guardOverUnderReversal: true, returnTouchEntry: true },
+    { guardOverUnderReversal: true, returnTouchEntry: true, allowAdaptiveDirectionChanges },
   );
 }
 
