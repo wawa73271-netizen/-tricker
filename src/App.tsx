@@ -1033,6 +1033,8 @@ function App() {
     evenOddStreakRef.current = { side: null, count: 0 };
     overUnderDirectionLockRef.current = null;
     overUnderStreakRef.current = { side: null, count: 0 };
+    setDisplayDirection(null);
+    setDisplayStreak({ side: null, count: 0 });
     digitComparisonHistoryRef.current = [];
     digitComparisonSelectionRef.current = null;
     digitComparisonScanStartedRef.current = false;
@@ -1079,6 +1081,8 @@ function App() {
         evenOddStreakRef.current = { side: null, count: 0 };
         overUnderDirectionLockRef.current = null;
         overUnderStreakRef.current = { side: null, count: 0 };
+        setDisplayDirection(null);
+        setDisplayStreak({ side: null, count: 0 });
         digitComparisonSelectionRef.current = null;
         digitComparisonScanStartedRef.current = false;
         digitComparisonPurchaseStartedRef.current = false;
