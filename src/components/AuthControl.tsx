@@ -47,7 +47,7 @@ async function getPublicConfig(): Promise<PublicConfig> {
         return await response.json() as PublicConfig;
       })
       .catch(() => ({
-        // Build-time values remain a fallback for local development.
+        // Use build-time configuration only when the runtime /api/config request is unavailable.
         derivClientId: import.meta.env.VITE_DERIV_CLIENT_ID || "",
         supabaseUrl: import.meta.env.VITE_SUPABASE_URL || "",
         supabasePublishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "",
@@ -223,9 +223,8 @@ export default function AuthControl() {
   }
 
   function logout() {
-    // Clear this browser session first. Notify the app so any account-bound
-    // execution controller can immediately block new purchases. Public
-    // market-data observation is intentionally left running.
+    // Clear the stored account session and notify the app to block account-bound
+    // purchases. The independent public market-data feed is not disconnected.
     sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(VERIFIER_KEY);
     sessionStorage.removeItem(STATE_KEY);
