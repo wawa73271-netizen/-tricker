@@ -39,17 +39,17 @@ Verified in `src/App.tsx`, `src/core/digit-strategies.ts`, and `src/core/even-od
 
 ### Sample and direction
 
-- The normal Run Even/Odd entry path waits until its runtime tick window contains at least 1,000 digits.
+- The normal Run Even/Odd entry path waits until its runtime tick window contains at least 1,000 digits. Because the Analyzer window can be set below 1,000 and the runtime TickWindow is capped at that configured size, choosing a window below 1,000 prevents this Even/Odd sample gate from becoming ready. The research recorder separately uses the existing latest-1,000 comparison-history buffer, so it can continue collecting the full research context while the strategy itself remains gated.
 - Initial Both direction uses the latest 1,000-tick majority. An exact 50/50 tie produces no initial leader.
 - A manually selected Even or Odd side establishes that selected side as the lock; the Both-mode adaptive direction rule is not used for a manually selected side.
-- The entry setting is 2, 3, 4, or Auto. Auto evaluates the 2-, 3-, and 4-opposite-streak candidates and selects the first candidate whose decision qualifies.
+- The entry setting is 2, 3, 4, or Auto. Auto evaluates the 2-, 3-, and 4-opposite-streak candidates and selects the first candidate whose decision qualifies. If none qualifies on that tick, the evaluator falls back to the 2-tick candidate for the current streak state; the recorder stores all three candidate results.
 
 ### Entry pattern and momentum checks
 
 - The evaluator uses the configured consecutive opposite-parity streak followed by the first return tick on the locked/selected side.
 - For a manually selected side, the return tick additionally requires the selected side to be above 25% in both the newest 20 and newest 30 ticks.
 - For Both mode, the return tick requires the selected side to be above 50% in both the newest 20 and newest 30 ticks, with the newest-20 share not below its preceding-30 share.
-- Both-mode adaptive direction switching checks the opposite candidate side against the newest-20 and newest-30 windows and the newest-20 versus preceding-30 change. A confirmed switch does not buy on that same tick.
+- Both-mode adaptive direction switching can be confirmed either by the full newest-20/newest-30-above-50% test with a non-negative newest-20 versus preceding-30 change, or by the additional code-path alternative of newest-20 above 50% with a strictly positive change. A confirmed switch does not buy on that same tick.
 - The `confirmTwoTickEntry` helper exists in the strategy module, but the normal Run Even/Odd call uses the return-touch branch. The 2/3/4 return-touch path therefore uses the return-touch momentum conditions above rather than a separate 10/50-tick confirmation.
 
 ### Historical quote assessment
@@ -73,8 +73,8 @@ Verified in `src/App.tsx`, `src/core/digit-strategies.ts`, and `src/core/even-od
 Verified in `src/App.tsx` and `src/core/digit-strategies.ts`:
 
 - Over 4 means digits 5–9; Under 5 means digits 0–4.
-- A manually selected Over 4 or Under 5 direction is locked to that side.
-- Both mode establishes an initial direction from the runtime window leader once the runtime window is ready. The relevant sample size is the configured runtime window size.
+- A manually selected Over 4 or Under 5 direction is locked to that side. Manual Over/Under does not have the Even/Odd 1,000-tick entry gate; its return-touch evaluator can run before 50 ticks, while the Over/Under momentum helper returns no momentum value until 50 ticks are available and Green/Blue conflict detection starts at 100 ticks.
+- Both mode establishes an initial direction from the runtime window leader once the runtime window is ready. The relevant sample size is the configured runtime window size, not necessarily 1,000. A small Analyzer window can therefore establish an initial Over/Under direction from a much smaller sample.
 - The return-touch evaluator uses the configured opposite-streak length and the first return tick on the locked side.
 - For a manually selected Over/Under side, the return-touch branch does not add a separate percentage momentum threshold.
 - Both-mode adaptive direction switching uses the opposite side's Over/Under momentum. In the current helper, `gaining` means the newest 20-tick share is above 50%; the 30/40/50/100/200 values are also calculated/displayed but are not all required for this switch.
@@ -87,7 +87,7 @@ Verified in `src/App.tsx` and `src/core/digit-strategies.ts`:
 Verified in `src/App.tsx`:
 
 - Run waits until the comparison history contains exactly 1,000 digits before scanning.
-- A connected Deriv trading client is required for automatic quote selection; otherwise market analysis continues and the app displays a sign-in notice.
+- A connected Deriv trading client is required for automatic quote selection; otherwise market analysis continues and the app displays a sign-in notice. Matches/Differs uses the separate latest-1,000 comparison-history buffer, so it still requires 1,000 ticks even when the Analyzer runtime window is configured smaller.
 - Both ranks the available Matches/Differs quote candidates. A manually selected Matches or Differs side uses the configured comparison digit.
 - The best candidate must have positive estimated expected profit. If the best candidate is zero or negative, no purchase is sent.
 - After selection, the Run path sends one configured purchase batch and marks the comparison purchase as started; it does not repeatedly scan for another candidate in the same Run.
@@ -129,7 +129,7 @@ The following UI text/settings are not executable normal Run gates in the inspec
 
 - Live Intelligence displays six rolling windows: 200, 100, 50, 40, 30 and 20 ticks, plus a separate overall context snapshot based on the active runtime window.
 - The Even/Odd intelligence module also calculates a weighted diagnostic score from 20/30/40/50 (40%, 30%, 20%, 10%). That score is not a combined seven-window purchase score and is not the direct entry gate.
-- The Even/Odd adaptive switch uses the explicit 20/30 and newest-20-versus-preceding-30 conditions described above.
+- The Even/Odd adaptive switch uses the explicit alternatives described above; the full 20/30 condition and the shorter 20-only positive-change alternative are both present in executable code.
 - The Even/Odd Green/Blue panel is a display diagnostic; it is not a normal Run purchase veto.
 - Over/Under uses its own independent classification and momentum; parity percentages are not used to choose Over/Under direction.
 
