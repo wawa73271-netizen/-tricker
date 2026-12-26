@@ -26,10 +26,9 @@ export type GreenBlueMomentum = {
 };
 
 /**
- * Ranks digits by frequency in up to the latest 1,000 available ticks.
- * The panel starts calculating after 100 ticks; each ranked digit's momentum
- * compares the latest 50 ticks with the preceding 50. Digit identity is kept
- * even when its Green/Blue rank changes.
+ * Ranks digits by frequency in the available portion of the latest 1,000 ticks.
+ * The display becomes available at 100 ticks. Momentum compares the newest
+ * 50 ticks with the preceding 50; Green/Blue rank changes do not change digit identity.
  */
 export function getGreenBlueMomentum(values: readonly number[]): GreenBlueMomentum {
   if (values.length < 100) {
@@ -111,9 +110,9 @@ function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
 }
 
 /**
- * Confirm an auto-selected Even/Odd direction change when the opposite side
- * exceeds 50% in both the latest 20 and 30 ticks and the latest-20 share is
- * not below the preceding-30 share. This applies only when Both is selected.
+ * Confirm a Both-mode Even/Odd direction change when the candidate side is
+ * above 50% in the newest 20 and newest 30 ticks and its newest-20 share is
+ * at least its preceding-30 share. Manual-side behavior is handled separately.
  */
 function hasConfirmedParityReversal(
   lockedSide: DigitSide,
@@ -162,7 +161,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   const overUnderReversalConfirmed = adaptiveOverUnder && oppositeOverUnder !== null &&
     getOverUnderMomentum(input.values, oppositeOverUnder)?.gaining === true;
 
-  // In return-touch mode, evaluate the first tick back on the locked side after the configured opposite-side run.
+  // Evaluate the first return tick on the locked side after the configured opposite-side streak.
   if (options.returnTouchEntry === true) {
     let switchedThisTick = false;
     if (reversalConfirmed || overUnderReversalConfirmed) {
@@ -178,10 +177,9 @@ function evaluate<T extends DigitSide | OverUnderSide>(
       const qualifiedReturn = !switchedThisTick &&
         input.streak.side === oppositeSide &&
         input.streak.count === input.entryCount;
-      // This evaluator qualifies the opposite-run / first-return pattern.
-      // The caller applies the additional Over/Under Green/Blue conflict block;
-      // the remaining momentum windows are diagnostic context. Even/Odd keeps
-      // its separate return-tick momentum confirmation below.
+      // This function checks the opposite-streak / first-return pattern. The caller
+      // applies the Over/Under Green/Blue conflict rule; other momentum windows
+      // remain diagnostic context. Even/Odd applies its own return-tick confirmation.
       const isOverUnderSide = lockedSide === "OVER_4" || lockedSide === "UNDER_5";
       const parityMomentum = (lockedSide === "EVEN" || lockedSide === "ODD")
         ? getParityMomentum(input.values, lockedSide as DigitSide)
@@ -203,9 +201,8 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     return { lockedSide, streak: { side: currentSide, count }, shouldBuy: false };
   }
 
-  // A confirmed reversal changes the auto-selected direction even when
-  // the latest tick still belongs to the previous leader. Only count a new
-  // entry streak when the current tick belongs to the newly selected side.
+  // Once the adaptive rule confirms a reversal, update the selected direction.
+  // Start counting its entry streak only when a subsequent tick belongs to it.
   if (reversalConfirmed) {
     const newSide = (lockedSide === "EVEN" ? "ODD" : "EVEN") as T;
     const count = currentSide === newSide
@@ -221,8 +218,8 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   }
 
   if (currentSide === lockedSide) {
-    // After an adaptive switch, continue counting the gaining side until its
-    // configured run length is reached instead of clearing it on every tick.
+    // After an adaptive switch, retain the gaining-side streak across ticks until
+    // the configured opposite-streak length is reached.
     if (adaptiveParity && input.streak.side === currentSide && input.streak.count > 0) {
       const count = input.streak.count + 1;
       const streak = { side: currentSide, count };
@@ -244,8 +241,8 @@ function evaluate<T extends DigitSide | OverUnderSide>(
     };
   }
 
-  // For a manual side, preserve the selected direction. Auto-selected
-  // Even/Odd direction changes are handled above when reversal is confirmed.
+  // Preserve a manually selected side. Adaptive Even/Odd direction changes are
+  // evaluated by the Both-mode rule above.
   return { lockedSide, streak, shouldBuy: true };
 }
 
