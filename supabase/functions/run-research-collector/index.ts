@@ -59,11 +59,14 @@ async function validateDerivAccount(token: string, requestedAccountId: string) {
 async function dbRequest(path: string, method: string, body?: unknown, prefer = "return=minimal") {
   const baseUrl = Deno.env.get("SUPABASE_URL");
   if (!baseUrl) throw new Error("Supabase URL is not configured.");
+  const databaseKey = getSecretKey();
   const headers = new Headers({
-    apikey: getSecretKey(),
+    apikey: databaseKey,
     "Content-Type": "application/json",
     Prefer: prefer,
   });
+  // Modern sb_secret keys are sent only as apikey; legacy service-role JWTs also need Authorization.
+  if (!databaseKey.startsWith("sb_secret_")) headers.set("Authorization", "Bearer " + databaseKey);
   const response = await fetch(baseUrl.replace(/\/$/, "") + "/rest/v1/" + path, {
     method,
     headers,
