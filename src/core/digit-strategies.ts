@@ -73,8 +73,8 @@ export function getGreenBlueMomentum(values: readonly number[]): GreenBlueMoment
   return { green, blue, status, direction };
 }
 
-/** Momentum windows used by Live Intelligence and the automatic entry floor. */
-export const ENTRY_MOMENTUM_WINDOWS = [200, 100, 50, 40, 30, 20] as const;
+/** Baseline and rolling momentum windows used by Live Intelligence and the automatic entry floor. */
+export const ENTRY_MOMENTUM_WINDOWS = [1_000, 200, 100, 50, 40, 30, 20] as const;
 
 export type MomentumFloorAssessment = {
   ready: boolean;
@@ -85,8 +85,9 @@ export type MomentumFloorAssessment = {
 
 /**
  * Check the selected contract side against every displayed rolling momentum
- * window. A purchase is eligible only when all six windows are available and
- * every selected-side share is at least the configured 42% floor.
+ * window. A purchase is eligible only when the 1,000-tick baseline and all six
+ * rolling windows are available and every selected-side share is at least the
+ * configured 42% floor.
  * Exactly 42% passes; any value below 42% fails.
  */
 export function assessEntryMomentumFloor(
