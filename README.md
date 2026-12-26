@@ -31,16 +31,16 @@ The live execution paths currently supported by the Run controller are **Digits 
 - Both starts from the majority in the latest 1,000 ticks. A manually selected Even or Odd side starts from that selected side.
 - The configured entry rule watches for 2, 3, or 4 consecutive opposite-parity digits followed by the first return tick. AUTO evaluates 2, 3, and 4 and uses the earliest qualifying pattern.
 - On a manual side, the return-tick confirmation requires that side to exceed 25% in both the latest 20- and 30-tick windows. In Both mode, it requires more than 50% in both windows and a non-negative change between the latest 20 ticks and the preceding 30.
-- In Both mode during ordinary Run, the selected direction can adapt when the opposite side exceeds 50% in both the latest 20- and 30-tick windows and the latest-20 share is not below the preceding-30 share. The 40/50/100/200-tick views are displayed context; they are not additional gates for that direction change.
-- Before each automatic Even/Odd purchase, the app estimates the conditional outcome after the exact opposite-streak length using non-overlapping historical examples. At least 30 examples are required. The observed expected net is compared with the configured negative expected-net tolerance. The 95% Wilson lower bound is calculated and displayed, but is not itself a hard purchase veto.
+- In Both mode during ordinary Run, the selected direction can adapt when the opposite side exceeds 50% in both the latest 20- and 30-tick windows and the latest-20 share is not below the preceding-30 share. The 40/50/100/200-tick views are not direction-switch gates; they are still checked by the separate 42% purchase floor below.
+- Before each automatic Even/Odd purchase, the app estimates the conditional outcome after the exact opposite-streak length using non-overlapping historical examples. At least 30 examples are required. The observed expected net is compared with the configured negative expected-net tolerance. The 95% Wilson lower bound is calculated and displayed, but is not itself a hard purchase veto. After the entry pattern qualifies, the selected Even/Odd side must also be at least 42% in each of the six fully populated 200-, 100-, 50-, 40-, 30-, and 20-tick rolling windows; a single window below 42% blocks the purchase.
 
 ### Over 4 / Under 5
 
 - Both starts from the latest 1,000-tick Over/Under majority. A manually selected Over 4 or Under 5 side starts from that selected side.
 - Over 4 uses Deriv `DIGITOVER` with barrier 4; Under 5 uses `DIGITUNDER` with barrier 5.
 - The configured 2-, 3-, or 4-tick opposite-side streak followed by the first return tick forms an entry candidate. AUTO evaluates 2, 3, and 4 and takes the earliest qualifying candidate.
-- In Both mode during ordinary Run, an automatic direction change is triggered when the opposite side has more than 50% in the latest 20 ticks. The other displayed windows are context, not additional direction-switch gates.
-- A candidate is blocked when Green and Blue are both gaining but belong to opposite Over/Under sides. Otherwise the additional Green/Blue and longer-window readings are shown as context rather than a general entry veto.
+- In Both mode during ordinary Run, an automatic direction change is triggered when the opposite side has more than 50% in the latest 20 ticks. The other displayed windows are not direction-switch gates; they are still checked by the separate 42% purchase floor below.
+- A candidate is blocked when Green and Blue are both gaining but belong to opposite Over/Under sides. In addition, after the entry pattern qualifies, the selected Over/Under side must be at least 42% in each of the six fully populated 200-, 100-, 50-, 40-, 30-, and 20-tick rolling windows; any one window below 42% blocks the purchase. Green/Blue and longer-window readings continue to provide their separate conflict and direction context.
 
 ### Matches / Differs
 
@@ -48,6 +48,15 @@ The live execution paths currently supported by the Run controller are **Digits 
 - Both evaluates all 10 Matches and all 10 Differs digit barriers. Matches-only or Differs-only evaluates the selected side and selected digit.
 - The highest candidate with positive estimated expected net is selected and locked for that Run. If no candidate has positive expected net, no purchase is sent.
 - The configured purchase quantity is sent as one batch for that Run. The automatic scan is not repeated for later tick signals during the same Run.
+
+### Shared automatic entry momentum floor
+
+- The 42% floor applies to automatic Even/Odd and Over/Under entries in ordinary Run and to the first SWI batch after its entry trigger qualifies.
+- The six checked rolling windows are 200, 100, 50, 40, 30, and 20 ticks. The selected contract side is measured independently in each window using parity for Even/Odd and digits 5–9 versus 0–4 for Over/Under.
+- Every window must contain its full number of ticks. If any window is not ready, no purchase is sent for that entry.
+- Exactly 42.0% passes. A value below 42.0% in even one window blocks the entire entry, even when the opposite-streak/return-touch trigger and all other checks pass.
+- The block is recorded in Live Intelligence with the selected side and the window percentages that caused the rejection. A fresh qualifying entry is required; this filter does not alter the configured streak length, direction-switch rules, quote estimator, stake, purchase quantity, or FAST/NORMAL dispatch behavior.
+- Manual purchases and Matches/Differs are not covered by this Even/Odd / Over/Under momentum floor.
 
 ### FAST and NORMAL modes in ordinary Run
 

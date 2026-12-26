@@ -4,7 +4,7 @@ import LiveIntelligence, { type DecisionEvent } from "./components/LiveIntellige
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
-import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum } from "./core/digit-strategies";
+import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum, assessEntryMomentumFloor, ENTRY_MOMENTUM_WINDOWS } from "./core/digit-strategies";
 import { getInitialParityLeader, getParityMomentum } from "./core/even-odd-intelligence";
 import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-markets";
 
@@ -573,7 +573,7 @@ function App() {
           ? "SWI keeps this initially selected direction fixed for the entire session."
           : "The automatic direction changed after the opposite side showed confirmed momentum.",
         status: "INFO",
-        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["40/50/100/200-tick windows are context, not direction-switch gates", "1,000-tick baseline retained"],
+        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["40/50/100/200-tick windows are not direction-switch gates; the separate 42% purchase floor still checks all six windows", "1,000-tick baseline retained"],
       });
       if (decision.streak.count > 0 && decision.streak.count !== previousStreak.count) recordDecision({
         title: "Opposite streak progressing",
@@ -654,7 +654,7 @@ function App() {
           ? "SWI keeps this initially selected direction fixed for the entire session."
           : "Automatic direction changed to " + decision.lockedSide + " after the adaptive reversal check.",
         status: "INFO",
-        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["Opposite side above 50% in 20 and 30 ticks + non-negative newest-20 change", "40/50/100/200 windows are context only", "1,000-tick context retained"],
+        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["Opposite side above 50% in 20 and 30 ticks + non-negative newest-20 change", "40/50/100/200 windows are not direction-switch gates; the separate 42% purchase floor checks all six windows", "1,000-tick context retained"],
       });
       if (decision.streak.count > 0 && decision.streak.count <= (settings.entryMode === "AUTO" ? 4 : selectedEntryCount) && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryMode, "Latest digit: " + digit] });
       const returnedToLockedSide = previousDirection && previousStreak.side !== null &&
@@ -680,6 +680,45 @@ function App() {
     }
     unsupportedModeNoticeRef.current = false;
     if (!lockedSide) return;
+
+    // Entry-pattern qualification is necessary but not sufficient: every
+    // displayed 200/100/50/40/30/20 window must show at least 42% for the
+    // selected Even/Odd or Over/Under side before any automatic purchase path,
+    // including the first SWI batch, is allowed to proceed.
+    const momentumFloor = assessEntryMomentumFloor(runtime.window.values, lockedSide as DigitSide | OverUnderSide, 42);
+    if (!momentumFloor.ready || momentumFloor.failures.length > 0) {
+      const unavailable = momentumFloor.unavailableWindows;
+      const failures = momentumFloor.failures;
+      if (unavailable.length > 0) {
+        recordDecision({
+          title: "Entry blocked · momentum windows not ready",
+          detail: "The entry pattern qualified, but all six momentum windows must be available before a purchase can be considered.",
+          status: "BLOCK",
+          metrics: ["Selected side: " + lockedSide, "Waiting for windows: " + unavailable.map(size => size + " ticks").join(", "), "Minimum required: 42.0% in every window", "Purchase: not sent"],
+        });
+        setAccountNotice("Entry blocked · waiting for complete 200/100/50/40/30/20-tick momentum windows. No purchase sent.");
+      } else {
+        recordDecision({
+          title: "Entry blocked · below 42% momentum floor",
+          detail: lockedSide + " fell below 42% in " + failures.map(item => item.window + "-tick (" + item.percent.toFixed(1) + "%)").join(", ") + ". Every monitored window must be at least 42%.",
+          status: "BLOCK",
+          metrics: [
+            "Selected side: " + lockedSide,
+            ...ENTRY_MOMENTUM_WINDOWS.map(size => {
+              const sample = runtime.window.values.slice(-size);
+              const count = sample.filter(value => lockedSide === "EVEN" || lockedSide === "ODD"
+                ? (value % 2 === 0 ? "EVEN" : "ODD") === lockedSide
+                : (value > 4 ? "OVER_4" : "UNDER_5") === lockedSide).length;
+              return size + " ticks: " + (count / size * 100).toFixed(1) + "%";
+            }),
+            "Required: at least 42.0% in every window",
+            "Purchase: not sent",
+          ],
+        });
+        setAccountNotice("Entry blocked · " + failures.map(item => item.window + "-tick " + item.percent.toFixed(1) + "%").join(", ") + " · selected side must be at least 42% in every window.");
+      }
+      return;
+    }
     if (swiEnabledRef.current) {
       const fixedDirection = swiDirectionRef.current;
       if (fixedDirection && fixedDirection !== lockedSide) {
