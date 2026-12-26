@@ -162,7 +162,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   const overUnderReversalConfirmed = adaptiveOverUnder && oppositeOverUnder !== null &&
     getOverUnderMomentum(input.values, oppositeOverUnder)?.gaining === true;
 
-  // Even/Odd buys on the first return tick after the configured opposite run.
+  // In return-touch mode, evaluate the first tick back on the locked side after the configured opposite-side run.
   if (options.returnTouchEntry === true) {
     let switchedThisTick = false;
     if (reversalConfirmed || overUnderReversalConfirmed) {
