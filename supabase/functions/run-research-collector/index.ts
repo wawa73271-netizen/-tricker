@@ -167,7 +167,7 @@ async function handleObservations(payload: JsonObject, accountId: string) {
     };
   });
   await dbRequest(
-    "run_research_observations?on_conflict=session_id,tick_epoch,tick_quote",
+    "run_research_observations?on_conflict=session_id,market_symbol,tick_epoch,tick_quote",
     "POST",
     rows,
     "resolution=ignore-duplicates,return=minimal",
@@ -289,6 +289,8 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
     return Response.json({ error: "Method not allowed." }, { status: 405, headers: cors });
   }
+  const contentLength = Number(req.headers.get("Content-Length") ?? 0);
+  if (contentLength > 1_000_000) return Response.json({ error: "Research batch is too large." }, { status: 413, headers: cors });
 
   try {
     const authorization = req.headers.get("Authorization") ?? "";
