@@ -613,7 +613,7 @@ function App() {
       const chosen = qualified ?? evaluated[0];
       const decision = chosen.decision;
       latestResearchEvaluationRef.current = { strategy: "over_under", digit, entry_mode: settings.entryMode, previous_direction: previousDirection, previous_streak: previousStreak, candidates: evaluated.map(item => ({ entry_count: item.entryCount, should_buy: item.decision.shouldBuy, locked_side: item.decision.lockedSide, streak: item.decision.streak })), chosen_entry_count: chosen.entryCount, signal_qualified: decision.shouldBuy };
-      if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("entry_evaluation", latestResearchEvaluationRef.current);
+      if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("entry_evaluation", latestResearchEvaluationRef.current ?? {});
       selectedEntryCount = chosen.entryCount;
       overUnderDirectionLockRef.current = decision.lockedSide;
       overUnderStreakRef.current = decision.streak;
