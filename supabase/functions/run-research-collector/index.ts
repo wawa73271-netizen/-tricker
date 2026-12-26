@@ -205,43 +205,46 @@ async function handleEvents(payload: JsonObject, accountId: string) {
   return { stored: rows.length };
 }
 
-async function handleContract(payload: JsonObject, accountId: string) {
+async function handleContracts(payload: JsonObject, accountId: string) {
   const sessionId = payload.session_id;
-  if (typeof sessionId !== "string" || !isObject(payload.contract)) {
-    throw new Response("Invalid contract research record.", { status: 400 });
+  if (typeof sessionId !== "string" || !Array.isArray(payload.contracts) ||
+      payload.contracts.length < 1 || payload.contracts.length > 25) {
+    throw new Response("Invalid contract research batch.", { status: 400 });
   }
   await requireSession(sessionId, accountId);
-  const item = payload.contract;
-  if (typeof item.contract_id !== "string" || !item.contract_id.trim() || item.contract_id.length > 64) {
-    throw new Response("Invalid Deriv contract identifier.", { status: 400 });
-  }
   const allowedStatuses = new Set(["open", "won", "lost", "sold", "expired", "void", "error", "unknown"]);
-  const status = typeof item.status === "string" && allowedStatuses.has(item.status) ? item.status : "unknown";
-  const row = {
-    session_id: sessionId,
-    deriv_account_id: accountId,
-    deriv_contract_id: item.contract_id,
-    market_symbol: typeof item.market_symbol === "string" ? item.market_symbol : null,
-    contract_type: typeof item.contract_type === "string" ? item.contract_type : null,
-    direction: typeof item.direction === "string" ? item.direction : null,
-    barrier: item.barrier == null ? null : String(item.barrier),
-    stake: Number.isFinite(Number(item.stake)) ? Number(item.stake) : null,
-    buy_price: Number.isFinite(Number(item.buy_price)) ? Number(item.buy_price) : null,
-    payout: Number.isFinite(Number(item.payout)) ? Number(item.payout) : null,
-    profit: Number.isFinite(Number(item.profit)) ? Number(item.profit) : null,
-    status,
-    purchased_at: typeof item.purchased_at === "string" ? item.purchased_at : null,
-    settled_at: typeof item.settled_at === "string" ? item.settled_at : null,
-    details: isObject(item.details) ? item.details : {},
-    updated_at: new Date().toISOString(),
-  };
+  const rows = payload.contracts.map((item: unknown) => {
+    if (!isObject(item) || item.session_id && item.session_id !== sessionId ||
+        typeof item.contract_id !== "string" || !item.contract_id.trim() || item.contract_id.length > 64) {
+      throw new Response("Invalid Deriv contract identifier.", { status: 400 });
+    }
+    const status = typeof item.status === "string" && allowedStatuses.has(item.status) ? item.status : "unknown";
+    return {
+      session_id: sessionId,
+      deriv_account_id: accountId,
+      deriv_contract_id: item.contract_id,
+      market_symbol: typeof item.market_symbol === "string" ? item.market_symbol : null,
+      contract_type: typeof item.contract_type === "string" ? item.contract_type : null,
+      direction: typeof item.direction === "string" ? item.direction : null,
+      barrier: item.barrier == null ? null : String(item.barrier),
+      stake: Number.isFinite(Number(item.stake)) ? Number(item.stake) : null,
+      buy_price: Number.isFinite(Number(item.buy_price)) ? Number(item.buy_price) : null,
+      payout: item.payout == null ? null : (Number.isFinite(Number(item.payout)) ? Number(item.payout) : null),
+      profit: item.profit == null ? null : (Number.isFinite(Number(item.profit)) ? Number(item.profit) : null),
+      status,
+      purchased_at: typeof item.purchased_at === "string" ? item.purchased_at : null,
+      settled_at: typeof item.settled_at === "string" ? item.settled_at : null,
+      details: isObject(item.details) ? item.details : {},
+      updated_at: new Date().toISOString(),
+    };
+  });
   await dbRequest(
     "run_research_contracts?on_conflict=session_id,deriv_contract_id",
     "POST",
-    row,
+    rows,
     "resolution=merge-duplicates,return=minimal",
   );
-  return { stored: true };
+  return { stored: rows.length };
 }
 
 async function handleSessionStatus(payload: JsonObject, accountId: string) {
@@ -361,7 +364,7 @@ Deno.serve(async (req: Request) => {
         result = await handleEvents(payload, verifiedAccountId);
         break;
       case "contracts":
-        result = await handleContract(payload, verifiedAccountId);
+        result = await handleContracts(payload, verifiedAccountId);
         break;
       case "session_status":
         result = await handleSessionStatus(payload, verifiedAccountId);
