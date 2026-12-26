@@ -9,29 +9,39 @@ type DerivMessage = {
   history?: { prices?: Array<number | string>; times?: number[] };
   tick?: { symbol?: string; quote?: number | string; epoch?: number; pip_size?: number };
   pip_size?: number;
+  ping?: string | number | boolean;
+  msg_type?: string;
 };
 
 const CONNECT_TIMEOUT_MS = 10_000;
 const HISTORY_TIMEOUT_MS = 15_000;
-const STALE_TICK_TIMEOUT_MS = 45_000;
+const HEARTBEAT_INTERVAL_MS = 30_000;
+const HEARTBEAT_TIMEOUT_MS = 15_000;
 const STABLE_CONNECTION_MS = 60_000;
 const MAX_BUFFERED_TICKS = 1_000;
+const MAX_SEEN_TICK_KEYS = 3_000;
 
 /**
- * Public market-data feed. Each connection is seeded from fresh history before
- * buffered live ticks are delivered. A stalled or failed connection retries
- * with bounded exponential backoff and jitter.
+ * One persistent public market-data socket. The initial connection loads the
+ * configured history; subsequent sockets request only ticks since the last
+ * delivered timestamp. Trading-account connectivity is managed elsewhere.
  */
 export class DerivTickClient {
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
-  private staleTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private heartbeatTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
   private attempts = 0;
   private historyLoaded = false;
+  private initialHistoryLoaded = false;
   private bufferedTicks: DerivTick[] = [];
+  private lastTickEpoch: number | null = null;
+  private seenTickKeys = new Set<string>();
+  private pingPending = false;
+  private lastHeartbeatAt: number | null = null;
 
   constructor(
     private readonly symbol: string,
@@ -50,8 +60,7 @@ export class DerivTickClient {
     if (!this.stopped && this.socket &&
       (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) return;
     this.stopped = false;
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = null;
+    this.clearTimer("reconnect");
     this.openSocket();
   }
 
@@ -90,20 +99,28 @@ export class DerivTickClient {
     socket.onopen = () => {
       if (this.socket !== socket || this.stopped) return;
       this.clearTimer("phase");
+      this.startHeartbeat(socket);
       this.phaseTimer = setTimeout(() => {
-        this.failConnection(socket, "Market history request timed out.");
+        this.failConnection(socket, "Market subscription recovery timed out.");
       }, HISTORY_TIMEOUT_MS);
       try {
-        socket.send(JSON.stringify({
+        const request: Record<string, unknown> = {
           ticks_history: this.symbol,
-          adjust_start_time: 1,
-          count: this.historyCount,
           end: "latest",
           style: "ticks",
           subscribe: 1,
-        }));
+        };
+        if (!this.initialHistoryLoaded || this.lastTickEpoch === null) {
+          request.adjust_start_time = 1;
+          request.count = this.historyCount;
+        } else {
+          // Include the last second so ticks sharing its timestamp are not lost;
+          // exact (epoch, quote) keys below remove overlap duplicates.
+          request.start = Math.max(0, this.lastTickEpoch - 1);
+        }
+        socket.send(JSON.stringify(request));
       } catch (error) {
-        this.failConnection(socket, error instanceof Error ? error.message : "Could not request market history.");
+        this.failConnection(socket, error instanceof Error ? error.message : "Could not request market data.");
       }
     };
 
@@ -111,6 +128,12 @@ export class DerivTickClient {
       if (this.socket !== socket || this.stopped) return;
       try {
         const message = JSON.parse(event.data) as DerivMessage;
+        if (message.ping !== undefined || message.msg_type === "ping") {
+          this.pingPending = false;
+          this.lastHeartbeatAt = Date.now();
+          this.clearTimer("heartbeatTimeout");
+          return;
+        }
         if (message.error) {
           this.failConnection(socket, message.error.message ?? "Deriv rejected the market-data request.");
           return;
@@ -128,22 +151,27 @@ export class DerivTickClient {
               Number.isFinite(tick.epoch) && tick.quote.length > 0)
             .sort((a, b) => a.epoch - b.epoch);
 
-          if (!historyTicks.length) {
+          if (!this.initialHistoryLoaded && !historyTicks.length) {
             this.failConnection(socket, "Deriv returned no valid historical ticks for this market.");
             return;
           }
 
-          this.onHistory(historyTicks);
+          if (!this.initialHistoryLoaded) {
+            this.onHistory(historyTicks);
+            this.initialHistoryLoaded = true;
+            for (const tick of historyTicks) this.rememberTick(tick);
+          } else {
+            // On recovery, fill only the missing interval; never replace the
+            // application's rolling window with another full history snapshot.
+            for (const tick of historyTicks) this.deliverTick(tick);
+          }
+
           this.historyLoaded = true;
           this.clearTimer("phase");
           this.onStatus("CONNECTED");
-          const latestHistoryEpoch = historyTicks[historyTicks.length - 1].epoch;
           const bufferedTicks = this.bufferedTicks;
           this.bufferedTicks = [];
-          for (const tick of bufferedTicks) {
-            if (tick.epoch >= latestHistoryEpoch) this.onTick(tick);
-          }
-          this.armStaleTickTimeout(socket);
+          for (const tick of bufferedTicks) this.deliverTick(tick);
           this.clearTimer("stable");
           this.stableTimer = setTimeout(() => {
             if (this.socket === socket && this.historyLoaded) this.attempts = 0;
@@ -161,15 +189,13 @@ export class DerivTickClient {
           if (!Number.isFinite(tick.epoch)) throw new Error("Deriv returned an invalid tick timestamp.");
           if (!this.historyLoaded) {
             if (this.bufferedTicks.length >= MAX_BUFFERED_TICKS) {
-              this.failConnection(socket, "Too many ticks arrived before market history was loaded.");
+              this.failConnection(socket, "Too many ticks arrived before market history was recovered.");
               return;
             }
             this.bufferedTicks.push(tick);
             return;
           }
-          this.onTick(tick);
-          this.armStaleTickTimeout(socket);
-          this.onStatus("CONNECTED");
+          this.deliverTick(tick);
         }
       } catch (error) {
         this.failConnection(socket, error instanceof Error
@@ -179,24 +205,76 @@ export class DerivTickClient {
     };
 
     socket.onerror = () => {
-      this.failConnection(socket, "Market connection error. Retrying automatically.");
+      // Browsers intentionally hide useful details in ErrorEvent. Wait for the
+      // close event (which carries code/reason) or heartbeat timeout to recover.
+      console.warn("[TRICKER market ws] error event; awaiting close/heartbeat diagnostics.");
     };
 
-    socket.onclose = () => {
-      if (this.socket !== socket) return;
-      this.socket = null;
+    socket.onclose = (event: CloseEvent) => {
+      console.warn("[TRICKER market ws] closed", {
+        code: event.code,
+        reason: event.reason || "(no reason supplied)",
+        wasClean: event.wasClean,
+        closedAt: new Date().toISOString(),
+        connectionDurationMs: this.connectionOpenedAt ? Date.now() - this.connectionOpenedAt : null,
+        lastTickEpoch: this.lastTickEpoch,
+        lastHeartbeatAt: this.lastHeartbeatAt,
+        reconnectAttempt: this.attempts,
+      });
+      if (this.socket === socket) this.socket = null;
       this.clearSocketTimers();
       this.bufferedTicks = [];
       this.historyLoaded = false;
-      if (!this.stopped) this.scheduleReconnect("Market connection closed. Retrying automatically.");
+      if (!this.stopped) this.scheduleReconnect(
+        "Market connection closed (code " + event.code + (event.reason ? ": " + event.reason : "") + "). Retrying automatically.",
+      );
     };
+    this.connectionOpenedAt = null;
   }
 
-  private armStaleTickTimeout(socket: WebSocket): void {
-    this.clearTimer("stale");
-    this.staleTimer = setTimeout(() => {
-      this.failConnection(socket, "Market data stopped arriving. Reconnecting automatically.");
-    }, STALE_TICK_TIMEOUT_MS);
+  private connectionOpenedAt: number | null = null;
+
+  private startHeartbeat(socket: WebSocket): void {
+    this.clearTimer("heartbeat");
+    this.pingPending = false;
+    this.lastHeartbeatAt = Date.now();
+    this.connectionOpenedAt = Date.now();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.socket !== socket || this.stopped || socket.readyState !== WebSocket.OPEN) return;
+      if (this.pingPending) {
+        this.failConnection(socket, "Market WebSocket heartbeat timed out.");
+        return;
+      }
+      try {
+        this.pingPending = true;
+        socket.send(JSON.stringify({ ping: 1 }));
+        this.clearTimer("heartbeatTimeout");
+        this.heartbeatTimeoutTimer = setTimeout(() => {
+          if (this.socket === socket && this.pingPending) {
+            this.failConnection(socket, "Market WebSocket heartbeat response was not received.");
+          }
+        }, HEARTBEAT_TIMEOUT_MS);
+      } catch (error) {
+        this.failConnection(socket, error instanceof Error ? error.message : "Market heartbeat could not be sent.");
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+
+  private deliverTick(tick: DerivTick): void {
+    const key = tick.epoch + "|" + tick.quote;
+    if (this.seenTickKeys.has(key)) return;
+    this.rememberTick(tick);
+    this.onTick(tick);
+  }
+
+  private rememberTick(tick: DerivTick): void {
+    const key = tick.epoch + "|" + tick.quote;
+    this.seenTickKeys.add(key);
+    if (this.seenTickKeys.size > MAX_SEEN_TICK_KEYS) {
+      const oldest = this.seenTickKeys.values().next().value as string | undefined;
+      if (oldest) this.seenTickKeys.delete(oldest);
+    }
+    this.lastTickEpoch = Math.max(this.lastTickEpoch ?? tick.epoch, tick.epoch);
   }
 
   private failConnection(socket: WebSocket, message: string): void {
@@ -223,14 +301,28 @@ export class DerivTickClient {
 
   private clearSocketTimers(): void {
     this.clearTimer("phase");
-    this.clearTimer("stale");
+    this.clearTimer("heartbeat");
+    this.clearTimer("heartbeatTimeout");
     this.clearTimer("stable");
+    this.pingPending = false;
   }
 
-  private clearTimer(timer: "reconnect" | "phase" | "stale" | "stable"): void {
-    const handle = this[`${timer}Timer`];
-    if (handle) clearTimeout(handle);
-    this[`${timer}Timer`] = null;
+  private clearTimer(timer: "reconnect" | "phase" | "heartbeat" | "heartbeatTimeout" | "stable"): void {
+    const handle = this[{
+      reconnect: "reconnectTimer",
+      phase: "phaseTimer",
+      heartbeat: "heartbeatTimer",
+      heartbeatTimeout: "heartbeatTimeoutTimer",
+      stable: "stableTimer",
+    }[timer]] as ReturnType<typeof setTimeout> | ReturnType<typeof setInterval> | null;
+    if (handle) clearTimeout(handle as ReturnType<typeof setTimeout>);
+    this[{
+      reconnect: "reconnectTimer",
+      phase: "phaseTimer",
+      heartbeat: "heartbeatTimer",
+      heartbeatTimeout: "heartbeatTimeoutTimer",
+      stable: "stableTimer",
+    }[timer]] = null as never;
   }
 
   private formatQuote(value: number | string, pipSize?: number): string {
