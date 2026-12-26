@@ -682,8 +682,8 @@ function App() {
     if (!lockedSide) return;
 
     // Entry-pattern qualification is necessary but not sufficient: every
-    // displayed 200/100/50/40/30/20 window must show at least 42% for the
-    // selected Even/Odd or Over/Under side before any automatic purchase path,
+    // 1,000-tick baseline and displayed 200/100/50/40/30/20 windows must each
+    // show at least 42% for the selected Even/Odd or Over/Under side before any automatic purchase path,
     // including the first SWI batch, is allowed to proceed.
     const momentumFloor = assessEntryMomentumFloor(runtime.window.values, lockedSide as DigitSide | OverUnderSide, 42);
     if (!momentumFloor.ready || momentumFloor.failures.length > 0) {
@@ -692,11 +692,11 @@ function App() {
       if (unavailable.length > 0) {
         recordDecision({
           title: "Entry blocked · momentum windows not ready",
-          detail: "The entry pattern qualified, but all six momentum windows must be available before a purchase can be considered.",
+          detail: "The entry pattern qualified, but the 1,000-tick baseline and all six rolling momentum windows must be available before a purchase can be considered.",
           status: "BLOCK",
           metrics: ["Selected side: " + lockedSide, "Waiting for windows: " + unavailable.map(size => size + " ticks").join(", "), "Minimum required: 42.0% in every window", "Purchase: not sent"],
         });
-        setAccountNotice("Entry blocked · waiting for complete 200/100/50/40/30/20-tick momentum windows. No purchase sent.");
+        setAccountNotice("Entry blocked · waiting for the complete 1,000/200/100/50/40/30/20-tick windows. No purchase sent.");
       } else {
         recordDecision({
           title: "Entry blocked · below 42% momentum floor",
@@ -715,7 +715,7 @@ function App() {
             "Purchase: not sent",
           ],
         });
-        setAccountNotice("Entry blocked · " + failures.map(item => item.window + "-tick " + item.percent.toFixed(1) + "%").join(", ") + " · selected side must be at least 42% in every window.");
+        setAccountNotice("Entry blocked · " + failures.map(item => item.window + "-tick " + item.percent.toFixed(1) + "%").join(", ") + " · selected side must be at least 42% in the 1,000-tick baseline and every rolling window.");
       }
       return;
     }
