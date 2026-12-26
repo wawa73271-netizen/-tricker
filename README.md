@@ -74,7 +74,7 @@ SWI is a separate batch controller, not the ordinary Run loop.
 
 ## Run controls and limits
 
-- Run, Pause, Resume, and Stop control purchase activity separately from the public market-data feed. Pause blocks new purchases while market ticks and analysis continue. Stop ends the active run and blocks further automatic purchases; it does not close already purchased contracts.
+- Run, Pause, Resume, and Stop control purchase activity separately from the public market-data feed. Pause blocks new entry signals while market ticks and analysis continue; already-dispatched requests may still complete. Stop ends the active run and prevents new entry signals; requests already in progress may still complete, and confirmed contracts are not closed.
 - Ordinary Run's configured profit target and loss limit are checked against accumulated settled Run profit/loss. Reaching either stops the Run.
 - The manual purchase controls currently shown for Over/Under send the configured quantity as independent purchase requests and track each confirmed contract.
 - The Sell Conditions selector is not connected to an early-sell request. Contracts are monitored until Deriv reports settlement.
