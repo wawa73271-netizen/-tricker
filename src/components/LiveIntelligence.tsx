@@ -174,6 +174,6 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
         <div className="intel-event-list">{events.length ? events.slice(0, 12).map(event => <article key={event.id} className="intel-event-row"><i className={"intel-event-dot " + event.status.toLowerCase()}/><div><div className="intel-event-title">{event.title}<time>{new Date(event.time).toLocaleTimeString()}</time></div><p>{event.detail}</p></div><b className={"intel-event-tag " + event.status.toLowerCase()}>{event.status}</b></article>) : <div className="intel-empty"><div className="intel-empty-icon">◎</div><strong>No decisions recorded yet</strong><span>Start a run and the bot's analysis will appear here.</span></div>}</div>
       </div>
     </section>
-    <div className="intel-footnote">Automatic Even/Odd and Over/Under entries require the selected side to be at least 42% in every 200/100/50/40/30/20-tick window; one window below 42% blocks the purchase. This panel shows market context; Matches/Differs quote selection is reported in the decision trace. Statistical estimates are evidence, not guarantees.</div>
+    <div className="intel-footnote">Automatic Even/Odd and Over/Under entries require the selected side to be at least 42% in the 1,000-tick baseline and every 200/100/50/40/30/20-tick window; one window below 42% blocks the purchase. This panel shows market context; Matches/Differs quote selection is reported in the decision trace. Statistical estimates are evidence, not guarantees.</div>
   </div>;
 }
