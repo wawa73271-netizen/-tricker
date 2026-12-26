@@ -324,6 +324,7 @@ function App() {
   const selectedMarket = markets.find((item) => item.symbol === market) ?? { label: marketsLoading ? "Discovering markets..." : "No market selected", symbol: market };
   const changeWindowSize = (value: number) => {
     const next = Math.max(10, Math.min(100_000, Math.floor(Number.isFinite(value) && value > 0 ? value : 1_000)));
+    lastResearchTickEpochRef.current = null;
     if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("analysis_window_size_changed", { previous_window_size: windowSize, next_window_size: next });
     digitComparisonHistoryRef.current = [];
     digitComparisonSelectionRef.current = null;
@@ -1024,7 +1025,9 @@ function App() {
           const settings = executionSettingsRef.current;
           const direction = settings.digitContract === "Even / Odd" ? evenOddDirectionLockRef.current : settings.digitContract === "Over / Under" ? overUnderDirectionLockRef.current : digitComparisonSelectionRef.current?.side ?? null;
           const streak = settings.digitContract === "Even / Odd" ? evenOddStreakRef.current : settings.digitContract === "Over / Under" ? overUnderStreakRef.current : null;
-          const observation = buildRunResearchObservation({ values: runtime.window.values, tick, tickIntervalSeconds, runState: {
+          const researchValues = digitComparisonHistoryRef.current.slice(-1_000);
+          const tickSnapshot = { ...tick };
+          const runStateSnapshot = {
             run_active: runningRef.current, paused: pausedRef.current, market_feed_healthy: feedHealthyRef.current,
             trading_status: tradingStatusRef.current, live_execution_verified: LIVE_EXECUTION_VERIFIED,
             execution_mode: executionModeRef.current, trade_type: settings.tradeType, digit_contract: settings.digitContract,
@@ -1033,11 +1036,16 @@ function App() {
             profit_target: settings.profitTarget, loss_limit: settings.lossLimit, direction, streak,
             purchase_batch_pending: evenOddPurchasePendingRef.current, run_profit: runProfitRef.current,
             account_balance: balanceRef.current, window_size: windowSize, window_ready: runtime.window.ready,
+            runtime_window_tick_count: runtime.window.size,
             market_feed_generation: marketFeedGenerationRef.current, run_generation: evenOddRunGenerationRef.current,
             latest_entry_evaluation: latestResearchEvaluationRef.current,
             telemetry_dropped_requests: researchRecorderRef.current?.getDroppedCount() ?? 0,
-          } });
-          researchRecorderRef.current?.recordObservation(observation);
+          };
+          const recorder = researchRecorderRef.current;
+          queueMicrotask(() => {
+            const observation = buildRunResearchObservation({ values: researchValues, tick: tickSnapshot, tickIntervalSeconds, runState: runStateSnapshot });
+            recorder?.recordObservation(observation);
+          });
         }
         setLastDigit(digit);
         showRuntime(runtime);
@@ -1070,7 +1078,7 @@ function App() {
           setLastDigit(digits[digits.length - 1] ?? null);
         }
         showRuntime(runtime);
-        if (runningRef.current && researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("market_history_loaded", { market_symbol: marketRef.current, history_tick_count: digits.length, initial_tick_digits: digits.slice(-1_000), parity_metrics: buildParityResearchMetrics(digits) });
+        if (runningRef.current && researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("market_history_loaded", { market_symbol: marketRef.current, history_tick_count: digits.length, initial_tick_digits: digits.slice(-1_000), parity_metrics: buildParityResearchMetrics(digits.slice(-1_000)) });
       },
     );
     clientRef.current = client;
@@ -1080,7 +1088,7 @@ function App() {
   // Publish the current purchase-control state. The in-app entry loop also checks these refs directly before authorizing new automatic purchases.
   const updatePurchaseControl = (nextPaused: boolean, nextRunning: boolean) => {
     if (researchSessionIdRef.current && !swiEnabledRef.current) {
-      researchRecorderRef.current?.recordEvent("run_control", { action: nextRunning ? (nextPaused ? "pause" : "resume") : "stop", previous_paused: pausedRef.current, previous_running: runningRef.current, next_paused: nextPaused, next_running: nextRunning });
+      researchRecorderRef.current?.recordEvent("run_control", { action: nextRunning ? (nextPaused ? "pause" : (runningRef.current ? "resume" : "start")) : "stop", previous_paused: pausedRef.current, previous_running: runningRef.current, next_paused: nextPaused, next_running: nextRunning });
       if (nextRunning) researchRecorderRef.current?.setStatus(nextPaused ? "paused" : "running");
     }
     pausedRef.current = nextPaused;
@@ -1139,8 +1147,8 @@ function App() {
         const sessionId = researchRecorderRef.current?.startSession({
           accountId: identity.accountId, marketSymbol: market,
           settingsSnapshot: { ...buildRunResearchSettings(settings, executionModeRef.current, windowSize, thresholdDigitRef.current, matchDigitRef.current), account_type: identity.accountType, account_currency: identity.currency },
-          initialState: { ...buildParityResearchMetrics(runtime.window.values), tick_count: runtime.window.size, window_size: windowSize, window_ready: runtime.window.ready, initial_direction: initialDirection, market_feed_healthy: feedHealthyRef.current, trading_status: tradingStatusRef.current, account_balance: balanceRef.current, started_at: new Date().toISOString() },
-          initialTickDigits: runtime.window.values.slice(-1_000),
+          initialState: { ...buildParityResearchMetrics(digitComparisonHistoryRef.current.slice(-1_000)), tick_count: runtime.window.size, research_tick_count: digitComparisonHistoryRef.current.length, window_size: windowSize, window_ready: runtime.window.ready, initial_direction: initialDirection, market_feed_healthy: feedHealthyRef.current, trading_status: tradingStatusRef.current, account_balance: balanceRef.current, started_at: new Date().toISOString() },
+          initialTickDigits: digitComparisonHistoryRef.current.slice(-1_000),
         });
         researchSessionIdRef.current = sessionId ?? null;
         if (sessionId) researchRecorderRef.current?.recordEvent("run_started", { market_symbol: market, initial_direction: initialDirection, settings: buildRunResearchSettings(settings, executionModeRef.current, windowSize, thresholdDigitRef.current, matchDigitRef.current) });
