@@ -73,6 +73,47 @@ export function getGreenBlueMomentum(values: readonly number[]): GreenBlueMoment
   return { green, blue, status, direction };
 }
 
+/** Momentum windows used by Live Intelligence and the automatic entry floor. */
+export const ENTRY_MOMENTUM_WINDOWS = [200, 100, 50, 40, 30, 20] as const;
+
+export type MomentumFloorAssessment = {
+  ready: boolean;
+  minimumPercent: number;
+  unavailableWindows: number[];
+  failures: Array<{ window: number; percent: number }>;
+};
+
+/**
+ * Check the selected contract side against every displayed rolling momentum
+ * window. A purchase is eligible only when all six windows are available and
+ * every selected-side share is at least the configured 42% floor.
+ * Exactly 42% passes; any value below 42% fails.
+ */
+export function assessEntryMomentumFloor(
+  values: readonly number[],
+  side: DigitSide | OverUnderSide,
+  minimumPercent = 42,
+): MomentumFloorAssessment {
+  const unavailableWindows: number[] = [];
+  const failures: Array<{ window: number; percent: number }> = [];
+  for (const size of ENTRY_MOMENTUM_WINDOWS) {
+    const sample = values.slice(-size);
+    if (sample.length !== size) {
+      unavailableWindows.push(size);
+      continue;
+    }
+    const matches = sample.filter(digit => {
+      if (side === "EVEN" || side === "ODD") {
+        return (digit % 2 === 0 ? "EVEN" : "ODD") === side;
+      }
+      return classifyOverUnderDigit(digit) === side;
+    }).length;
+    const percent = matches / size * 100;
+    if (percent < minimumPercent) failures.push({ window: size, percent });
+  }
+  return { ready: unavailableWindows.length === 0, minimumPercent, unavailableWindows, failures };
+}
+
 export type SideMomentum = {
   window20Share: number; window30Share: number; window40Share: number; window50Share: number;
   window100Share: number; window200Share: number; changePp: number; gaining: boolean;
