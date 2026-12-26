@@ -128,6 +128,44 @@ describe("DerivTickClient recovery", () => {
     expect(ticks).toEqual([{ symbol: "R_75", quote: "1.25", epoch: 2 }]);
   });
 
+  it("keeps the market socket alive when ticks pause but heartbeat replies", () => {
+    client.connect();
+    const socket = MockWebSocket.instances[0];
+    socket.open();
+    socket.receive({ history: { prices: ["1.23"], times: [10] }, pip_size: 2 });
+
+    vi.advanceTimersByTime(30_000);
+    expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ ping: 1 }));
+    socket.receive({ msg_type: "ping", ping: "pong" });
+
+    vi.advanceTimersByTime(30_000);
+    expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ ping: 1 }));
+    socket.receive({ msg_type: "ping", ping: "pong" });
+    vi.advanceTimersByTime(14_000);
+
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(statuses.at(-1)?.status).toBe("CONNECTED");
+  });
+
+  it("recovers only ticks newer than the last snapshot without reloading full history", () => {
+    client.connect();
+    const first = MockWebSocket.instances[0];
+    first.open();
+    first.receive({ history: { prices: ["1.23"], times: [10] }, pip_size: 2 });
+    first.closeFromServer();
+
+    vi.advanceTimersByTime(1_000);
+    const recovered = MockWebSocket.instances[1];
+    recovered.open();
+    const request = JSON.parse(String(recovered.send.mock.calls[0][0]));
+    expect(request).toMatchObject({ ticks_history: "R_75", start: 10, end: "latest", subscribe: 1 });
+    expect(request).not.toHaveProperty("count");
+
+    recovered.receive({ history: { prices: ["1.23", "1.24"], times: [10, 11] }, pip_size: 2 });
+    expect(history).toHaveLength(1);
+    expect(ticks).toEqual([{ symbol: "R_75", quote: "1.24", epoch: 11 }]);
+  });
+
   it("cancels retries when explicitly disconnected", () => {
     client.connect();
     MockWebSocket.instances[0].closeFromServer();
