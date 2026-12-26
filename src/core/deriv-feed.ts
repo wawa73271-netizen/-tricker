@@ -22,9 +22,9 @@ const MAX_BUFFERED_TICKS = 1_000;
 const MAX_SEEN_TICK_KEYS = 3_000;
 
 /**
- * One persistent public market-data socket. The initial connection loads the
- * configured history; subsequent sockets request only ticks since the last
- * delivered timestamp. Trading-account connectivity is managed elsewhere.
+ * Public market-data client, separate from the authenticated trading client.
+ * It loads history for a market subscription and resumes from the last delivered
+ * timestamp after reconnecting, de-duplicating overlapping ticks.
  */
 export class DerivTickClient {
   private socket: WebSocket | null = null;
@@ -119,8 +119,8 @@ export class DerivTickClient {
           request.adjust_start_time = 1;
           request.count = this.historyCount;
         } else {
-          // Include the last second so ticks sharing its timestamp are not lost;
-          // exact (epoch, quote) keys below remove overlap duplicates.
+          // Include the last second to cover ticks sharing the resume timestamp;
+          // the (epoch, quote) key removes overlap duplicates.
           request.start = Math.max(0, this.lastTickEpoch);
         }
         socket.send(JSON.stringify(request));
@@ -166,8 +166,8 @@ export class DerivTickClient {
             this.initialHistoryLoaded = true;
             for (const tick of historyTicks) this.rememberTick(tick);
           } else {
-            // On recovery, fill only the missing interval; never replace the
-            // application's rolling window with another full history snapshot.
+            // On recovery, request the gap from the last delivered timestamp rather
+            // than reloading and replacing the existing rolling sample.
             for (const tick of historyTicks) {
               if (this.lastTickEpoch === null || tick.epoch >= this.lastTickEpoch) this.deliverTick(tick);
             }
@@ -215,8 +215,8 @@ export class DerivTickClient {
     };
 
     socket.onerror = () => {
-      // Browsers intentionally hide useful details in ErrorEvent. Wait for the
-      // close event (which carries code/reason) or heartbeat timeout to recover.
+      // Browser ErrorEvents contain little diagnostic detail; recovery is driven
+      // by the socket close event or the heartbeat timeout.
       console.warn("[TRICKER market ws] error event; awaiting close/heartbeat diagnostics.");
     };
 
