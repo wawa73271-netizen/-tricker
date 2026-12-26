@@ -95,11 +95,11 @@ export type ParityMomentum = {
 };
 
 /**
- * Score all four nested rolling windows as correlated, multi-scale views of
- * the same recent tick stream (not four independent confirmations).
- * The newest 20 ticks carry the most weight; 30 and 40 add trend context;
- * The newest 20 ticks carry the live direction signal; 30, 40, and 50 provide
- * supporting context and diagnostics.
+ * Calculate a weighted diagnostic score from the nested 20/30/40/50-tick
+ * windows. These windows overlap and are not independent confirmations.
+ * The returned `gaining` flag requires the side to exceed 50% in the 20-,
+ * 30-, and 40-tick windows and have non-negative newest-20 change. The
+ * adaptive direction-switch helper below uses a narrower 20/30-tick rule.
  */
 export function getParityMomentum(
   values: readonly number[],
@@ -138,16 +138,17 @@ export function getParityMomentum(
     window50Share,
     changePp,
     momentumScore,
-    // Require agreement from 20/30/40, but never let 50-tick context veto it.
+    // This display-oriented flag uses 20/30/40 agreement; adaptive direction
+    // switching below does not use the 40- or 50-tick values.
     gaining: window20Share > 0.5 && window30Share > 0.5 &&
       window40Share > 0.5 && changePp >= 0,
   };
 }
 
 /**
- * AUTO may change direction when the newest 20 favour the candidate and are
- * not losing against the preceding 30. Older windows remain supporting context
- * and cannot veto an emerging reversal.
+ * AUTO may change direction when the opposite candidate is above 50% in both
+ * the newest 20 and newest 30 ticks, and the newest-20 share is at least as
+ * high as the preceding-30 share. The 40/50-tick windows are not switch gates.
  */
 export function hasAdaptiveParityReversal(
   lockedSide: ParitySide,
