@@ -20,6 +20,14 @@ describe("Run research parity metrics", () => {
     expect(interrupted.pattern_state.ODD.pattern_type).toBe("INTERRUPTED");
   });
 
+  it("counts clustered transitions and interrupted singleton runs in the 1,000-tick context", () => {
+    const metrics = buildParityResearchMetrics([0, 2, 4, 1, 3, 5, 0, 2, 1, 4]);
+    expect(metrics.run_statistics.ODD.clustered_transitions).toBe(1);
+    expect(metrics.run_statistics.ODD.interrupted_singletons).toBe(1);
+    expect(metrics.run_statistics.ODD.runs_2_plus).toBe(1);
+    expect(metrics.run_statistics.ODD.run_length_counts["1"]).toBe(1);
+  });
+
   it("classifies the symmetric Even patterns", () => {
     const clustered = buildParityResearchMetrics([1, 3, 5, 0, 2, 4]);
     const interrupted = buildParityResearchMetrics([1, 3, 0, 5]);
