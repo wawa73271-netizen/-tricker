@@ -9,8 +9,8 @@ interface Env {
 }
 
 /**
- * Serve public app configuration at runtime so OAuth setup does not depend
- * on whether Cloudflare injected Vite build-time variables into the bundle.
+ * Serve the non-secret client configuration consumed by AuthControl at runtime.
+ * These values configure OAuth/Supabase access; they are not account credentials.
  */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
