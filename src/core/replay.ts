@@ -45,8 +45,9 @@ function parseCsvLine(line: string): string[] {
 }
 
 /**
- * Accepts a CSV with headers containing epoch/time and quote/price.
- * Timestamps must be ordered; quotes remain text so displayed decimal precision is retained.
+ * Parses CSV text with epoch/time and quote/price columns into ordered tick records.
+ * Quote values remain text to preserve displayed decimal precision; this helper
+ * does not connect to Deriv or replay trades.
  */
 export function parseHistoricalCsv(csv: string): HistoricalTick[] {
   const lines = csv.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line) => line.trim().length > 0);
