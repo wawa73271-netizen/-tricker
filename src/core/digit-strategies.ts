@@ -26,9 +26,10 @@ export type GreenBlueMomentum = {
 };
 
 /**
- * Tracks the two most frequent digits in the current 1,000-tick sample.
- * Their momentum compares the latest 50 ticks with the immediately preceding 50.
- * This preserves digit identity even if their Green/Blue ranking changes.
+ * Ranks digits by frequency in up to the latest 1,000 available ticks.
+ * The panel starts calculating after 100 ticks; each ranked digit's momentum
+ * compares the latest 50 ticks with the preceding 50. Digit identity is kept
+ * even when its Green/Blue rank changes.
  */
 export function getGreenBlueMomentum(values: readonly number[]): GreenBlueMomentum {
   if (values.length < 100) {
@@ -110,8 +111,9 @@ function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
 }
 
 /**
- * Confirm a live parity shift using 20/30/40 agreement and acceleration.
- * This is used only for auto-selected Even/Odd ("Both").
+ * Confirm an auto-selected Even/Odd direction change when the opposite side
+ * exceeds 50% in both the latest 20 and 30 ticks and the latest-20 share is
+ * not below the preceding-30 share. This applies only when Both is selected.
  */
 function hasConfirmedParityReversal(
   lockedSide: DigitSide,
@@ -176,9 +178,10 @@ function evaluate<T extends DigitSide | OverUnderSide>(
       const qualifiedReturn = !switchedThisTick &&
         input.streak.side === oppositeSide &&
         input.streak.count === input.entryCount;
-      // Over/Under candidates are triggered by the configured opposite run
-      // followed by the first return tick. Momentum is recorded, not a veto.
-      // Preserve the existing Even/Odd confirmation safeguards.
+      // This evaluator qualifies the opposite-run / first-return pattern.
+      // The caller applies the additional Over/Under Green/Blue conflict block;
+      // the remaining momentum windows are diagnostic context. Even/Odd keeps
+      // its separate return-tick momentum confirmation below.
       const isOverUnderSide = lockedSide === "OVER_4" || lockedSide === "UNDER_5";
       const parityMomentum = (lockedSide === "EVEN" || lockedSide === "ODD")
         ? getParityMomentum(input.values, lockedSide as DigitSide)
@@ -247,7 +250,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
   return { lockedSide, streak, shouldBuy: true };
 }
 
-/** Original Even/Odd direction lock and opposite-streak entry rules. */
+/** Evaluate Even/Odd entry patterns, return-tick confirmation, and Both-mode adaptive direction changes. Historical payout eligibility is checked by the purchase controller. */
 export function evaluateEvenOddEntry(input: CommonInput<DigitSide>, allowAdaptiveDirectionChanges = true): Decision<DigitSide> {
   return evaluate(
     input,
