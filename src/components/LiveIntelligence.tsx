@@ -154,7 +154,7 @@ export default function LiveIntelligence({ market, feedStatus, running, paused, 
         })}
       </div>
       <div className={"intel-gb-verdict " + greenBlue.status.toLowerCase().replaceAll("_", "-")}>{strongVerdict}</div>
-      <p className="intel-muted">Digit rank is based on the latest 1,000-tick sample; momentum compares the latest 50 ticks with the preceding 50. Side labels follow the selected strategy.</p>
+      <p className="intel-muted">Digit rank uses up to the latest 1,000 available ticks (this panel starts after 100 ticks); momentum compares the latest 50 ticks with the preceding 50. Side labels follow the selected strategy.</p>
     </section>
     <div className="intel-section-title"><div><span>LIVE MARKET PULSE</span><h2>Recent {strategyLabel} sequence</h2></div><small>Newest tick at right</small></div>
     <section className="intel-card intel-pulse-card">
