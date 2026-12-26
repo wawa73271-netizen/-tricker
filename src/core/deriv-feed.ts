@@ -52,8 +52,10 @@ export class DerivTickClient {
   ) {}
 
   isActiveFor(symbol: string): boolean {
-    return !this.stopped && this.symbol === symbol && !!this.socket &&
-      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING);
+    return !this.stopped && this.symbol === symbol && (
+      !!this.reconnectTimer ||
+      (!!this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING))
+    );
   }
 
   connect(): void {
@@ -119,7 +121,7 @@ export class DerivTickClient {
         } else {
           // Include the last second so ticks sharing its timestamp are not lost;
           // exact (epoch, quote) keys below remove overlap duplicates.
-          request.start = Math.max(0, this.lastTickEpoch - 1);
+          request.start = Math.max(0, this.lastTickEpoch);
         }
         socket.send(JSON.stringify(request));
       } catch (error) {
@@ -166,7 +168,9 @@ export class DerivTickClient {
           } else {
             // On recovery, fill only the missing interval; never replace the
             // application's rolling window with another full history snapshot.
-            for (const tick of historyTicks) this.deliverTick(tick);
+            for (const tick of historyTicks) {
+              if (this.lastTickEpoch === null || tick.epoch >= this.lastTickEpoch) this.deliverTick(tick);
+            }
           }
 
           this.historyLoaded = true;
