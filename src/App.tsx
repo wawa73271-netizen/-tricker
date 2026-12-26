@@ -788,8 +788,8 @@ function App() {
     setManualPurchasePending(true);
     setPendingPurchaseRequests(previous => previous + quantity);
     setAccountNotice("Sending " + quantity + " manual " + label + " purchase(s)...");
-    // Keep the click handler non-blocking. Deriv still requires its quote
-    // response before the buy request can be authorized and confirmed.
+    // Launch the configured manual Over/Under requests without blocking the UI.
+    // Each request still waits for its own proposal and buy confirmation.
     const requests = Array.from({ length: quantity }, async (_, index) => {
       try {
         await client.buyOverUnder(side, stake, market, "MANUAL");
