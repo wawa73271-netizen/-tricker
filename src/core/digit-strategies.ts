@@ -205,8 +205,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
 
   // A confirmed reversal changes the auto-selected direction even when
   // the latest tick still belongs to the previous leader. Only count a new
-  // entry streak when the current tick is on the newly selected side's
-  // opposite parity.
+  // entry streak when the current tick belongs to the newly selected side.
   if (reversalConfirmed) {
     const newSide = (lockedSide === "EVEN" ? "ODD" : "EVEN") as T;
     const count = currentSide === newSide
