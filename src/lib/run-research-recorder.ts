@@ -40,7 +40,7 @@ export class RunResearchRecorder {
     if (!this.activeSessionId) return;
     this.observationBuffer.push({ ...observation, session_id: this.activeSessionId });
     if (this.observationBuffer.length >= 25) this.flushObservations();
-    this.scheduleFlush();
+    this.scheduleFlush(5_000);
   }
 
   recordEvent(eventType: string, eventData: Record<string, unknown>): void {
@@ -53,7 +53,7 @@ export class RunResearchRecorder {
       occurred_at: new Date().toISOString(),
     });
     if (this.eventBuffer.length >= 25) this.flushEvents();
-    this.scheduleFlush();
+    this.scheduleFlush(1_000);
   }
 
   recordContract(sessionId: string, contract: Record<string, unknown>): void {
@@ -62,6 +62,7 @@ export class RunResearchRecorder {
       session_id: sessionId,
       contract,
     });
+    this.scheduleFlush(0, true);
   }
 
   setStatus(status: "running" | "paused", details: Record<string, unknown> = {}): void {
@@ -73,6 +74,7 @@ export class RunResearchRecorder {
       details,
       updated_at: new Date().toISOString(),
     });
+    this.scheduleFlush(0, true);
   }
 
   finishSession(status: "stopped" | "completed", reason: string): void {
@@ -86,6 +88,7 @@ export class RunResearchRecorder {
       ended_at: new Date().toISOString(),
     });
     this.activeSessionId = null;
+    this.scheduleFlush(0, true);
   }
 
   getDroppedCount(): number {
@@ -118,8 +121,12 @@ export class RunResearchRecorder {
     this.scheduleFlush();
   }
 
-  private scheduleFlush(delayMs = 250): void {
-    if (this.flushTimer) return;
+  private scheduleFlush(delayMs = 250, expedite = false): void {
+    if (this.flushTimer) {
+      if (!expedite) return;
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       void this.flushNext();
@@ -144,7 +151,7 @@ export class RunResearchRecorder {
       }
     } finally {
       this.inFlight = false;
-      if (this.queue.length) this.scheduleFlush(retryDelay);
+      if (this.queue.length) this.scheduleFlush(retryDelay, retryDelay === 0);
     }
   }
 
