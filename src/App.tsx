@@ -258,6 +258,8 @@ function App() {
     const handleAccountSession = (event: Event) => {
       const detail = (event as CustomEvent<{ token: string; accountId: string; currency: string; accountType: string }>).detail;
       if (!detail?.token || !detail.accountId) return;
+      const previousAccount = accountIdentityRef.current;
+      if (researchSessionIdRef.current && !swiEnabledRef.current && previousAccount?.accountId !== detail.accountId) researchRecorderRef.current?.recordEvent("trading_account_changed", { previous_account_id: previousAccount?.accountId ?? null, next_account_id: detail.accountId, next_account_type: detail.accountType, next_currency: detail.currency });
       accountIdentityRef.current = { accountId: detail.accountId, accountType: detail.accountType, currency: detail.currency };
       setAccountNotice("Connecting your selected Deriv account...");
       setAccountBalance(null);
