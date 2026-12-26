@@ -134,7 +134,7 @@ async function handleObservations(payload: JsonObject, accountId: string) {
         typeof item.market_symbol !== "string" || item.market_symbol.length > 64) {
       throw new Response("Observation row failed validation.", { status: 400 });
     }
-    const jsonFields = ["parity_counts", "parity_percentages", "windows", "green_blue",
+    const jsonFields = ["parity_counts", "parity_percentages", "windows", "run_statistics", "green_blue",
       "current_streaks", "pattern_state", "run_state", "data_quality"];
     for (const field of jsonFields) {
       if (!isObject(item[field])) throw new Response("Observation JSON field is invalid: " + field, { status: 400 });
@@ -154,6 +154,7 @@ async function handleObservations(payload: JsonObject, accountId: string) {
       parity_counts: item.parity_counts,
       parity_percentages: item.parity_percentages,
       windows: item.windows,
+      run_statistics: item.run_statistics,
       digit_counts: item.digit_counts,
       green_blue: item.green_blue,
       recent_parity_sequence: typeof item.recent_parity_sequence === "string" ? item.recent_parity_sequence.slice(-100) : "",
