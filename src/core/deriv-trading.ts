@@ -111,7 +111,8 @@ export class DerivTradingClient {
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Account signed out or changed");
     this.rejectPendingRequests(new Error("Trading connection closed."));
     this.contractSubscriptions.clear();
-    this.requestTimes = [];
+    // Keep the rolling request history across logout/reconnect so a quick
+    // re-authentication cannot accidentally reset the local rate budget.
     this.settlementWaiters.forEach(waiters => waiters.forEach(waiter => { clearTimeout(waiter.timer); waiter.reject(new Error("Trading connection closed before contract settlement.")); }));
     this.settlementWaiters.clear();
     this.token = "";
