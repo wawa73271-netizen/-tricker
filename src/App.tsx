@@ -242,8 +242,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    // Start public market observation automatically. It does not require a
-    // Deriv account login and never places a purchase.
+    // Start the public tick feed independently of account authentication and trade execution.
     feedWantedRef.current = true;
     connectFeed();
     return () => {
@@ -380,9 +379,8 @@ function App() {
       }
       recordDecision({ title: "Conditional probability calculated", detail: quote.side + " · " + quote.samples + " non-overlapping historical examples were evaluated.", status: "INFO", metrics: ["Observed: " + (quote.estimatedWinProbability * 100).toFixed(1) + "%", "95% lower bound: " + (quote.lowerBound95 * 100).toFixed(1) + "%"] });
 
-      // Compare estimated net against a user-configurable tolerance expressed
-      // as a percentage of stake. Sample count is reported, not used as an
-      // arbitrary switch that turns a tiny negative estimate into a hard veto.
+      // Compare the observed expected net with the configured stake-relative tolerance.
+      // The Wilson lower-bound estimate is diagnostic and is not a separate veto.
       const negativeEvLimit = settings.stake * (settings.negativeEvTolerancePercent / 100);
       const breakEvenProbability = quote.payout > 0 ? quote.askPrice / quote.payout : 1;
       const quoteMetrics = [
@@ -515,7 +513,7 @@ function App() {
     if (!feedHealthyRef.current || (!runningRef.current && !swiEnabledRef.current) || pausedRef.current) return;
     const settings = executionSettingsRef.current;
     if (swiEnabledRef.current && swiEntryReadyRef.current) return;
-    // SWI reuses the entry-trigger calculation but disables adaptive direction changes; its batch loop owns purchases.
+    // SWI uses the shared entry-pattern evaluator with adaptive direction changes disabled; runSwiBatches owns SWI purchase sequencing.
 
     if (settings.tradeType !== "Digits" || !["Even / Odd", "Over / Under", "Matches / Differs"].includes(settings.digitContract)) {
       if (!unsupportedModeNoticeRef.current) {
@@ -824,10 +822,8 @@ function App() {
     }
     if (status === "ERROR") feedPersistentErrorRef.current = true;
     if (wasHealthy && status !== "CONNECTED") {
-      // Invalidate in-flight quote authorizations while the feed is unavailable,
-      // but preserve the active run, SWI progress, direction locks, streaks,
-      // comparison selection, open contracts, and recovery state. They resume
-      // against the recovered tick stream instead of becoming a new session.
+      // Invalidate quote work while the public feed is unavailable. Preserve run/SWI
+      // state and open contracts so eligible processing can resume on recovered ticks.
       marketFeedGenerationRef.current += 1;
       evenOddRunGenerationRef.current += 1;
     }
