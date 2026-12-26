@@ -1,52 +1,101 @@
-# Tricker — Maziwa Traders Extreme Digit Imbalance
+# TRICKER
 
-A standalone Deriv synthetic-indices observation and research application, created from scratch and independent of SEMA.
+TRICKER is a React + TypeScript web app for observing Deriv Volatility synthetic markets and, when a Deriv account is signed in, placing and monitoring supported digit contracts.
 
-## Implemented document framework
+This README describes the behavior currently implemented in the application. It does not describe planned features as if they were available.
 
-- Select and observe one synthetic index at a time. Ticks from different markets are never combined.
-- Keep exactly the latest 1,000 consecutive ticks in a rolling per-market buffer.
-- Extract each quote's final displayed decimal digit without converting the quote to a floating-point value first.
-- Calculate both permitted comparisons from the same sample:
-  - Even = 0, 2, 4, 6, 8; Odd = 1, 3, 5, 7, 9.
-  - Over 4 = 5, 6, 7, 8, 9; Under 5 = 0, 1, 2, 3, 4.
-- Show percentage-point movement, narrowing/widening gap, 50/50 observations and leader crossovers.
-- Build a forming one-minute OHLC candle from the selected market's live ticks. Candle direction is shown as a separate observation; the operator must judge whether it supports the percentage leader, moves against it, or is mixed. Candle speed is not used as a signal.
-- Provide separate manual touch counters for the two comparisons. The guide requires counting a clear touch of the lower-percentage side/level consistently, but does not define a precise machine-readable price/level event. Tricker therefore does not invent one: the operator records each qualifying visual/platform touch and resets at the start of a new observation sequence.
-- Display the guide's touch bands: 0–3 continuation watch; 4–6 caution and wait for percentage/candle confirmation; 7+ stand aside and reassess. Seven-plus is never an automatic reversal entry.
-- Record observations, notes, both comparison percentages, candle direction and touch counts in a journal; export the journal to CSV.\n- Replay historical CSV tick data using the exact same rolling 1,000-tick calculations. The first 999 rows are warm-up only; every subsequent tick receives a replay observation. Export replay results to CSV for independent analysis.
+## Market data and analysis
 
-## Deliberate limits
+- Discovers available Volatility synthetic markets from Deriv's public `active_symbols` response. The current filter keeps Volatility instruments in the `synthetic_index` / `synthetics` group that are not marked as suspended.
+- Opens a public Deriv market-data WebSocket independently of the user's trading-account session. Market observation does not require login.
+- Loads the selected market's initial tick history, then streams live ticks. After a market-data reconnect, it requests data from the last delivered timestamp and de-duplicates overlapping `(epoch, quote)` ticks rather than replacing the rolling sample with a new full history.
+- Extracts the final displayed decimal digit from each quote while retaining the quote as decimal text.
+- Maintains a separate rolling tick window for each market. The default window is 1,000 ticks; the analyzer's window-size control accepts 10–100,000 ticks.
+- Displays digit frequencies and the Even/Odd and Over 4/Under 5 distributions from the selected rolling window. Over 4 represents digits 5–9; Under 5 represents digits 0–4.
+- Shows recent momentum windows and Green/Blue digit information. Green/Blue ranks digits by frequency in up to the latest 1,000 available ticks and compares the latest 50 ticks with the preceding 50. That panel starts calculating after 100 ticks are available.
+- Keeps the public market-data connection running independently of Run, Pause, Stop, and Deriv account login/logout.
 
-- A 50/50 balance is an observation point, not an automatic trade entry.
-- The document does not specify a numerical tolerance for “approaching” 50/50. The app reports exact balance and measured gap narrowing rather than inventing a threshold.
-- The guide does not define a formal mapping between candle price direction and a digit side. Tricker displays the candle independently and leaves that qualitative assessment to the observer.
-- Touch counts are manual until a precise, repeatable event definition is supplied.
-- The percentage and touch thresholds are educational hypotheses, not statistically validated predictions. No profitability claim is made.
-- There is no live purchase execution, martingale, or loss-chasing logic.
+## Deriv account and purchase connectivity
 
-## Technical foundation
+- Login uses Deriv's OAuth authorization-code flow with PKCE. The app exchanges the authorization code through the `deriv-oauth-exchange` Supabase Edge Function, loads the available Deriv accounts, and connects the selected account to the authenticated trading WebSocket.
+- The public tick feed and authenticated trading connection are separate. Signing out disconnects the trading account but leaves public market observation running.
+- Each supported purchase obtains or uses a Deriv proposal, sends the buy request, records the confirmed contract ID, and subscribes to the open contract for settlement updates.
+- Confirmed purchases and settled outcomes are shown in the transaction list. Run profit/loss tracking uses settled contract results.
 
-- React + TypeScript + Vite.
-- Public Deriv WebSocket tick feed using Deriv's no-auth public endpoint; no account login or App ID is required for observation.
-- Separate rolling tick buffer and observation state per market.
-- Pure TypeScript analytics with Vitest unit tests.
-- No Deriv account token is required for public tick observation. Never commit account tokens, app secrets, or database service-role keys.
+## Bot Builder and supported execution
 
-## Historical replay input\n\nUpload a CSV with a header row containing `epoch` and `quote` (aliases `time`/`timestamp` and `price`/`close` are accepted). Preserve the original tick order and quote decimals. Timestamps must be nondecreasing. Replay reports distributions, gaps, transitions and the forming one-minute candle; it does not calculate trade win rate or profit because the document does not specify executable entry/exit rules.\n\n## Validation before any execution feature
+The live execution paths currently supported by the Run controller are **Digits → Even/Odd**, **Digits → Over/Under**, and **Digits → Matches/Differs**. Rise/Fall can be selected in the builder but is not connected to live execution.
 
-1. Run the automated tests and production build in CI.
-2. Collect and retain complete observations, including unclear and unsuccessful cases.
-3. Add historical replay and compare the rule against a simple baseline.
-4. Evaluate net outcomes using actual contract payouts, not win rate alone.
-5. Validate out-of-sample and demo results, then specify stake and maximum session-loss limits.
-6. Keep any future execution feature separately gated and disabled until the above validation is complete.
+### Even/Odd
 
-## Commands
+- Both starts from the majority in the latest 1,000 ticks. A manually selected Even or Odd side starts from that selected side.
+- The configured entry rule watches for 2, 3, or 4 consecutive opposite-parity digits followed by the first return tick. AUTO evaluates 2, 3, and 4 and uses the earliest qualifying pattern.
+- On a manual side, the return-tick confirmation requires that side to exceed 25% in both the latest 20- and 30-tick windows. In Both mode, it requires more than 50% in both windows and a non-negative change between the latest 20 ticks and the preceding 30.
+- In Both mode during ordinary Run, the selected direction can adapt when the opposite side exceeds 50% in both the latest 20- and 30-tick windows and the latest-20 share is not below the preceding-30 share. The 40/50/100/200-tick views are displayed context; they are not additional gates for that direction change.
+- Before each automatic Even/Odd purchase, the app estimates the conditional outcome after the exact opposite-streak length using non-overlapping historical examples. At least 30 examples are required. The observed expected net is compared with the configured negative expected-net tolerance. The 95% Wilson lower bound is calculated and displayed, but is not itself a hard purchase veto.
 
+### Over 4 / Under 5
+
+- Both starts from the latest 1,000-tick Over/Under majority. A manually selected Over 4 or Under 5 side starts from that selected side.
+- Over 4 uses Deriv `DIGITOVER` with barrier 4; Under 5 uses `DIGITUNDER` with barrier 5.
+- The configured 2-, 3-, or 4-tick opposite-side streak followed by the first return tick forms an entry candidate. AUTO evaluates 2, 3, and 4 and takes the earliest qualifying candidate.
+- In Both mode during ordinary Run, an automatic direction change is triggered when the opposite side has more than 50% in the latest 20 ticks. The other displayed windows are context, not additional direction-switch gates.
+- A candidate is blocked when Green and Blue are both gaining but belong to opposite Over/Under sides. Otherwise the additional Green/Blue and longer-window readings are shown as context rather than a general entry veto.
+
+### Matches / Differs
+
+- Run waits for a complete 1,000-tick sample, then requests live Deriv quotes and estimates expected net for candidate contracts.
+- Both evaluates all 10 Matches and all 10 Differs digit barriers. Matches-only or Differs-only evaluates the selected side and selected digit.
+- The highest candidate with positive estimated expected net is selected and locked for that Run. If no candidate has positive expected net, no purchase is sent.
+- The configured purchase quantity is sent as one batch for that Run. The automatic scan is not repeated for later tick signals during the same Run.
+
+### FAST and NORMAL modes in ordinary Run
+
+- The configured purchase quantity is the number of individual contracts dispatched for a qualifying signal or selected Matches/Differs candidate.
+- FAST starts the contracts in a batch concurrently. It does not wait for those contracts to settle before ordinary Run continues processing later ticks.
+- For Even/Odd, a pending flag prevents another signal while the current batch's quote/buy requests are in progress. That flag is released when those requests finish, not when the contracts settle, so a later signal can start while earlier contracts remain open.
+- Over/Under FAST has no equivalent batch-wide pending guard. A later qualifying tick can start another batch while earlier purchase requests or contracts are still active.
+- Matches/Differs sends one automatic batch per Run. FAST sends that batch concurrently.
+- NORMAL sends the contracts in each dispatch sequence one at a time and waits for each contract to settle before sending the next contract in that sequence. Over/Under does not have a global guard preventing a separate qualifying signal from starting another sequence while a previous sequence is active.
+- Contract monitoring and settlement updates are independent for each confirmed contract.
+
+## SWI
+
+SWI is a separate batch controller, not the ordinary Run loop.
+
+- SWI currently supports Digits → Even/Odd and Digits → Over/Under only. It requires a signed-in Deriv account, an available account balance, and a complete 1,000-tick market sample.
+- It fixes its direction at startup: the manually selected side, or the 1,000-tick leader when Both is selected. Adaptive direction changes are disabled during SWI.
+- It waits for the configured opposite-streak and first return-touch entry before sending the first batch. The configured entry trigger is not rechecked between later batches.
+- `Purchases per signal` is the number of individual contracts in each batch. `SWI runs` is the number of initial batches. For example, 4 purchases per signal × 3 SWI runs means 12 initial contracts, sent as three batches of four.
+- Each batch is submitted concurrently. SWI waits for every confirmed contract in that batch to settle before sending the next batch.
+- If only part of a batch is confirmed, SWI waits for the confirmed contracts to settle and then stops rather than automatically retrying the failed purchases.
+- After the configured initial batches, if the balance remains below its starting value, SWI continues with recovery batches. It stops when the starting balance is restored or the configured loss limit is reached.
+- Turning SWI off or pressing Stop prevents further batches; already submitted contracts continue to be monitored.
+
+## Run controls and limits
+
+- Run, Pause, Resume, and Stop control purchase activity separately from the public market-data feed. Pause blocks new purchases while market ticks and analysis continue. Stop ends the active run and blocks further automatic purchases; it does not close already purchased contracts.
+- Ordinary Run's configured profit target and loss limit are checked against accumulated settled Run profit/loss. Reaching either stops the Run.
+- The manual purchase controls currently shown for Over/Under send the configured quantity as independent purchase requests and track each confirmed contract.
+- The Sell Conditions selector is not connected to an early-sell request. Contracts are monitored until Deriv reports settlement.
+- The Restart Trading Conditions choices are currently presentation-only; they are not part of the saved execution settings and do not change Run behavior.
+- The Journal panel is present in the sidebar but is not currently populated by the application. There is no implemented journal CSV export or historical CSV replay workflow.
+- No profitability or predictive-accuracy claim is made. The displayed statistics and estimates are descriptive calculations, not guarantees.
+
+## Development
+
+- React 19, TypeScript, and Vite.
 - `npm install`
+- `npm run dev`
 - `npm test`
 - `npm run build`
-- `npm run dev`
 
-The public tick feed uses Deriv's no-auth public WebSocket endpoint and does not require an App ID or a logged-in account. Set `VITE_DERIV_CLIENT_ID` to the OAuth Client ID from your Deriv application for the Login button. `VITE_DERIV_APP_ID` is a legacy numeric App ID and is not interchangeable with the OAuth Client ID. The registered OAuth redirect URL must be exactly `https://tricker.wawa73271.workers.dev/auth/deriv/callback`. The Deriv authorization-code exchange runs through the `deriv-oauth-exchange` Supabase Edge Function; only request the `trade` permission for account access.
+The test script is `vitest run --passWithNoTests`; a successful test command does not by itself prove that tests exist or that live Deriv execution has been validated.
+
+## Deriv login configuration
+
+- The Login flow reads `derivClientId`, `supabaseUrl`, and `supabasePublishableKey` from `/api/config`. If that request fails, it falls back to `VITE_DERIV_CLIENT_ID`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY`.
+- `VITE_DERIV_CLIENT_ID` is the OAuth Client ID. A legacy numeric `VITE_DERIV_APP_ID` is not used as a substitute by the current login component.
+- Register this exact OAuth redirect URL in the Deriv application: `https://tricker.wawa73271.workers.dev/auth/deriv/callback`.
+- The Supabase Edge Function name is `deriv-oauth-exchange`. Its current allowed origins include the production TRICKER origin and local Vite development origins.
+- The public market-data feed does not require a Deriv account token. Never commit account tokens, OAuth secrets, or Supabase service-role keys.
