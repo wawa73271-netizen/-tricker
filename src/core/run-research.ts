@@ -119,6 +119,36 @@ export function buildParityResearchMetrics(values: readonly number[]) {
   }));
   const digitCounts = Array(10).fill(0) as number[];
   context.forEach(value => { digitCounts[value] += 1; });
+  const contextRuns = encodeRuns(context);
+  const summarizeRuns = (side: ResearchParitySide) => {
+    const opposite: ResearchParitySide = side === "EVEN" ? "ODD" : "EVEN";
+    const sideRuns = contextRuns.filter(run => run.side === side);
+    const lengthCounts: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5_plus": 0 };
+    for (const run of sideRuns) {
+      const key = run.length >= 5 ? "5_plus" : String(run.length);
+      lengthCounts[key] += 1;
+    }
+    const clusteredTransitions = contextRuns.filter((run, index) =>
+      run.side === side && run.length >= 2 &&
+      contextRuns[index - 1]?.side === opposite && contextRuns[index - 1].length >= 2
+    ).length;
+    const interruptedSingletons = contextRuns.filter((run, index) =>
+      run.side === side && run.length === 1 &&
+      contextRuns[index - 1]?.side === opposite && contextRuns[index - 1].length >= 2 &&
+      contextRuns[index + 1]?.side === opposite
+    ).length;
+    return {
+      total_runs: sideRuns.length,
+      run_length_counts: lengthCounts,
+      runs_2_plus: sideRuns.filter(run => run.length >= 2).length,
+      runs_3_plus: sideRuns.filter(run => run.length >= 3).length,
+      runs_4_plus: sideRuns.filter(run => run.length >= 4).length,
+      runs_5_plus: sideRuns.filter(run => run.length >= 5).length,
+      max_run_length: sideRuns.reduce((maximum, run) => Math.max(maximum, run.length), 0),
+      clustered_transitions: clusteredTransitions,
+      interrupted_singletons: interruptedSingletons,
+    };
+  };
   return {
     sample_size: valid.length,
     context_sample_size: context.length,
@@ -138,6 +168,10 @@ export function buildParityResearchMetrics(values: readonly number[]) {
     pattern_state: {
       EVEN: classifyPattern(valid, "EVEN"),
       ODD: classifyPattern(valid, "ODD"),
+    },
+    run_statistics: {
+      EVEN: summarizeRuns("EVEN"),
+      ODD: summarizeRuns("ODD"),
     },
     data_quality: {
       valid_digit_count: valid.length,
