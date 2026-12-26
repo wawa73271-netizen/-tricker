@@ -137,9 +137,9 @@ The following UI text/settings are not executable normal Run gates in the inspec
 
 The research additions are telemetry only:
 
-- A research session starts from the normal Run button when the selected Deriv account identity is available.
+- A research session starts from the normal Run button when the selected Deriv account identity is available. If there is no signed-in Deriv account identity, Run continues unchanged but research data cannot be persisted and the app displays a recording-unavailable notice.
 - It stores the Run settings snapshot and initial parity tick sample.
-- It records both Even and Odd percentages for 1,000/200/100/50/40/30/20 windows from the existing tick-history buffer.
+- It records both Even and Odd percentages for 1,000/200/100/50/40/30/20 windows from the existing tick-history buffer, plus per-side run-length distributions (1, 2, 3, 4, 5+), clustered transitions, interrupted singleton runs, and the current trailing pattern.
 - It records clustering/interruption classification, current streaks, Green/Blue ranks, tick timing, live Run conditions, entry evaluations, decision events, automatic purchase confirmations, and contract settlements.
 - It records market/window/settings/execution-mode changes and Run pause/resume/stop transitions.
 - It batches writes asynchronously. The tick callback does not await database writes or create a second market-data subscription.
