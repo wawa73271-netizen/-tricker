@@ -682,7 +682,7 @@ function App() {
     if (!lockedSide) return;
 
     // Entry-pattern qualification is necessary but not sufficient: every
-    // 1,000-tick baseline and displayed 200/100/50/40/30/20 windows must each
+    // 1,000-tick baseline and the displayed 200/100/50/40/30/20 windows must each
     // show at least 42% for the selected Even/Odd or Over/Under side before any automatic purchase path,
     // including the first SWI batch, is allowed to proceed.
     const momentumFloor = assessEntryMomentumFloor(runtime.window.values, lockedSide as DigitSide | OverUnderSide, 42);
