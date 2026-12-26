@@ -824,17 +824,12 @@ function App() {
     }
     if (status === "ERROR") feedPersistentErrorRef.current = true;
     if (wasHealthy && status !== "CONNECTED") {
+      // Invalidate in-flight quote authorizations while the feed is unavailable,
+      // but preserve the active run, SWI progress, direction locks, streaks,
+      // comparison selection, open contracts, and recovery state. They resume
+      // against the recovered tick stream instead of becoming a new session.
       marketFeedGenerationRef.current += 1;
       evenOddRunGenerationRef.current += 1;
-      evenOddPurchasePendingRef.current = false;
-      evenOddDirectionLockRef.current = null;
-      evenOddStreakRef.current = { side: null, count: 0 };
-      overUnderDirectionLockRef.current = null;
-      overUnderStreakRef.current = { side: null, count: 0 };
-      digitComparisonSelectionRef.current = null;
-      digitComparisonScanStartedRef.current = false;
-      digitComparisonPurchaseStartedRef.current = false;
-      setDigitComparisonSelection(null);
     }
     if (feedStatusTimerRef.current) clearTimeout(feedStatusTimerRef.current);
     feedStatusTimerRef.current = null;
@@ -977,8 +972,8 @@ function App() {
       reportFeedStatus,
       windowSize,
       (history) => {
-        // A reconnect delivers a fresh authoritative snapshot. Replace the
-        // previous window instead of appending overlapping history twice.
+        // Initial history seeds the rolling window once. Reconnect history is
+        // delivered incrementally by DerivTickClient and never replaces it.
         runtime.window.clear();
         const digits = history.map(tick => extractFinalDigit(tick.quote));
         digitComparisonHistoryRef.current = digits.slice(-1_000);
