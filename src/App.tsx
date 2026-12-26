@@ -200,7 +200,7 @@ function App() {
         if (source === "AUTO" && researchSessionIdRef.current) {
           const sessionId = researchSessionIdRef.current;
           researchSessionByContractRef.current.set(contractId, sessionId);
-          researchRecorderRef.current?.recordContract(sessionId, { contract_id: String(contractId), market_symbol: marketRef.current, contract_type: contractType, direction: side, barrier: barrier ?? null, stake: stakeValue, buy_price: stakeValue, payout: payout ?? null, status: "open", purchased_at: new Date().toISOString(), details: { source: "AUTO", currency: accountIdentityRef.current?.currency ?? null } });
+          researchRecorderRef.current?.recordContract(sessionId, { contract_id: String(contractId), market_symbol: marketRef.current, contract_type: contractType, direction: side, barrier: barrier ?? null, stake: executionSettingsRef.current.stake, buy_price: stakeValue, payout: payout ?? null, status: "open", purchased_at: new Date().toISOString(), details: { source: "AUTO", currency: accountIdentityRef.current?.currency ?? null } });
         }
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
         setTradeRecords(previous => [{ contractId, side, contractType, barrier, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
@@ -225,6 +225,9 @@ function App() {
         if (isManualContract) manualContractIdsRef.current.delete(contractId);
         if (isSwiContract) swiContractIdsRef.current.delete(contractId);
         if (!isManualContract && !isSwiContract) runProfitRef.current += Number.isFinite(profit) ? profit : 0;
+        if (researchSessionId && researchSessionIdRef.current && researchSessionId !== researchSessionIdRef.current && !isManualContract) {
+          researchRecorderRef.current?.recordEvent("prior_run_contract_settled_during_current_run", { contract_id: contractId, origin_run_session_id: researchSessionId, profit, current_run_profit_after_settlement: runProfitRef.current });
+        }
         const settings = executionSettingsRef.current;
         const reachedTarget = !isManualContract && !isSwiContract && settings.profitTarget > 0 && runProfitRef.current >= settings.profitTarget;
         const reachedLossLimit = !isManualContract && !isSwiContract && settings.lossLimit > 0 && runProfitRef.current <= -settings.lossLimit;
@@ -383,6 +386,7 @@ function App() {
         try { await buyOne(index); }
         catch (error) {
           const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
+          researchRecorderRef.current?.recordEvent("purchase_request_failed", { strategy: "matches_differs", execution_mode: "FAST", purchase_index: index + 1, quantity, error: message });
           setAccountNotice("FAST comparison purchase " + (index + 1) + "/" + quantity + " failed: " + message);
         } finally {
           setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
@@ -397,7 +401,9 @@ function App() {
         const contractId = await buyOne(index);
         await client.waitForContractSettlement(contractId);
       } catch (error) {
-        setAccountNotice(error instanceof Error ? error.message : "Comparison purchase could not be completed.");
+        const message = error instanceof Error ? error.message : "Comparison purchase could not be completed.";
+        researchRecorderRef.current?.recordEvent("purchase_request_failed", { strategy: "matches_differs", execution_mode: "NORMAL", purchase_index: index + 1, quantity, error: message });
+        setAccountNotice(message);
         break;
       }
     }
@@ -481,6 +487,7 @@ function App() {
         try { await buyOne(index); }
         catch (error) {
           const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
+          researchRecorderRef.current?.recordEvent("purchase_request_failed", { strategy: "even_odd", execution_mode: "FAST", purchase_index: index + 1, quantity, error: message });
           setAccountNotice("FAST Even/Odd purchase " + (index + 1) + "/" + quantity + " failed: " + message);
         } finally {
           setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
@@ -497,7 +504,9 @@ function App() {
         const contractId = await buyOne(index);
         await client.waitForContractSettlement(contractId);
       } catch (error) {
-        setAccountNotice(error instanceof Error ? error.message : "Even/Odd purchase could not be completed.");
+        const message = error instanceof Error ? error.message : "Even/Odd purchase could not be completed.";
+        researchRecorderRef.current?.recordEvent("purchase_request_failed", { strategy: "even_odd", execution_mode: "NORMAL", purchase_index: index + 1, quantity, error: message });
+        setAccountNotice(message);
         break;
       }
     }
@@ -537,6 +546,7 @@ function App() {
       if (!runningRef.current || !feedHealthyRef.current || feedGeneration !== marketFeedGenerationRef.current) return;
       const best = ranked[0];
       if (!best) throw new Error("Deriv did not return a usable Matches/Differs quote.");
+      if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("matches_differs_quote_selected", { side: best.side, digit: best.digit, estimated_win_probability: best.estimatedWinProbability, expected_profit: best.expectedProfit, ask_price: best.askPrice, payout: best.payout, ranked_candidate_count: ranked.length });
       digitComparisonSelectionRef.current = best;
       setDigitComparisonSelection(best);
       if (best.expectedProfit <= 0) {
@@ -809,6 +819,7 @@ function App() {
           try { await placePurchase(); }
           catch (error) {
             const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
+            researchRecorderRef.current?.recordEvent("purchase_request_failed", { strategy: isOverUnder ? "over_under" : "even_odd", execution_mode: "FAST", purchase_index: index + 1, quantity, error: message });
             setAccountNotice("FAST purchase " + (index + 1) + "/" + quantity + " failed: " + message);
           } finally { setPendingPurchaseRequests(previous => Math.max(0, previous - 1)); }
         });
@@ -820,7 +831,9 @@ function App() {
             const contractId = await placePurchase();
             await client.waitForContractSettlement(contractId);
           } catch (error) {
-            setAccountNotice(error instanceof Error ? error.message : "Deriv purchase could not be completed.");
+            const message = error instanceof Error ? error.message : "Deriv purchase could not be completed.";
+            researchRecorderRef.current?.recordEvent("purchase_request_failed", { strategy: isOverUnder ? "over_under" : "even_odd", execution_mode: "NORMAL", purchase_index: index + 1, quantity, error: message });
+            setAccountNotice(message);
             break;
           }
         }
@@ -1034,7 +1047,7 @@ function App() {
             trading_status: tradingStatusRef.current, live_execution_verified: LIVE_EXECUTION_VERIFIED,
             execution_mode: executionModeRef.current, trade_type: settings.tradeType, digit_contract: settings.digitContract,
             contract_side: settings.contractSide, entry_mode: settings.entryMode, entry_count_setting: settings.entryCount,
-            purchases_per_signal: settings.purchasesPerSignal, negative_ev_tolerance_percent: settings.negativeEvTolerancePercent,
+            purchases_per_signal: settings.purchasesPerSignal, stake: settings.stake, comparison_digit: settings.comparisonDigit, negative_ev_tolerance_percent: settings.negativeEvTolerancePercent,
             profit_target: settings.profitTarget, loss_limit: settings.lossLimit, direction, streak,
             purchase_batch_pending: evenOddPurchasePendingRef.current, run_profit: runProfitRef.current,
             account_balance: balanceRef.current, window_size: windowSize, window_ready: runtime.window.ready,
@@ -1154,6 +1167,8 @@ function App() {
         });
         researchSessionIdRef.current = sessionId ?? null;
         if (sessionId) researchRecorderRef.current?.recordEvent("run_started", { market_symbol: market, initial_direction: initialDirection, settings: buildRunResearchSettings(settings, executionModeRef.current, windowSize, thresholdDigitRef.current, matchDigitRef.current) });
+      } else {
+        setAccountNotice("Research recording unavailable · Sign in to Deriv to save Run observations. Trading logic is unchanged.");
       }
     } catch {
       researchSessionIdRef.current = null;
