@@ -427,12 +427,11 @@ describe("42 percent selected-side momentum floor", () => {
     expect(result.unavailableWindows).toContain(200);
   });
 
-  it("calculates the selected Over/Under side independently from parity", () => {
-    const values = exactFloorSample().map(digit => digit === 2 ? 8 : 2);
+  it("calculates Over/Under independently from an Even-heavy parity sample", () => {
+    const values = Array(200).fill(2);
+    expect(assessEntryMomentumFloor(values, "EVEN").failures).toEqual([]);
     const over = assessEntryMomentumFloor(values, "OVER_4");
-    const under = assessEntryMomentumFloor(values, "UNDER_5");
-    expect(over.failures).toEqual([]);
-    expect(under.failures.length).toBeGreaterThan(0);
+    expect(over.failures).toHaveLength(6);
   });
 });
 
