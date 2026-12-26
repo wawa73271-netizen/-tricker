@@ -178,7 +178,10 @@ export class DerivTickClient {
           this.onStatus("CONNECTED");
           const bufferedTicks = this.bufferedTicks;
           this.bufferedTicks = [];
-          for (const tick of bufferedTicks) this.deliverTick(tick);
+          const latestHistoryEpoch = this.lastTickEpoch;
+          for (const tick of bufferedTicks) {
+            if (latestHistoryEpoch === null || tick.epoch >= latestHistoryEpoch) this.deliverTick(tick);
+          }
           this.clearTimer("stable");
           this.stableTimer = setTimeout(() => {
             if (this.socket === socket && this.historyLoaded) this.attempts = 0;
