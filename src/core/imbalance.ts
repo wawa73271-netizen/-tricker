@@ -19,31 +19,63 @@ export interface ImbalanceSnapshot {
 
 export class TickWindow {
   private readonly digits: number[] = [];
+  private head = 0;
+  private valuesCache: number[] | null = null;
+
   constructor(private readonly windowSize = WINDOW_SIZE) {
     if (!Number.isInteger(windowSize) || windowSize < 10 || windowSize > 100_000) throw new RangeError("Window size must be between 10 and 100,000 ticks.");
   }
 
   get size(): number { return this.digits.length; }
   get ready(): boolean { return this.size === this.windowSize; }
-  get values(): readonly number[] { return this.digits; }
+
+  /**
+   * Return the rolling sample in chronological order. Once the circular
+   * buffer wraps, materialize the ordered view once per tick and reuse it for
+   * all strategy/UI readers until the next push.
+   */
+  get values(): readonly number[] {
+    if (this.head === 0) return this.digits;
+    if (!this.valuesCache) {
+      this.valuesCache = [
+        ...this.digits.slice(this.head),
+        ...this.digits.slice(0, this.head),
+      ];
+    }
+    return this.valuesCache;
+  }
 
   pushDigit(digit: number): void {
     if (!Number.isInteger(digit) || digit < 0 || digit > 9) {
       throw new RangeError("A tick's final digit must be an integer from 0 to 9.");
     }
-    this.digits.push(digit);
-    if (this.digits.length > this.windowSize) this.digits.shift();
+    if (this.digits.length < this.windowSize) {
+      this.digits.push(digit);
+    } else {
+      this.digits[this.head] = digit;
+      this.head = (this.head + 1) % this.windowSize;
+    }
+    this.valuesCache = null;
   }
 
-  clear(): void { this.digits.length = 0; }
+  clear(): void {
+    this.digits.length = 0;
+    this.head = 0;
+    this.valuesCache = null;
+  }
 
   snapshot(): ImbalanceSnapshot {
     if (!this.ready) {
       return { sampleSize: this.size, ready: false, evenOdd: null, overUnder: null };
     }
-    const even = this.digits.filter((d) => d % 2 === 0).length;
+    let even = 0;
+    let over4 = 0;
+    for (let index = 0; index < this.windowSize; index += 1) {
+      const digit = this.digits[(this.head + index) % this.windowSize];
+      if (digit % 2 === 0) even += 1;
+      if (digit > 4) over4 += 1;
+    }
     const odd = this.windowSize - even;
-    const over4 = this.digits.filter((d) => d > 4).length;
     const under5 = this.windowSize - over4;
     return {
       sampleSize: this.size,

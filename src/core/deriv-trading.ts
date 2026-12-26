@@ -55,7 +55,8 @@ export function getDigitContractSpec(side: TradeSide, comparisonDigit?: number):
 }
 
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
-type Message = { req_id?: number; msg_type?: string; error?: { message?: string; code?: string }; proposal?: { id?: string; ask_price?: number; payout?: number; contract_type?: string; barrier?: string | number }; buy?: { contract_id?: number; buy_price?: number; payout?: number }; balance?: { balance?: number; currency?: string }; proposal_open_contract?: Record<string, any> };
+type Message = { req_id?: number; msg_type?: string; error?: { message?: string; code?: string }; proposal?: { id?: string; ask_price?: number; payout?: number; contract_type?: string; barrier?: string | number }; buy?: { contract_id?: number; buy_price?: number; payout?: number }; balance?: { balance?: number; currency?: string }; subscription?: { id?: string | number }; proposal_open_contract?: Record<string, any> };
+type QueuedRequest = { type: string; payload: Record<string, unknown>; resolve: (value: any) => void; reject: (error: Error) => void };
 
 export class DerivTradingClient {
   private socket: WebSocket | null = null;
@@ -63,6 +64,10 @@ export class DerivTradingClient {
   private account: TradingAccount | null = null;
   private requestId = 0;
   private pending = new Map<number, Pending>();
+  private requestQueue: QueuedRequest[] = [];
+  private requestTimes: number[] = [];
+  private requestQueueTimer: ReturnType<typeof setTimeout> | null = null;
+  private contractSubscriptions = new Map<number, string>();
   private settledContracts = new Set<number>();
   private expectedContracts = new Map<number, { contractType: string; barrier?: string }>();
   private settlementWaiters = new Map<number, Array<{ resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>>();
@@ -104,8 +109,10 @@ export class DerivTradingClient {
     const socket = this.socket;
     this.socket = null;
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Account signed out or changed");
-    this.pending.forEach((item) => { clearTimeout(item.timer); item.reject(new Error("Trading connection closed.")); });
-    this.pending.clear();
+    this.rejectPendingRequests(new Error("Trading connection closed."));
+    this.contractSubscriptions.clear();
+    // Keep the rolling request history across logout/reconnect so a quick
+    // re-authentication cannot accidentally reset the local rate budget.
     this.settlementWaiters.forEach(waiters => waiters.forEach(waiter => { clearTimeout(waiter.timer); waiter.reject(new Error("Trading connection closed before contract settlement.")); }));
     this.settlementWaiters.clear();
     this.token = "";
@@ -190,14 +197,7 @@ export class DerivTradingClient {
       contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
       side: quote.side, contractType: spec.contractType, source,
     });
-    void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
-      .then(result => {
-        if (result?.proposal_open_contract) {
-          this.verifyContractDetails(result.proposal_open_contract);
-          this.onContract(result.proposal_open_contract);
-          this.resolveSettlement(result.proposal_open_contract);
-        }
-      }).catch(() => undefined);
+    this.watchContract(contractId);
     return contractId;
   }
 
@@ -250,14 +250,7 @@ export class DerivTradingClient {
     if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the selected Matches/Differs purchase.");
     this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
     this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout, side: quote.side, contractType: spec.contractType, barrier: spec.barrier });
-    void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
-      .then(result => {
-        if (result?.proposal_open_contract) {
-          this.verifyContractDetails(result.proposal_open_contract);
-          this.onContract(result.proposal_open_contract);
-          this.resolveSettlement(result.proposal_open_contract);
-        }
-      }).catch(() => undefined);
+    this.watchContract(contractId);
     return contractId;
   }
 
@@ -292,15 +285,7 @@ export class DerivTradingClient {
       contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
       side, contractType: spec.contractType, barrier: spec.barrier, source,
     });
-    void this.request("proposal_open_contract", { proposal_open_contract: 1, contract_id: contractId, subscribe: 1 })
-      .then((result) => {
-        if (result?.proposal_open_contract) {
-          this.verifyContractDetails(result.proposal_open_contract);
-          this.onContract(result.proposal_open_contract);
-          this.resolveSettlement(result.proposal_open_contract);
-        }
-      })
-      .catch(() => undefined);
+    this.watchContract(contractId);
     return contractId;
   }
 
@@ -360,6 +345,9 @@ export class DerivTradingClient {
         this.connecting = false;
         this.status("CONNECTED", "Deriv trading account connected.");
         this.send({ balance: 1, subscribe: 1 });
+        // Re-establish monitoring for contracts that were still open when the
+        // authenticated socket disconnected.
+        for (const contractId of this.expectedContracts.keys()) this.watchContract(contractId);
       };
       socket.onmessage = (event) => {
         if (this.socket !== socket) return;
@@ -375,9 +363,15 @@ export class DerivTradingClient {
         if (message.error) this.status("ERROR", message.error.message || "Deriv trading request failed.");
         if (message.balance && Number.isFinite(message.balance.balance)) this.onBalance(message.balance.balance!, message.balance.currency || this.account?.currency || "");
         if (message.proposal_open_contract) {
+          const contractId = Number(message.proposal_open_contract.contract_id);
+          const subscriptionId = message.subscription?.id;
+          if (Number.isFinite(contractId) && subscriptionId !== undefined) {
+            this.contractSubscriptions.set(contractId, String(subscriptionId));
+          }
           this.verifyContractDetails(message.proposal_open_contract);
           this.onContract(message.proposal_open_contract);
           this.resolveSettlement(message.proposal_open_contract);
+          if (message.proposal_open_contract.is_sold) this.forgetContractSubscription(contractId);
         }
       };
       socket.onerror = () => { if (this.socket === socket) this.status("ERROR", "Deriv trading connection encountered an error."); };
@@ -385,6 +379,8 @@ export class DerivTradingClient {
         if (this.socket !== socket) return;
         this.socket = null;
         this.connecting = false;
+        this.rejectPendingRequests(new Error("Deriv trading connection closed; pending requests were cancelled before reconnecting."));
+        this.contractSubscriptions.clear();
         if (this.closedByUser || !this.token || !this.account) return;
         this.status("RECONNECTING", "Restoring your Deriv trading connection.");
         this.reconnectTimer = setTimeout(() => {
@@ -408,12 +404,107 @@ export class DerivTradingClient {
 
   private request(type: string, payload: Record<string, unknown>): Promise<any> {
     return new Promise((resolve, reject) => {
-      const req_id = this.send(payload);
-      const timer = setTimeout(() => {
-        this.pending.delete(req_id);
-        reject(new Error(`Deriv ${type} request timed out.`));
-      }, 12_000);
-      this.pending.set(req_id, { resolve, reject, timer });
+      if (this.socket?.readyState !== WebSocket.OPEN) {
+        reject(new Error("Deriv trading connection is not open."));
+        return;
+      }
+      this.requestQueue.push({ type, payload, resolve, reject });
+      this.flushRequestQueue();
     });
+  }
+
+  /**
+   * Deriv currently documents an 80/minute bucket for proposal, buy and
+   * proposal_open_contract. These are the only request types routed through
+   * this method. Requests are sent immediately while capacity is available;
+   * the queue waits only when the documented rolling-minute budget is full.
+   */
+  private flushRequestQueue(): void {
+    if (this.requestQueueTimer) {
+      clearTimeout(this.requestQueueTimer);
+      this.requestQueueTimer = null;
+    }
+    if (this.socket?.readyState !== WebSocket.OPEN) {
+      this.rejectQueuedRequests(new Error("Deriv trading connection is not open."));
+      return;
+    }
+
+    let now = Date.now();
+    while (this.requestTimes.length && this.requestTimes[0] <= now - 60_000) {
+      this.requestTimes.shift();
+    }
+
+    while (this.requestQueue.length && this.requestTimes.length < 80) {
+      const item = this.requestQueue.shift()!;
+      try {
+        const req_id = this.send(item.payload);
+        const sentAt = Date.now();
+        this.requestTimes.push(sentAt);
+        const timer = setTimeout(() => {
+          this.pending.delete(req_id);
+          item.reject(new Error(`Deriv ${item.type} request timed out.`));
+        }, 12_000);
+        this.pending.set(req_id, { resolve: item.resolve, reject: item.reject, timer });
+      } catch (error) {
+        item.reject(error instanceof Error ? error : new Error("Could not send Deriv request."));
+      }
+      now = Date.now();
+      while (this.requestTimes.length && this.requestTimes[0] <= now - 60_000) {
+        this.requestTimes.shift();
+      }
+    }
+
+    if (this.requestQueue.length && this.requestTimes.length) {
+      const wait = Math.max(1, 60_000 - (Date.now() - this.requestTimes[0]));
+      this.requestQueueTimer = setTimeout(() => {
+        this.requestQueueTimer = null;
+        this.flushRequestQueue();
+      }, wait);
+    }
+  }
+
+  private rejectQueuedRequests(error: Error): void {
+    if (this.requestQueueTimer) clearTimeout(this.requestQueueTimer);
+    this.requestQueueTimer = null;
+    const queued = this.requestQueue;
+    this.requestQueue = [];
+    queued.forEach(item => item.reject(error));
+  }
+
+  private rejectPendingRequests(error: Error): void {
+    this.pending.forEach(item => {
+      clearTimeout(item.timer);
+      item.reject(error);
+    });
+    this.pending.clear();
+    this.rejectQueuedRequests(error);
+  }
+
+  private watchContract(contractId: number): void {
+    if (!Number.isFinite(contractId) || this.contractSubscriptions.has(contractId)) return;
+    void this.request("proposal_open_contract", {
+      proposal_open_contract: 1, contract_id: contractId, subscribe: 1,
+    }).then(result => {
+      const subscriptionId = result?.subscription?.id;
+      if (subscriptionId !== undefined) this.contractSubscriptions.set(contractId, String(subscriptionId));
+      if (result?.proposal_open_contract) {
+        this.verifyContractDetails(result.proposal_open_contract);
+        this.onContract(result.proposal_open_contract);
+        this.resolveSettlement(result.proposal_open_contract);
+        if (result.proposal_open_contract.is_sold) this.forgetContractSubscription(contractId);
+      }
+    }).catch(() => undefined);
+  }
+
+  private forgetContractSubscription(contractId: number): void {
+    const subscriptionId = this.contractSubscriptions.get(contractId);
+    this.contractSubscriptions.delete(contractId);
+    if (subscriptionId === undefined || this.socket?.readyState !== WebSocket.OPEN) return;
+    try {
+      // Deriv's forget request is exempt from the normal request-rate bucket.
+      this.send({ forget: subscriptionId });
+    } catch {
+      // The socket may have closed between the state check and send.
+    }
   }
 }
