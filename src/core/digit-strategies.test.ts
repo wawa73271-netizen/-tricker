@@ -403,7 +403,11 @@ describe("42 percent selected-side momentum floor", () => {
       ...[4, 4, 4, 4, 5],
       ...[4, 4, 4, 4, 5],
     ];
-    return chunks.flatMap(count => [...Array(count).fill(2), ...Array(10 - count).fill(1)]);
+    return [
+      ...Array(400).fill(2),
+      ...Array(400).fill(1),
+      ...chunks.flatMap(count => [...Array(count).fill(2), ...Array(10 - count).fill(1)]),
+    ];
   };
 
   it("passes when every monitored window is at least 42 percent", () => {
@@ -424,14 +428,14 @@ describe("42 percent selected-side momentum floor", () => {
   it("requires every monitored window to be available before allowing a purchase", () => {
     const result = assessEntryMomentumFloor(Array(199).fill(2), "EVEN");
     expect(result.ready).toBe(false);
-    expect(result.unavailableWindows).toContain(200);
+    expect(result.unavailableWindows).toContain(1_000);
   });
 
   it("calculates Over/Under independently from an Even-heavy parity sample", () => {
     const values = Array(200).fill(2);
     expect(assessEntryMomentumFloor(values, "EVEN").failures).toEqual([]);
     const over = assessEntryMomentumFloor(values, "OVER_4");
-    expect(over.failures).toHaveLength(6);
+    expect(over.failures).toHaveLength(7);
   });
 });
 
