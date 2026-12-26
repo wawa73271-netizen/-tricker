@@ -403,6 +403,29 @@ function App() {
     };
 
     const selectedEntryCount = settings.entryCount;
+
+    if (mode === "FAST") {
+      setAccountNotice("FAST Even/Odd · requesting " + quantity + " independent live quotes concurrently. Each purchase will be sent as soon as its own quote arrives.");
+      setPendingPurchaseRequests(previous => previous + quantity);
+      const requests = Array.from({ length: quantity }, async (_, index) => {
+        try {
+          const quote = await getEligibleQuote(selectedEntryCount);
+          if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
+              !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
+            throw new Error("Run changed, paused or direction changed; purchase cancelled.");
+          }
+          await client.buyEvenOddFromQuote(quote, source);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
+          setAccountNotice("FAST Even/Odd purchase " + (index + 1) + "/" + quantity + " failed: " + message);
+        } finally {
+          setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
+        }
+      });
+      await Promise.all(requests);
+      return;
+    }
+
     const firstQuote = await getEligibleQuote(selectedEntryCount);
     if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
         !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) return;
@@ -423,21 +446,6 @@ function App() {
       }
       return client.buyEvenOddFromQuote(quote, source);
     };
-
-    if (mode === "FAST") {
-      setPendingPurchaseRequests(previous => previous + quantity);
-      const requests = Array.from({ length: quantity }, async (_, index) => {
-        try { await buyOne(index); }
-        catch (error) {
-          const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
-          setAccountNotice("FAST Even/Odd purchase " + (index + 1) + "/" + quantity + " failed: " + message);
-        } finally {
-          setPendingPurchaseRequests(previous => Math.max(0, previous - 1));
-        }
-      });
-      await Promise.all(requests);
-      return;
-    }
 
     for (let index = 0; index < quantity; index += 1) {
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
