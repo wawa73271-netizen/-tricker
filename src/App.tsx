@@ -158,7 +158,7 @@ function App() {
   const researchRecorderRef = useRef<RunResearchRecorder | null>(null);
   if (!researchRecorderRef.current) researchRecorderRef.current = new RunResearchRecorder();
   const researchSessionIdRef = useRef<string | null>(null);
-  const researchSessionByContractRef = useRef(new Map<number, string>());
+  const researchSessionByContractRef = useRef(new Map<number, { sessionId: string; purchase: Record<string, unknown> }>());
   const accountIdentityRef = useRef<{ accountId: string; accountType: string; currency: string } | null>(null);
   const latestResearchEvaluationRef = useRef<Record<string, unknown> | null>(null);
   const lastResearchTickEpochRef = useRef<number | null>(null);
@@ -199,8 +199,14 @@ function App() {
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         if (source === "AUTO" && researchSessionIdRef.current && !swiEnabledRef.current) {
           const sessionId = researchSessionIdRef.current;
-          researchSessionByContractRef.current.set(contractId, sessionId);
-          researchRecorderRef.current?.recordContract(sessionId, { contract_id: String(contractId), market_symbol: marketRef.current, contract_type: contractType, direction: side, barrier: barrier ?? null, stake: executionSettingsRef.current.stake, buy_price: stakeValue, payout: payout ?? null, status: "open", purchased_at: new Date().toISOString(), details: { source: "AUTO", currency: accountIdentityRef.current?.currency ?? null, selected_account_id: accountIdentityRef.current?.accountId ?? null, account_type: accountIdentityRef.current?.accountType ?? null } });
+          const purchaseRecord: Record<string, unknown> = {
+            contract_id: String(contractId), market_symbol: marketRef.current, contract_type: contractType,
+            direction: side, barrier: barrier ?? null, stake: executionSettingsRef.current.stake,
+            buy_price: stakeValue, payout: payout ?? null, status: "open", purchased_at: new Date().toISOString(),
+            details: { source: "AUTO", currency: accountIdentityRef.current?.currency ?? null, selected_account_id: accountIdentityRef.current?.accountId ?? null, account_type: accountIdentityRef.current?.accountType ?? null },
+          };
+          researchSessionByContractRef.current.set(contractId, { sessionId, purchase: purchaseRecord });
+          researchRecorderRef.current?.recordContract(sessionId, purchaseRecord);
         }
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
         setTradeRecords(previous => [{ contractId, side, contractType, barrier, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
@@ -215,9 +221,16 @@ function App() {
         const profit = Number(contract.profit ?? 0);
         const payout = Number(contract.payout ?? 0);
         const won = profit > 0;
-        const researchSessionId = researchSessionByContractRef.current.get(contractId);
-        if (researchSessionId) {
-          researchRecorderRef.current?.recordContract(researchSessionId, { contract_id: String(contractId), status: won ? "won" : "lost", profit, payout, settled_at: new Date().toISOString(), details: contract });
+        const researchContractContext = researchSessionByContractRef.current.get(contractId);
+        const researchSessionId = researchContractContext?.sessionId ?? null;
+        if (researchContractContext) {
+          const purchaseDetails = researchContractContext.purchase.details && typeof researchContractContext.purchase.details === "object"
+            ? researchContractContext.purchase.details as Record<string, unknown> : {};
+          researchRecorderRef.current?.recordContract(researchContractContext.sessionId, {
+            ...researchContractContext.purchase,
+            status: won ? "won" : "lost", profit, payout, settled_at: new Date().toISOString(),
+            details: { ...purchaseDetails, settlement: contract },
+          });
           researchSessionByContractRef.current.delete(contractId);
         }
         const isManualContract = manualContractIdsRef.current.has(contractId);
