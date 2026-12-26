@@ -4,7 +4,7 @@ import LiveIntelligence, { type DecisionEvent } from "./components/LiveIntellige
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
-import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum, assessEntryMomentumFloor } from "./core/digit-strategies";
+import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum, assessEntryMomentumFloor, ENTRY_MOMENTUM_WINDOWS } from "./core/digit-strategies";
 import { getInitialParityLeader, getParityMomentum } from "./core/even-odd-intelligence";
 import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-markets";
 
