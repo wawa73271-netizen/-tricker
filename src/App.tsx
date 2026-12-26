@@ -4,7 +4,7 @@ import LiveIntelligence, { type DecisionEvent } from "./components/LiveIntellige
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
-import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum } from "./core/digit-strategies";
+import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum, assessEntryMomentumFloor } from "./core/digit-strategies";
 import { getInitialParityLeader, getParityMomentum } from "./core/even-odd-intelligence";
 import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-markets";
 
@@ -680,6 +680,45 @@ function App() {
     }
     unsupportedModeNoticeRef.current = false;
     if (!lockedSide) return;
+
+    // Entry-pattern qualification is necessary but not sufficient: every
+    // displayed 200/100/50/40/30/20 window must show at least 42% for the
+    // selected Even/Odd or Over/Under side before any automatic purchase path,
+    // including the first SWI batch, is allowed to proceed.
+    const momentumFloor = assessEntryMomentumFloor(runtime.window.values, lockedSide, 42);
+    if (!momentumFloor.ready || momentumFloor.failures.length > 0) {
+      const unavailable = momentumFloor.unavailableWindows;
+      const failures = momentumFloor.failures;
+      if (unavailable.length > 0) {
+        recordDecision({
+          title: "Entry blocked · momentum windows not ready",
+          detail: "The entry pattern qualified, but all six momentum windows must be available before a purchase can be considered.",
+          status: "BLOCK",
+          metrics: ["Selected side: " + lockedSide, "Waiting for windows: " + unavailable.map(size => size + " ticks").join(", "), "Minimum required: 42.0% in every window", "Purchase: not sent"],
+        });
+        setAccountNotice("Entry blocked · waiting for complete 200/100/50/40/30/20-tick momentum windows. No purchase sent.");
+      } else {
+        recordDecision({
+          title: "Entry blocked · below 42% momentum floor",
+          detail: lockedSide + " fell below 42% in " + failures.map(item => item.window + "-tick (" + item.percent.toFixed(1) + "%)").join(", ") + ". Every monitored window must be at least 42%.",
+          status: "BLOCK",
+          metrics: [
+            "Selected side: " + lockedSide,
+            ...ENTRY_MOMENTUM_WINDOWS.map(size => {
+              const sample = runtime.window.values.slice(-size);
+              const count = sample.filter(value => lockedSide === "EVEN" || lockedSide === "ODD"
+                ? (value % 2 === 0 ? "EVEN" : "ODD") === lockedSide
+                : (value > 4 ? "OVER_4" : "UNDER_5") === lockedSide).length;
+              return size + " ticks: " + (count / size * 100).toFixed(1) + "%";
+            }),
+            "Required: at least 42.0% in every window",
+            "Purchase: not sent",
+          ],
+        });
+        setAccountNotice("Entry blocked · " + failures.map(item => item.window + "-tick " + item.percent.toFixed(1) + "%").join(", ") + " · selected side must be at least 42% in every window.");
+      }
+      return;
+    }
     if (swiEnabledRef.current) {
       const fixedDirection = swiDirectionRef.current;
       if (fixedDirection && fixedDirection !== lockedSide) {
