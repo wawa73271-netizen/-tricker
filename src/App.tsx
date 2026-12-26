@@ -685,7 +685,7 @@ function App() {
     // displayed 200/100/50/40/30/20 window must show at least 42% for the
     // selected Even/Odd or Over/Under side before any automatic purchase path,
     // including the first SWI batch, is allowed to proceed.
-    const momentumFloor = assessEntryMomentumFloor(runtime.window.values, lockedSide, 42);
+    const momentumFloor = assessEntryMomentumFloor(runtime.window.values, lockedSide as DigitSide | OverUnderSide, 42);
     if (!momentumFloor.ready || momentumFloor.failures.length > 0) {
       const unavailable = momentumFloor.unavailableWindows;
       const failures = momentumFloor.failures;
