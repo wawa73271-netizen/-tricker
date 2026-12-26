@@ -219,8 +219,9 @@ function evaluate<T extends DigitSide | OverUnderSide>(
         input.streak.side === oppositeSide &&
         input.streak.count === input.entryCount;
       // This function checks the opposite-streak / first-return pattern. The caller
-      // applies the Over/Under Green/Blue conflict rule; other momentum windows
-      // remain diagnostic context. Even/Odd applies its own return-tick confirmation.
+      // applies the Over/Under Green/Blue conflict rule and the shared 42% selected-
+      // side floor across all six displayed windows before any automatic purchase.
+      // Even/Odd also applies its own return-tick confirmation.
       const isOverUnderSide = lockedSide === "OVER_4" || lockedSide === "UNDER_5";
       const parityMomentum = (lockedSide === "EVEN" || lockedSide === "ODD")
         ? getParityMomentum(input.values, lockedSide as DigitSide)
