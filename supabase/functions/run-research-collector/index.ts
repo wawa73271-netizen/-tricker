@@ -215,29 +215,45 @@ async function handleContracts(payload: JsonObject, accountId: string) {
   await requireSession(sessionId, accountId);
   const allowedStatuses = new Set(["open", "won", "lost", "sold", "expired", "void", "error", "unknown"]);
   const rows = payload.contracts.map((item: unknown) => {
-    if (!isObject(item) || item.session_id && item.session_id !== sessionId ||
+    if (!isObject(item) || (item.session_id !== undefined && item.session_id !== sessionId) ||
         typeof item.contract_id !== "string" || !item.contract_id.trim() || item.contract_id.length > 64) {
       throw new Response("Invalid Deriv contract identifier.", { status: 400 });
     }
-    const status = typeof item.status === "string" && allowedStatuses.has(item.status) ? item.status : "unknown";
-    return {
+    const row: JsonObject = {
       session_id: sessionId,
       deriv_account_id: accountId,
       deriv_contract_id: item.contract_id,
-      market_symbol: typeof item.market_symbol === "string" ? item.market_symbol : null,
-      contract_type: typeof item.contract_type === "string" ? item.contract_type : null,
-      direction: typeof item.direction === "string" ? item.direction : null,
-      barrier: item.barrier == null ? null : String(item.barrier),
-      stake: Number.isFinite(Number(item.stake)) ? Number(item.stake) : null,
-      buy_price: Number.isFinite(Number(item.buy_price)) ? Number(item.buy_price) : null,
-      payout: item.payout == null ? null : (Number.isFinite(Number(item.payout)) ? Number(item.payout) : null),
-      profit: item.profit == null ? null : (Number.isFinite(Number(item.profit)) ? Number(item.profit) : null),
-      status,
-      purchased_at: typeof item.purchased_at === "string" ? item.purchased_at : null,
-      settled_at: typeof item.settled_at === "string" ? item.settled_at : null,
-      details: isObject(item.details) ? item.details : {},
       updated_at: new Date().toISOString(),
     };
+    if (typeof item.market_symbol === "string") row.market_symbol = item.market_symbol;
+    if (typeof item.contract_type === "string") row.contract_type = item.contract_type;
+    if (typeof item.direction === "string") row.direction = item.direction;
+    if (item.barrier !== undefined) row.barrier = item.barrier == null ? null : String(item.barrier);
+    if (item.stake !== undefined && item.stake !== null) {
+      if (!Number.isFinite(Number(item.stake))) throw new Response("Invalid contract stake.", { status: 400 });
+      row.stake = Number(item.stake);
+    }
+    if (item.buy_price !== undefined && item.buy_price !== null) {
+      if (!Number.isFinite(Number(item.buy_price))) throw new Response("Invalid contract buy price.", { status: 400 });
+      row.buy_price = Number(item.buy_price);
+    }
+    if (item.payout !== undefined && item.payout !== null) {
+      if (!Number.isFinite(Number(item.payout))) throw new Response("Invalid contract payout.", { status: 400 });
+      row.payout = Number(item.payout);
+    }
+    if (item.profit !== undefined && item.profit !== null) {
+      if (!Number.isFinite(Number(item.profit))) throw new Response("Invalid contract profit.", { status: 400 });
+      row.profit = Number(item.profit);
+    }
+    if (typeof item.status === "string") {
+      const allowedStatuses = new Set(["open", "won", "lost", "sold", "expired", "void", "error", "unknown"]);
+      if (!allowedStatuses.has(item.status)) throw new Response("Invalid contract status.", { status: 400 });
+      row.status = item.status;
+    }
+    if (typeof item.purchased_at === "string") row.purchased_at = item.purchased_at;
+    if (typeof item.settled_at === "string") row.settled_at = item.settled_at;
+    if (isObject(item.details)) row.details = item.details;
+    return row;
   });
   await dbRequest(
     "run_research_contracts?on_conflict=session_id,deriv_contract_id",
