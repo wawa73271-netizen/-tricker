@@ -92,7 +92,7 @@ function getGreenBlue(values: readonly number[]) {
     status = green.side === blue.side
       ? (green.side === "EVEN" ? "STRONG_EVEN" : "STRONG_ODD")
       : "CONFLICT";
-  } else if (green.trend === "GAINING" && green.side !== blue.side) {
+  } else if (green.trend === "GAINING" && blue.trend === "LOSING" && green.side !== blue.side) {
     status = green.side === "EVEN" ? "GREEN_DOMINANT_EVEN" : "GREEN_DOMINANT_ODD";
   }
   return { status, green, blue };
