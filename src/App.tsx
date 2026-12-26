@@ -656,7 +656,7 @@ function App() {
           ? "SWI keeps this initially selected direction fixed for the entire session."
           : "Automatic direction changed to " + decision.lockedSide + " after the adaptive reversal check.",
         status: "INFO",
-        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["Opposite side above 50% in 20 and 30 ticks + non-negative newest-20 change", "50-tick context cannot veto", "1,000-tick context retained"],
+        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["Opposite side above 50% in 20 and 30 ticks + non-negative newest-20 change", "40/50/100/200 windows are context only", "1,000-tick context retained"],
       });
       if (decision.streak.count > 0 && decision.streak.count <= (settings.entryMode === "AUTO" ? 4 : selectedEntryCount) && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryMode, "Latest digit: " + digit] });
       const returnedToLockedSide = previousDirection && previousStreak.side !== null &&
