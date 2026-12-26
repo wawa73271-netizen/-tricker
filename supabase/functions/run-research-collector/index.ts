@@ -161,7 +161,7 @@ async function handleObservations(payload: JsonObject, accountId: string) {
       pattern_state: item.pattern_state,
       run_state: item.run_state,
       data_quality: item.data_quality,
-      tick_interval_seconds: Number.isFinite(Number(item.tick_interval_seconds)) ? Number(item.tick_interval_seconds) : null,
+      tick_interval_seconds: item.tick_interval_seconds == null ? null : (Number.isFinite(Number(item.tick_interval_seconds)) ? Number(item.tick_interval_seconds) : null),
       is_seed: false,
       observed_at: typeof item.observed_at === "string" ? item.observed_at : new Date().toISOString(),
     };
