@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyOverUnderDigit, evaluateEvenOddEntry, evaluateOverUnderEntry, evaluateDigitComparisonEntry, getGreenBlueMomentum, type StrategyStreak, type DigitComparisonStreak } from "./digit-strategies";
+import { assessEntryMomentumFloor, classifyOverUnderDigit, evaluateEvenOddEntry, evaluateOverUnderEntry, evaluateDigitComparisonEntry, getGreenBlueMomentum, type StrategyStreak, type DigitComparisonStreak } from "./digit-strategies";
 import type { DigitSide, OverUnderSide } from "./deriv-trading";
 
 const emptyEO: StrategyStreak<DigitSide> = { side: null, count: 0 };
@@ -394,3 +394,45 @@ describe("Green/Blue strongest digit momentum", () => {
     expect(getGreenBlueMomentum(Array(99).fill(1)).status).toBe("COLLECTING");
   });
 });
+
+
+describe("42 percent selected-side momentum floor", () => {
+  const exactFloorSample = () => {
+    const chunks = [
+      ...[4, 4, 4, 4, 4, 4, 4, 4, 4, 6],
+      ...[4, 4, 4, 4, 5],
+      ...[4, 4, 4, 4, 5],
+    ];
+    return chunks.flatMap(count => [...Array(count).fill(2), ...Array(10 - count).fill(1)]);
+  };
+
+  it("passes when every monitored window is at least 42 percent", () => {
+    const result = assessEntryMomentumFloor(exactFloorSample(), "EVEN");
+    expect(result.ready).toBe(true);
+    expect(result.failures).toEqual([]);
+    expect(result.unavailableWindows).toEqual([]);
+  });
+
+  it("blocks when even one monitored window falls below 42 percent", () => {
+    const values = exactFloorSample();
+    values[values.length - 1] = 1;
+    const result = assessEntryMomentumFloor(values, "EVEN");
+    expect(result.ready).toBe(true);
+    expect(result.failures.some(item => item.window === 20 && item.percent < 42)).toBe(true);
+  });
+
+  it("requires every monitored window to be available before allowing a purchase", () => {
+    const result = assessEntryMomentumFloor(Array(199).fill(2), "EVEN");
+    expect(result.ready).toBe(false);
+    expect(result.unavailableWindows).toContain(200);
+  });
+
+  it("calculates the selected Over/Under side independently from parity", () => {
+    const values = exactFloorSample().map(digit => digit === 2 ? 8 : 2);
+    const over = assessEntryMomentumFloor(values, "OVER_4");
+    const under = assessEntryMomentumFloor(values, "UNDER_5");
+    expect(over.failures).toEqual([]);
+    expect(under.failures.length).toBeGreaterThan(0);
+  });
+});
+
