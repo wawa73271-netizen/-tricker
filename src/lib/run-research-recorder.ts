@@ -15,6 +15,7 @@ export class RunResearchRecorder {
   private queue: QueuedRequest[] = [];
   private observationBuffer: Record<string, unknown>[] = [];
   private eventBuffer: Record<string, unknown>[] = [];
+  private contractBuffer: Array<{ session_id: string; contract: Record<string, unknown> }> = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = false;
   private configPromise: Promise<CollectorConfig> | null = null;
@@ -53,16 +54,25 @@ export class RunResearchRecorder {
       occurred_at: new Date().toISOString(),
     });
     if (this.eventBuffer.length >= 25) this.flushEvents();
-    this.scheduleFlush(1_000);
+    this.scheduleFlush(5_000);
   }
 
   recordContract(sessionId: string, contract: Record<string, unknown>): void {
-    this.flushBuffers();
-    this.enqueue("contracts", {
-      session_id: sessionId,
-      contract,
-    });
-    this.scheduleFlush(0, true);
+    const contractId = String(contract.contract_id ?? "");
+    const existing = this.contractBuffer.find(item =>
+      item.session_id === sessionId && String(item.contract.contract_id ?? "") === contractId
+    );
+    if (existing) {
+      const oldDetails = existing.contract.details && typeof existing.contract.details === "object"
+        ? existing.contract.details as Record<string, unknown> : {};
+      const newDetails = contract.details && typeof contract.details === "object"
+        ? contract.details as Record<string, unknown> : {};
+      existing.contract = { ...existing.contract, ...contract, details: { ...oldDetails, ...newDetails } };
+    } else {
+      this.contractBuffer.push({ session_id: sessionId, contract });
+    }
+    if (this.contractBuffer.length >= 25) this.flushContracts();
+    this.scheduleFlush(5_000);
   }
 
   setStatus(status: "running" | "paused", details: Record<string, unknown> = {}): void {
@@ -107,9 +117,20 @@ export class RunResearchRecorder {
     this.enqueue("events", { events });
   }
 
+  private flushContracts(): void {
+    while (this.contractBuffer.length) {
+      const sessionId = this.contractBuffer[0].session_id;
+      const batch = this.contractBuffer.filter(item => item.session_id === sessionId).slice(0, 25);
+      const selected = new Set(batch);
+      this.contractBuffer = this.contractBuffer.filter(item => !selected.has(item));
+      this.enqueue("contracts", { session_id: sessionId, contracts: batch.map(item => item.contract) });
+    }
+  }
+
   private flushBuffers(): void {
     while (this.observationBuffer.length) this.flushObservations();
     while (this.eventBuffer.length) this.flushEvents();
+    while (this.contractBuffer.length) this.flushContracts();
   }
 
   private enqueue(action: string, payload: Record<string, unknown>): void {
