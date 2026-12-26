@@ -200,7 +200,7 @@ function App() {
         if (source === "AUTO" && researchSessionIdRef.current) {
           const sessionId = researchSessionIdRef.current;
           researchSessionByContractRef.current.set(contractId, sessionId);
-          researchRecorderRef.current?.recordContract(sessionId, { contract_id: String(contractId), market_symbol: marketRef.current, contract_type: contractType, direction: side, barrier: barrier ?? null, stake: executionSettingsRef.current.stake, buy_price: stakeValue, payout: payout ?? null, status: "open", purchased_at: new Date().toISOString(), details: { source: "AUTO", currency: accountIdentityRef.current?.currency ?? null } });
+          researchRecorderRef.current?.recordContract(sessionId, { contract_id: String(contractId), market_symbol: marketRef.current, contract_type: contractType, direction: side, barrier: barrier ?? null, stake: executionSettingsRef.current.stake, buy_price: stakeValue, payout: payout ?? null, status: "open", purchased_at: new Date().toISOString(), details: { source: "AUTO", currency: accountIdentityRef.current?.currency ?? null, selected_account_id: accountIdentityRef.current?.accountId ?? null, account_type: accountIdentityRef.current?.accountType ?? null } });
         }
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
         setTradeRecords(previous => [{ contractId, side, contractType, barrier, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
@@ -1044,7 +1044,7 @@ function App() {
           const tickSnapshot = { ...tick };
           const runStateSnapshot = {
             run_active: runningRef.current, paused: pausedRef.current, market_feed_healthy: feedHealthyRef.current,
-            trading_status: tradingStatusRef.current, live_execution_verified: LIVE_EXECUTION_VERIFIED,
+            trading_status: tradingStatusRef.current, selected_account_id: accountIdentityRef.current?.accountId ?? null, account_type: accountIdentityRef.current?.accountType ?? null, live_execution_verified: LIVE_EXECUTION_VERIFIED,
             execution_mode: executionModeRef.current, trade_type: settings.tradeType, digit_contract: settings.digitContract,
             contract_side: settings.contractSide, entry_mode: settings.entryMode, entry_count_setting: settings.entryCount,
             purchases_per_signal: settings.purchasesPerSignal, stake: settings.stake, comparison_digit: settings.comparisonDigit, negative_ev_tolerance_percent: settings.negativeEvTolerancePercent,
