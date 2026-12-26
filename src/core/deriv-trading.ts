@@ -126,9 +126,12 @@ export class DerivTradingClient {
   }
 
   /**
-   * Price the triggered Even/Odd side using historical outcomes after the
-   * same opposite-parity streak. A purchase is eligible only when the
-   * conservative 95% lower-bound EV clears a 1% stake buffer.
+   * Estimate the triggered Even/Odd side from non-overlapping historical
+   * outcomes after the configured opposite-parity streak, then attach live
+   * Deriv proposal pricing. At least 30 historical examples are required.
+   * Both observed expected net and the 95% Wilson-bound expected net are
+   * returned; the purchase controller applies the configured observed-net
+   * tolerance. The lower bound is not itself a hard purchase veto.
    */
   async rankEvenOddQuotes(
     stake: number,
@@ -172,7 +175,7 @@ export class DerivTradingClient {
     return quotes.sort((a, b) => b.conservativeExpectedProfit - a.conservativeExpectedProfit);
   }
 
-  /** Buy the exact Even/Odd proposal that passed the conservative EV gate. */
+  /** Buy the exact live proposal selected by the Even/Odd purchase controller after its configured observed-net tolerance check. */
   async buyEvenOddFromQuote(quote: EvenOddQuote, source: "AUTO" | "SWI" = "AUTO"): Promise<number> {
     if (!quote?.proposalId || !Number.isFinite(quote.askPrice) || quote.askPrice <= 0) {
       throw new Error("The selected Even/Odd quote is invalid.");
