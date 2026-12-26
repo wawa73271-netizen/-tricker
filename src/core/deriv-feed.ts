@@ -71,6 +71,9 @@ export class DerivTickClient {
     this.clearSocketTimers();
     this.bufferedTicks = [];
     this.historyLoaded = false;
+    this.initialHistoryLoaded = false;
+    this.lastTickEpoch = null;
+    this.seenTickKeys.clear();
     const current = this.socket;
     this.socket = null;
     if (current && current.readyState < WebSocket.CLOSING) current.close(1000, "User disconnected");
@@ -308,21 +311,28 @@ export class DerivTickClient {
   }
 
   private clearTimer(timer: "reconnect" | "phase" | "heartbeat" | "heartbeatTimeout" | "stable"): void {
-    const handle = this[{
-      reconnect: "reconnectTimer",
-      phase: "phaseTimer",
-      heartbeat: "heartbeatTimer",
-      heartbeatTimeout: "heartbeatTimeoutTimer",
-      stable: "stableTimer",
-    }[timer]] as ReturnType<typeof setTimeout> | ReturnType<typeof setInterval> | null;
-    if (handle) clearTimeout(handle as ReturnType<typeof setTimeout>);
-    this[{
-      reconnect: "reconnectTimer",
-      phase: "phaseTimer",
-      heartbeat: "heartbeatTimer",
-      heartbeatTimeout: "heartbeatTimeoutTimer",
-      stable: "stableTimer",
-    }[timer]] = null as never;
+    switch (timer) {
+      case "reconnect":
+        if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+        break;
+      case "phase":
+        if (this.phaseTimer) clearTimeout(this.phaseTimer);
+        this.phaseTimer = null;
+        break;
+      case "heartbeat":
+        if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+        this.heartbeatTimer = null;
+        break;
+      case "heartbeatTimeout":
+        if (this.heartbeatTimeoutTimer) clearTimeout(this.heartbeatTimeoutTimer);
+        this.heartbeatTimeoutTimer = null;
+        break;
+      case "stable":
+        if (this.stableTimer) clearTimeout(this.stableTimer);
+        this.stableTimer = null;
+        break;
+    }
   }
 
   private formatQuote(value: number | string, pipSize?: number): string {
