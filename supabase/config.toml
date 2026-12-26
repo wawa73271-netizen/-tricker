@@ -1,5 +1,2 @@
 [functions.deriv-oauth-exchange]
 verify_jwt = false
-
-[functions.run-research-collector]
-verify_jwt = false
