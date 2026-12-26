@@ -95,11 +95,10 @@ export type ParityMomentum = {
 };
 
 /**
- * Calculate a weighted diagnostic score from the nested 20/30/40/50-tick
- * windows. These windows overlap and are not independent confirmations.
- * The returned `gaining` flag requires the side to exceed 50% in the 20-,
- * 30-, and 40-tick windows and have non-negative newest-20 change. The
- * adaptive direction-switch helper below uses a narrower 20/30-tick rule.
+ * Calculate a weighted diagnostic score from the overlapping 20/30/40/50-tick
+ * windows. The returned `gaining` flag is a display diagnostic: it requires
+ * above-50% shares in the 20/30/40 windows and non-negative newest-20 change.
+ * The adaptive direction-switch helper uses its separate 20/30-tick condition.
  */
 export function getParityMomentum(
   values: readonly number[],
@@ -120,9 +119,8 @@ export function getParityMomentum(
   const preceding30Share = sideShare(values.slice(-50, -20), side);
   const changePp = (window20Share - preceding30Share) * 100;
 
-  // Use every displayed window explicitly. These nested windows overlap,
-  // so weights express multi-scale influence, not independent probabilities.
-  // Keep the weighted score for display/diagnostics; 50 is not a qualification gate.
+  // Combine the displayed, overlapping windows as a weighted diagnostic score.
+  // The weights are not independent probabilities and the score is not an entry gate.
   const momentumScore = 100 * (
     0.40 * (window20Share - 0.5) +
     0.30 * (window30Share - 0.5) +
@@ -138,8 +136,8 @@ export function getParityMomentum(
     window50Share,
     changePp,
     momentumScore,
-    // This display-oriented flag uses 20/30/40 agreement; adaptive direction
-    // switching below does not use the 40- or 50-tick values.
+    // This `gaining` flag is for display; adaptive direction switching below
+    // uses only its explicit newest-20 / preceding-30 comparison.
     gaining: window20Share > 0.5 && window30Share > 0.5 &&
       window40Share > 0.5 && changePp >= 0,
   };
