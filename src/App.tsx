@@ -7,6 +7,8 @@ import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide,
 import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum } from "./core/digit-strategies";
 import { getInitialParityLeader, getParityMomentum } from "./core/even-odd-intelligence";
 import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-markets";
+import { buildParityResearchMetrics, buildRunResearchObservation } from "./core/run-research";
+import { RunResearchRecorder } from "./lib/run-research-recorder";
 
 const LIVE_EXECUTION_VERIFIED = true;
 
@@ -49,6 +51,19 @@ type JournalEntry = {
   candle: string; parityTouches: number; thresholdTouches: number; notes: string;
 };
 
+function buildRunResearchSettings(settings: ExecutionSettings, mode: "FAST" | "NORMAL", windowSize: number, thresholdDigit: number, matchDigit: number) {
+  return {
+    trade_type: settings.tradeType, digit_contract: settings.digitContract, contract_side: settings.contractSide,
+    comparison_digit: settings.comparisonDigit, entry_count: settings.entryCount, entry_mode: settings.entryMode,
+    stake: settings.stake, profit_target: settings.profitTarget, loss_limit: settings.lossLimit,
+    purchases_per_signal: settings.purchasesPerSignal, negative_ev_tolerance_percent: settings.negativeEvTolerancePercent,
+    execution_mode: mode, analysis_window_size: windowSize, threshold_digit_display: thresholdDigit,
+    match_digit_display: matchDigit, live_execution_verified: LIVE_EXECUTION_VERIFIED,
+    market_precheck_ui_label: "ON · REQUIRED",
+    market_precheck_behavior: "No separate Run-start gate; the selected contract branch applies its own sample-readiness checks.",
+  };
+}
+
 function createRuntime(windowSize = 1_000): Runtime {
   return {
     window: new TickWindow(windowSize),
@@ -89,6 +104,8 @@ function App() {
   const [marketsLoading, setMarketsLoading] = useState(true);
   const [marketDiscoveryError, setMarketDiscoveryError] = useState("");
   const [market, setMarket] = useState("");
+  const marketRef = useRef(market);
+  marketRef.current = market;
   const [windowSize, setWindowSize] = useState(1_000);
   const [windowSizeInput, setWindowSizeInput] = useState("1000");
   const [lastQuote, setLastQuote] = useState("—");
@@ -138,9 +155,19 @@ function App() {
   const [journal, setJournal] = useState<JournalEntry[]>([]);
   const [decisionEvents, setDecisionEvents] = useState<DecisionEvent[]>([]);
   const decisionEventIdRef = useRef(0);
+  const researchRecorderRef = useRef<RunResearchRecorder | null>(null);
+  if (!researchRecorderRef.current) researchRecorderRef.current = new RunResearchRecorder();
+  const researchSessionIdRef = useRef<string | null>(null);
+  const researchSessionByContractRef = useRef(new Map<number, string>());
+  const accountIdentityRef = useRef<{ accountId: string; accountType: string; currency: string } | null>(null);
+  const latestResearchEvaluationRef = useRef<Record<string, unknown> | null>(null);
+  const lastResearchTickEpochRef = useRef<number | null>(null);
   const recordDecision = (event: Omit<DecisionEvent, "id" | "time">) => {
     const item: DecisionEvent = { ...event, id: ++decisionEventIdRef.current, time: Date.now() };
     setDecisionEvents(previous => [item, ...previous].slice(0, 150));
+    if (runningRef.current && !swiEnabledRef.current && event.status !== "BUY") {
+      researchRecorderRef.current?.recordEvent("decision_event", { title: event.title, detail: event.detail, status: event.status, metrics: event.metrics ?? [], decision_time: new Date(item.time).toISOString() });
+    }
   };
   const clientRef = useRef<DerivTickClient | null>(null);
   const runtimesRef = useRef(new Map<string, Runtime>());
@@ -158,13 +185,23 @@ function App() {
       onStatus: (status, message) => {
         tradingStatusRef.current = status;
         setTradingStatus(status);
+        if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("trading_connection_status", { status, message: message ?? null });
         if (message) setAccountNotice(message);
       },
-      onBalance: (value, currency) => { balanceRef.current = value; setAccountBalance({ value, currency }); },
-      onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source }) => {
+      onBalance: (value, currency) => {
+        balanceRef.current = value;
+        setAccountBalance({ value, currency });
+        if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("account_balance", { balance: value, currency });
+      },
+      onPurchase: ({ contractId, buyPrice, payout, side, contractType, barrier, source }) => {
         if (source === "MANUAL") manualContractIdsRef.current.add(contractId);
         if (source === "SWI") swiContractIdsRef.current.add(contractId);
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
+        if (source === "AUTO" && researchSessionIdRef.current) {
+          const sessionId = researchSessionIdRef.current;
+          researchSessionByContractRef.current.set(contractId, sessionId);
+          researchRecorderRef.current?.recordContract(sessionId, { contract_id: String(contractId), market_symbol: marketRef.current, contract_type: contractType, direction: side, barrier: barrier ?? null, stake: stakeValue, buy_price: stakeValue, payout: payout ?? null, status: "open", purchased_at: new Date().toISOString(), details: { source: "AUTO", currency: accountIdentityRef.current?.currency ?? null } });
+        }
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
         setTradeRecords(previous => [{ contractId, side, contractType, barrier, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
         recordDecision({ title: "Purchase confirmed · #" + contractId, detail: side + " contract accepted by Deriv at " + stakeValue.toFixed(2) + " " + (accountBalance?.currency ?? "") + ".", status: "BUY", metrics: [contractType, barrier ? "Barrier " + barrier : "Digit contract"] });
@@ -178,6 +215,11 @@ function App() {
         const profit = Number(contract.profit ?? 0);
         const payout = Number(contract.payout ?? 0);
         const won = profit > 0;
+        const researchSessionId = researchSessionByContractRef.current.get(contractId);
+        if (researchSessionId) {
+          researchRecorderRef.current?.recordContract(researchSessionId, { contract_id: String(contractId), status: won ? "won" : "lost", profit, payout, settled_at: new Date().toISOString(), details: contract });
+          researchSessionByContractRef.current.delete(contractId);
+        }
         const isManualContract = manualContractIdsRef.current.has(contractId);
         const isSwiContract = swiContractIdsRef.current.has(contractId);
         if (isManualContract) manualContractIdsRef.current.delete(contractId);
@@ -194,6 +236,8 @@ function App() {
           netProfit: previous.netProfit + (Number.isFinite(profit) ? profit : 0),
         }));
         if (reachedTarget || reachedLossLimit) {
+          researchRecorderRef.current?.finishSession("stopped", reachedTarget ? "profit_target_reached" : "loss_limit_reached");
+          researchSessionIdRef.current = null;
           runningRef.current = false;
           pausedRef.current = false;
           setRunActive(false);
@@ -214,12 +258,15 @@ function App() {
     const handleAccountSession = (event: Event) => {
       const detail = (event as CustomEvent<{ token: string; accountId: string; currency: string; accountType: string }>).detail;
       if (!detail?.token || !detail.accountId) return;
+      accountIdentityRef.current = { accountId: detail.accountId, accountType: detail.accountType, currency: detail.currency };
       setAccountNotice("Connecting your selected Deriv account...");
       setAccountBalance(null);
       void client.connect(detail.token, { accountId: detail.accountId, currency: detail.currency, accountType: detail.accountType })
         .catch((error) => setAccountNotice(error instanceof Error ? error.message : "Deriv account connection failed."));
     };
     const handleAccountLogout = () => {
+      if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("trading_account_logout", { market_symbol: marketRef.current });
+      accountIdentityRef.current = null;
       stopSwi();
       setAutoRunEnabled(false);
       client.disconnect();
@@ -277,6 +324,7 @@ function App() {
   const selectedMarket = markets.find((item) => item.symbol === market) ?? { label: marketsLoading ? "Discovering markets..." : "No market selected", symbol: market };
   const changeWindowSize = (value: number) => {
     const next = Math.max(10, Math.min(100_000, Math.floor(Number.isFinite(value) && value > 0 ? value : 1_000)));
+    if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("analysis_window_size_changed", { previous_window_size: windowSize, next_window_size: next });
     digitComparisonHistoryRef.current = [];
     digitComparisonSelectionRef.current = null;
     digitComparisonScanStartedRef.current = false;
@@ -473,6 +521,7 @@ function App() {
       return;
     }
     digitComparisonScanStartedRef.current = true;
+    if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("matches_differs_scan_started", { market_symbol: marketRef.current, sample_ticks: sample.length, settings: buildRunResearchSettings(executionSettingsRef.current, executionModeRef.current, windowSize, thresholdDigitRef.current, matchDigitRef.current) });
     try {
       const counts = Array(10).fill(0) as number[];
       sample.forEach(value => { counts[value] += 1; });
@@ -562,6 +611,8 @@ function App() {
       const qualified = evaluated.find(item => item.decision.shouldBuy);
       const chosen = qualified ?? evaluated[0];
       const decision = chosen.decision;
+      latestResearchEvaluationRef.current = { strategy: "over_under", digit, entry_mode: settings.entryMode, previous_direction: previousDirection, previous_streak: previousStreak, candidates: evaluated.map(item => ({ entry_count: item.entryCount, should_buy: item.decision.shouldBuy, locked_side: item.decision.lockedSide, streak: item.decision.streak })), chosen_entry_count: chosen.entryCount, signal_qualified: decision.shouldBuy };
+      if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("entry_evaluation", latestResearchEvaluationRef.current);
       selectedEntryCount = chosen.entryCount;
       overUnderDirectionLockRef.current = decision.lockedSide;
       overUnderStreakRef.current = decision.streak;
@@ -643,6 +694,8 @@ function App() {
       const qualified = evaluated.find(item => item.decision.shouldBuy);
       const chosen = qualified ?? evaluated[0];
       const decision = chosen.decision;
+      latestResearchEvaluationRef.current = { strategy: "even_odd", digit, entry_mode: settings.entryMode, previous_direction: previousDirection, previous_streak: priorStreak, candidates: evaluated.map(item => ({ entry_count: item.entryCount, should_buy: item.decision.shouldBuy, locked_side: item.decision.lockedSide, streak: item.decision.streak })), chosen_entry_count: chosen.entryCount, signal_qualified: decision.shouldBuy };
+      if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("entry_evaluation", latestResearchEvaluationRef.current);
       selectedEntryCount = chosen.entryCount;
       evenOddDirectionLockRef.current = decision.lockedSide;
       evenOddStreakRef.current = decision.streak;
@@ -816,6 +869,7 @@ function App() {
   };
   const reportFeedStatus = (status: FeedStatus, message?: string) => {
     const wasHealthy = feedHealthyRef.current;
+    if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("market_feed_status", { status, message: message ?? null, market_symbol: marketRef.current });
     feedHealthyRef.current = status === "CONNECTED";
     if (status === "CONNECTED" || status === "CONNECTING" || status === "DISCONNECTED") {
       feedPersistentErrorRef.current = false;
@@ -961,7 +1015,30 @@ function App() {
         digitComparisonHistoryRef.current.push(digit);
         if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
         lastDigitRef.current = digit;
+        latestResearchEvaluationRef.current = null;
         considerEntry(digit, runtime);
+        if (runningRef.current && researchSessionIdRef.current && !swiEnabledRef.current) {
+          const previousEpoch = lastResearchTickEpochRef.current;
+          const tickIntervalSeconds = previousEpoch !== null && tick.epoch > previousEpoch ? tick.epoch - previousEpoch : null;
+          lastResearchTickEpochRef.current = tick.epoch;
+          const settings = executionSettingsRef.current;
+          const direction = settings.digitContract === "Even / Odd" ? evenOddDirectionLockRef.current : settings.digitContract === "Over / Under" ? overUnderDirectionLockRef.current : digitComparisonSelectionRef.current?.side ?? null;
+          const streak = settings.digitContract === "Even / Odd" ? evenOddStreakRef.current : settings.digitContract === "Over / Under" ? overUnderStreakRef.current : null;
+          const observation = buildRunResearchObservation({ values: runtime.window.values, tick, tickIntervalSeconds, runState: {
+            run_active: runningRef.current, paused: pausedRef.current, market_feed_healthy: feedHealthyRef.current,
+            trading_status: tradingStatusRef.current, live_execution_verified: LIVE_EXECUTION_VERIFIED,
+            execution_mode: executionModeRef.current, trade_type: settings.tradeType, digit_contract: settings.digitContract,
+            contract_side: settings.contractSide, entry_mode: settings.entryMode, entry_count_setting: settings.entryCount,
+            purchases_per_signal: settings.purchasesPerSignal, negative_ev_tolerance_percent: settings.negativeEvTolerancePercent,
+            profit_target: settings.profitTarget, loss_limit: settings.lossLimit, direction, streak,
+            purchase_batch_pending: evenOddPurchasePendingRef.current, run_profit: runProfitRef.current,
+            account_balance: balanceRef.current, window_size: windowSize, window_ready: runtime.window.ready,
+            market_feed_generation: marketFeedGenerationRef.current, run_generation: evenOddRunGenerationRef.current,
+            latest_entry_evaluation: latestResearchEvaluationRef.current,
+            telemetry_dropped_requests: researchRecorderRef.current?.getDroppedCount() ?? 0,
+          } });
+          researchRecorderRef.current?.recordObservation(observation);
+        }
         setLastDigit(digit);
         showRuntime(runtime);
       },
@@ -993,6 +1070,7 @@ function App() {
           setLastDigit(digits[digits.length - 1] ?? null);
         }
         showRuntime(runtime);
+        if (runningRef.current && researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("market_history_loaded", { market_symbol: marketRef.current, history_tick_count: digits.length, initial_tick_digits: digits.slice(-1_000), parity_metrics: buildParityResearchMetrics(digits) });
       },
     );
     clientRef.current = client;
@@ -1001,6 +1079,10 @@ function App() {
   // Run/Pause/Stop control purchases independently from the public market feed.
   // Publish the current purchase-control state. The in-app entry loop also checks these refs directly before authorizing new automatic purchases.
   const updatePurchaseControl = (nextPaused: boolean, nextRunning: boolean) => {
+    if (researchSessionIdRef.current && !swiEnabledRef.current) {
+      researchRecorderRef.current?.recordEvent("run_control", { action: nextRunning ? (nextPaused ? "pause" : "resume") : "stop", previous_paused: pausedRef.current, previous_running: runningRef.current, next_paused: nextPaused, next_running: nextRunning });
+      if (nextRunning) researchRecorderRef.current?.setStatus(nextPaused ? "paused" : "running");
+    }
     pausedRef.current = nextPaused;
     runningRef.current = nextRunning;
     setPaused(nextPaused);
@@ -1049,6 +1131,23 @@ function App() {
     const initialDirection = settings.tradeType !== "Digits" ? null : settings.digitContract === "Over / Under" ? overUnderDirectionLockRef.current : settings.digitContract === "Even / Odd" ? evenOddDirectionLockRef.current : null;
     setDisplayDirection(initialDirection);
     setDisplayStreak({ side: null, count: 0 });
+    researchSessionIdRef.current = null;
+    lastResearchTickEpochRef.current = null;
+    try {
+      const identity = accountIdentityRef.current;
+      if (identity?.accountId) {
+        const sessionId = researchRecorderRef.current?.startSession({
+          accountId: identity.accountId, marketSymbol: market,
+          settingsSnapshot: { ...buildRunResearchSettings(settings, executionModeRef.current, windowSize, thresholdDigitRef.current, matchDigitRef.current), account_type: identity.accountType, account_currency: identity.currency },
+          initialState: { ...buildParityResearchMetrics(runtime.window.values), tick_count: runtime.window.size, window_size: windowSize, window_ready: runtime.window.ready, initial_direction: initialDirection, market_feed_healthy: feedHealthyRef.current, trading_status: tradingStatusRef.current, account_balance: balanceRef.current, started_at: new Date().toISOString() },
+          initialTickDigits: runtime.window.values.slice(-1_000),
+        });
+        researchSessionIdRef.current = sessionId ?? null;
+        if (sessionId) researchRecorderRef.current?.recordEvent("run_started", { market_symbol: market, initial_direction: initialDirection, settings: buildRunResearchSettings(settings, executionModeRef.current, windowSize, thresholdDigitRef.current, matchDigitRef.current) });
+      }
+    } catch {
+      researchSessionIdRef.current = null;
+    }
     updatePurchaseControl(false, true);
     connectFeed();
     if (settings.tradeType === "Digits" && settings.digitContract === "Matches / Differs") {
@@ -1064,6 +1163,8 @@ function App() {
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
     updatePurchaseControl(false, false);
+    researchRecorderRef.current?.finishSession("stopped", "user_stop");
+    researchSessionIdRef.current = null;
   };
   useEffect(() => {
     if (feedWantedRef.current) {
@@ -1072,6 +1173,8 @@ function App() {
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     if (symbol === market) return;
+    if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("market_changed_during_run", { previous_market: market, next_market: symbol });
+    lastResearchTickEpochRef.current = null;
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
     evenOddDirectionLockRef.current = null;
@@ -1118,6 +1221,7 @@ function App() {
       </div>
       <div className={`app-sticky-header-spacer ${activeTab === "analyzer" ? "has-analyzer-toolbar" : ""}`} aria-hidden="true" />
       {activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
+        if (researchSessionIdRef.current && !swiEnabledRef.current) researchRecorderRef.current?.recordEvent("execution_settings_changed", { previous: buildRunResearchSettings(executionSettingsRef.current, executionModeRef.current, windowSize, thresholdDigitRef.current, matchDigitRef.current), next: buildRunResearchSettings(settings, executionModeRef.current, windowSize, thresholdDigitRef.current, matchDigitRef.current) });
         evenOddRunGenerationRef.current += 1;
         evenOddPurchasePendingRef.current = false;
         setExecutionSettings(settings);
@@ -1155,14 +1259,14 @@ function App() {
         <div className="recent-line"><span>Recent E/O</span><div className="mini-circles">{recentParity.slice(showMoreParity?-100:-10).reverse().map((v,i)=><i key={i} className={v==="E"?"recent-even":"recent-odd"}>{v}</i>)}</div></div>
       </section>
       <section className="analyzer-card analysis-section">
-        <div className="analysis-title"><div><small>THRESHOLD DISTRIBUTION</small><h2>Over/Under</h2></div><button className="more-button" onClick={()=>setShowMoreThreshold(v=>!v)}>{showMoreThreshold?"Less":"More"}</button><label className="threshold-control">Threshold <select value={thresholdDigit} onChange={e=>setThresholdDigit(Number(e.target.value))}>{[1,2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
+        <div className="analysis-title"><div><small>THRESHOLD DISTRIBUTION</small><h2>Over/Under</h2></div><button className="more-button" onClick={()=>setShowMoreThreshold(v=>!v)}>{showMoreThreshold?"Less":"More"}</button><label className="threshold-control">Threshold <select value={thresholdDigit} onChange={e=>{const next=Number(e.target.value);researchRecorderRef.current?.recordEvent("analysis_threshold_display_changed",{previous:thresholdDigitRef.current,next});setThresholdDigit(next)}}>{[1,2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
         <div className="analysis-triple">
           {[{name:"Under",count:underCount,color:"even-fill"},{name:"Equal",count:equalCount,color:"equal-fill"},{name:"Over",count:overCount,color:"odd-fill"}].map(item=><div className="analysis-stat" key={item.name}><div><span>{item.name}</span><b>{item.count.toLocaleString()} <small>{total?(item.count/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className={item.color} style={{width:(total?item.count/total*100:0)+"%"}}/></div></div>)}
         </div>
         <div className="recent-line"><span>Recent U/E/O</span><div className="mini-circles">{recentThreshold.slice(showMoreThreshold?-100:-10).reverse().map((v,i)=><i key={i} className={v==="U"?"recent-even":v==="E"?"recent-equal":"recent-odd"}>{v}</i>)}</div></div>
       </section>
       <section className="analyzer-card analysis-section">
-        <div className="analysis-title"><div><small>DIGIT COMPARISON</small><h2>Matches/Differs</h2></div><button className="more-button" onClick={()=>setShowMoreMatch(v=>!v)}>{showMoreMatch?"Less":"More"}</button><label className="threshold-control">Match digit <select value={matchDigit} onChange={e=>setMatchDigit(Number(e.target.value))}>{Array.from({length:10},(_,n)=><option key={n} value={n}>{n}</option>)}</select></label></div>
+        <div className="analysis-title"><div><small>DIGIT COMPARISON</small><h2>Matches/Differs</h2></div><button className="more-button" onClick={()=>setShowMoreMatch(v=>!v)}>{showMoreMatch?"Less":"More"}</button><label className="threshold-control">Match digit <select value={matchDigit} onChange={e=>{const next=Number(e.target.value);researchRecorderRef.current?.recordEvent("analysis_match_digit_display_changed",{previous:matchDigitRef.current,next});setMatchDigit(next)}}>{Array.from({length:10},(_,n)=><option key={n} value={n}>{n}</option>)}</select></label></div>
         <div className="analysis-pair">
           <div className="analysis-stat"><div><span>Matches · {displayedMatchDigit}</span><b>{matchCount.toLocaleString()} <small>{total?(matchCount/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="even-fill" style={{width:(total?matchCount/total*100:0)+"%"}}/></div></div>
           <div className="analysis-stat"><div><span>Differs</span><b>{(total-matchCount).toLocaleString()} <small>{total?((total-matchCount)/total*100).toFixed(1)+"%":"—"}</small></b></div><div className="analysis-track"><i className="odd-fill" style={{width:(total?(total-matchCount)/total*100:0)+"%"}}/></div></div>
@@ -1173,7 +1277,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI supports only Bot Builder Digits · Even/Odd and Over/Under."); } else if (accountBalance === null || !Number.isFinite(accountBalance.value)) { setAccountNotice("SWI cannot start until your Deriv account balance is available."); } else { const runtime = runtimeFor(market); const settings = { ...executionSettingsRef.current }; if (runtime.window.values.length < 1000) { setAccountNotice("SWI is waiting for the complete 1,000-tick market sample before evaluating the entry trigger."); } else { swiDirectionRef.current = resolveSwiDirection(settings, runtime); swiEntryReadyRef.current = false; swiStartingBalanceRef.current = accountBalance.value; balanceRef.current = accountBalance.value; evenOddDirectionLockRef.current = swiDirectionRef.current === "EVEN" || swiDirectionRef.current === "ODD" ? swiDirectionRef.current : null; evenOddStreakRef.current = { side: null, count: 0 }; overUnderDirectionLockRef.current = swiDirectionRef.current === "OVER_4" || swiDirectionRef.current === "UNDER_5" ? swiDirectionRef.current : null; overUnderStreakRef.current = { side: null, count: 0 }; setDisplayDirection(swiDirectionRef.current); setDisplayStreak({ side: null, count: 0 }); pausedRef.current = false; swiGenerationRef.current += 1; const generation = swiGenerationRef.current; swiEnabledRef.current = true; setAutoRunEnabled(true); connectFeed(); void runSwiBatches(generation, runtime, settings); } } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
+    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI supports only Bot Builder Digits · Even/Odd and Over/Under."); } else if (accountBalance === null || !Number.isFinite(accountBalance.value)) { setAccountNotice("SWI cannot start until your Deriv account balance is available."); } else { const runtime = runtimeFor(market); const settings = { ...executionSettingsRef.current }; if (runtime.window.values.length < 1000) { setAccountNotice("SWI is waiting for the complete 1,000-tick market sample before evaluating the entry trigger."); } else { swiDirectionRef.current = resolveSwiDirection(settings, runtime); swiEntryReadyRef.current = false; swiStartingBalanceRef.current = accountBalance.value; balanceRef.current = accountBalance.value; evenOddDirectionLockRef.current = swiDirectionRef.current === "EVEN" || swiDirectionRef.current === "ODD" ? swiDirectionRef.current : null; evenOddStreakRef.current = { side: null, count: 0 }; overUnderDirectionLockRef.current = swiDirectionRef.current === "OVER_4" || swiDirectionRef.current === "UNDER_5" ? swiDirectionRef.current : null; overUnderStreakRef.current = { side: null, count: 0 }; setDisplayDirection(swiDirectionRef.current); setDisplayStreak({ side: null, count: 0 }); pausedRef.current = false; swiGenerationRef.current += 1; const generation = swiGenerationRef.current; swiEnabledRef.current = true; setAutoRunEnabled(true); connectFeed(); void runSwiBatches(generation, runtime, settings); } } }} executionMode={executionMode} onExecutionModeChange={mode => { researchRecorderRef.current?.recordEvent("execution_mode_changed", { previous: executionModeRef.current, next: mode }); setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
     </div>
   );
 }
