@@ -573,7 +573,7 @@ function App() {
           ? "SWI keeps this initially selected direction fixed for the entire session."
           : "The automatic direction changed after the opposite side showed confirmed momentum.",
         status: "INFO",
-        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["40/50/100/200-tick windows are context, not direction-switch gates", "1,000-tick baseline retained"],
+        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["40/50/100/200-tick windows are not direction-switch gates; the separate 42% purchase floor still checks all six windows", "1,000-tick baseline retained"],
       });
       if (decision.streak.count > 0 && decision.streak.count !== previousStreak.count) recordDecision({
         title: "Opposite streak progressing",
@@ -654,7 +654,7 @@ function App() {
           ? "SWI keeps this initially selected direction fixed for the entire session."
           : "Automatic direction changed to " + decision.lockedSide + " after the adaptive reversal check.",
         status: "INFO",
-        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["Opposite side above 50% in 20 and 30 ticks + non-negative newest-20 change", "40/50/100/200 windows are context only", "1,000-tick context retained"],
+        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["Opposite side above 50% in 20 and 30 ticks + non-negative newest-20 change", "40/50/100/200 windows are not direction-switch gates; the separate 42% purchase floor checks all six windows", "1,000-tick context retained"],
       });
       if (decision.streak.count > 0 && decision.streak.count <= (settings.entryMode === "AUTO" ? 4 : selectedEntryCount) && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryMode, "Latest digit: " + digit] });
       const returnedToLockedSide = previousDirection && previousStreak.side !== null &&
