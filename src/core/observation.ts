@@ -60,7 +60,7 @@ export class TouchCounter {
   reset(): void { this.countValue = 0; }
 }
 
-/** Builds the currently forming one-minute candle from the same market's tick quotes. */
+/** Aggregates available tick quotes into the currently forming one-minute candle; it does not fetch candle history. */
 export interface CandleState {
   minute: number;
   open: number;
