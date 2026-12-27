@@ -446,7 +446,7 @@ export default function StrategyBuilder({ client }: Props) {
 
     <div className="strategy-section-head"><div><span>07 · RESEARCH COVERAGE</span><h2>How much evidence supports these explanations?</h2></div></div>
     <div className="strategy-coverage-grid">
-      <article><span>Tick observations loaded</span><b>{observations.length.toLocaleString()}</b></article>
+      <article><span>Relevant tick batches loaded</span><b>{observations.length.toLocaleString()}</b></article>
       <article><span>Candidate sequences available</span><b>{stats.sequenceReady.toLocaleString()} / {stats.opportunities.toLocaleString()}</b></article>
       <article><span>Missed opportunities</span><b>{stats.missed.toLocaleString()}</b></article>
       <article><span>Lifecycle operations linked</span><b>{operations.length.toLocaleString()}</b></article>

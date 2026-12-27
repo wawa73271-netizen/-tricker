@@ -122,10 +122,16 @@ begin
   from public.market_observations m
   where exists (
     select 1
-    from public.run_events e
-    where e.session_id = m.session_id
-      and e.event_type = 'opportunity_detected'
-      and e.payload ->> 'strategy' = 'EVEN_ODD'
+    from jsonb_array_elements(coalesce(m.extra -> 'tick_batch', '[]'::jsonb)) as tick(item)
+    where exists (
+      select 1
+      from public.run_events e
+      where e.session_id = m.session_id
+        and e.event_type = 'opportunity_detected'
+        and e.payload ->> 'strategy' = 'EVEN_ODD'
+        and (tick.item ->> 'tick_sequence')::bigint between
+          (e.payload ->> 'tick_sequence')::bigint and (e.payload ->> 'tick_sequence')::bigint + 10
+    )
   )
   order by m.observed_at desc, m.id desc
   offset greatest(coalesce(p_offset, 0), 0)
