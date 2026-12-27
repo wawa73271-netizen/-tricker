@@ -223,13 +223,13 @@ function App() {
     const greenBlueBothGaining = greenBlue.length === 2 && greenBlue.every(item => item.trend === "GAINING");
     const greenBlueStatus = greenBlueBothGaining && greenBlueSameSide ? "STRONG_SAME_SIDE"
       : greenBlueBothGaining ? "CONFLICT" : "MIXED";
-    const previous50 = values.slice(-100, -50);
-    const latest50 = values.slice(-50);
+    const previous50Distribution = values.slice(-100, -50);
+    const latest50Distribution = values.slice(-50);
     const digitDistribution = counts.map((count, digit) => {
-      const previousCount = previous50.filter(value => value === digit).length;
-      const latestCount = latest50.filter(value => value === digit).length;
-      const previousPct = previous50.length ? previousCount / previous50.length * 100 : null;
-      const latestPct = latest50.length ? latestCount / latest50.length * 100 : null;
+      const previousCount = previous50Distribution.filter(value => value === digit).length;
+      const latestCount = latest50Distribution.filter(value => value === digit).length;
+      const previousPct = previous50Distribution.length ? previousCount / previous50Distribution.length * 100 : null;
+      const latestPct = latest50Distribution.length ? latestCount / latest50Distribution.length * 100 : null;
       return {
         digit, side: digit % 2 === 0 ? "EVEN" : "ODD", count_1000: count,
         share_1000_pct: values.length ? Number((count / Math.min(values.length, 1_000) * 100).toFixed(3)) : null,
@@ -718,7 +718,7 @@ function App() {
       }
       let quote = ranked[0];
       if (!quote) {
-        const signalContext = signalOpportunityRef.current.get(signalId);
+        const signalContext = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
         recorderRef.current?.recordEvent("opportunity_evaluated", {
           candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
           research_stage: "quote_assessment", bot_signal_detected: true, decision_status: "BLOCK",
@@ -745,7 +745,7 @@ function App() {
         "Expected net: " + (quote.expectedProfit >= 0 ? "+" : "") + quote.expectedProfit.toFixed(3),
         "Allowed negative net: -" + negativeEvLimit.toFixed(3),
       ];
-      const signalContext = signalOpportunityRef.current.get(signalId);
+      const signalContext = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
       const quoteBlocked = quote.expectedProfit < -negativeEvLimit;
       recorderRef.current?.recordEvent("opportunity_evaluated", {
         candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
@@ -1234,7 +1234,7 @@ function App() {
       void dispatchEvenOddPurchases(lockedSide as DigitSide, { ...executionSettingsRef.current, entryCount: selectedEntryCount }, client, probabilitySample, signalGeneration, swiEnabledRef.current ? "SWI" : "AUTO", signalId)
         .catch(error => {
           const message = error instanceof Error ? error.message : "Even/Odd edge assessment failed.";
-          const signalContext = signalOpportunityRef.current.get(signalId);
+          const signalContext = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
           recorderRef.current?.recordEvent("opportunity_evaluated", {
             candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
             research_stage: "purchase_assessment_failed", bot_signal_detected: true,
