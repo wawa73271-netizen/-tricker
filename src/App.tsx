@@ -1043,19 +1043,19 @@ function App() {
       market,
       (tick) => {
         const digit = extractFinalDigit(tick.quote);
-        if (runningRef.current && !swiEnabledRef.current) {
-          recorderRef.current?.recordTick({
-            marketSymbol: marketRef.current,
-            ticks: [{ digit, quote: String(tick.quote), observedAt: new Date().toISOString() }],
-            windowDigits: [...runtime.window.values, digit],
-            windowSnapshot: runtime.window.snapshot() as unknown as Record<string, unknown>,
-          });
-        }
         setLastQuote(tick.quote);
         setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
         setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
         setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
         runtime.window.pushDigit(digit);
+        if (runningRef.current && !swiEnabledRef.current) {
+          recorderRef.current?.recordTick({
+            marketSymbol: marketRef.current,
+            ticks: [{ digit, quote: String(tick.quote), observedAt: new Date().toISOString() }],
+            windowDigits: [...runtime.window.values],
+            windowSnapshot: runtime.window.snapshot() as unknown as Record<string, unknown>,
+          });
+        }
         digitComparisonHistoryRef.current.push(digit);
         if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
         lastDigitRef.current = digit;
