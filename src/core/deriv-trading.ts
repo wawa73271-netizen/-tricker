@@ -5,6 +5,10 @@ export type OverUnderSide = "OVER_4" | "UNDER_5";
 export type DigitComparisonSide = "MATCHES" | "DIFFERS";
 export type TradeSide = DigitSide | OverUnderSide | DigitComparisonSide;
 export type EvenOddQuote = {
+  operationId?: string;
+  signalId?: string;
+  purchaseIndex?: number;
+  purchaseCount?: number;
   side: DigitSide;
   proposalId: string;
   askPrice: number;
@@ -17,6 +21,7 @@ export type EvenOddQuote = {
 };
 
 export type DigitComparisonQuote = {
+  operationId?: string;
   side: DigitComparisonSide; digit: number; proposalId: string;
   askPrice: number; payout: number; estimatedWinProbability: number;
   expectedProfit: number; expectedReturn: number;
@@ -54,9 +59,10 @@ export function getDigitContractSpec(side: TradeSide, comparisonDigit?: number):
   }
 }
 
-type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
+type ExecutionTrace = { source: "AUTO" | "MANUAL" | "SWI"; operationId: string; signalId?: string; purchaseIndex?: number; purchaseCount?: number };
+type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; telemetry?: ExecutionTrace; sentAt?: number; requestType?: string };
 type Message = { req_id?: number; msg_type?: string; error?: { message?: string; code?: string }; proposal?: { id?: string; ask_price?: number; payout?: number; contract_type?: string; barrier?: string | number }; buy?: { contract_id?: number; buy_price?: number; payout?: number }; balance?: { balance?: number; currency?: string }; subscription?: { id?: string | number }; proposal_open_contract?: Record<string, any> };
-type QueuedRequest = { type: string; payload: Record<string, unknown>; resolve: (value: any) => void; reject: (error: Error) => void };
+type QueuedRequest = { type: string; payload: Record<string, unknown>; resolve: (value: any) => void; reject: (error: Error) => void; telemetry?: ExecutionTrace; queuedAt: number };
 
 export class DerivTradingClient {
   private socket: WebSocket | null = null;
@@ -70,25 +76,29 @@ export class DerivTradingClient {
   private contractSubscriptions = new Map<number, string>();
   private settledContracts = new Set<number>();
   private expectedContracts = new Map<number, { contractType: string; barrier?: string }>();
+  private contractOperationIds = new Map<number, string>();
   private settlementWaiters = new Map<number, Array<{ resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closedByUser = false;
   private connecting = false;
   private status: (status: TradingStatus, message?: string) => void;
   private onBalance: (balance: number, currency: string) => void;
-  private onContract: (contract: Record<string, any>) => void;
-  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" | "SWI" }) => void;
+  private onContract: (contract: Record<string, any>, operationId?: string) => void;
+  private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" | "SWI"; operationId?: string; currency?: string }) => void;
+  private onExecutionEvent: (eventType: string, payload: Record<string, unknown>, source: "AUTO" | "MANUAL" | "SWI") => void;
 
   constructor(handlers: {
     onStatus: (status: TradingStatus, message?: string) => void;
     onBalance?: (balance: number, currency: string) => void;
-    onContract?: (contract: Record<string, any>) => void;
-    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" | "SWI" }) => void;
+    onContract?: (contract: Record<string, any>, operationId?: string) => void;
+    onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" | "SWI"; operationId?: string; currency?: string }) => void;
+    onExecutionEvent?: (eventType: string, payload: Record<string, unknown>, source: "AUTO" | "MANUAL" | "SWI") => void;
   }) {
     this.status = handlers.onStatus;
     this.onBalance = handlers.onBalance ?? (() => undefined);
     this.onContract = handlers.onContract ?? (() => undefined);
     this.onPurchase = handlers.onPurchase ?? (() => undefined);
+    this.onExecutionEvent = handlers.onExecutionEvent ?? (() => undefined);
   }
 
   async connect(token: string, account: TradingAccount): Promise<void> {
@@ -120,12 +130,12 @@ export class DerivTradingClient {
     this.status("DISCONNECTED");
   }
 
-  async buyEvenOdd(side: DigitSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
-    return this.buyDigitContract(side, stake, symbol, undefined, source);
+  async buyEvenOdd(side: DigitSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO", signalId?: string, purchaseIndex?: number, purchaseCount?: number): Promise<number> {
+    return this.buyDigitContract(side, stake, symbol, undefined, source, signalId, purchaseIndex, purchaseCount);
   }
 
-  async buyOverUnder(side: OverUnderSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
-    return this.buyDigitContract(side, stake, symbol, undefined, source);
+  async buyOverUnder(side: OverUnderSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO", signalId?: string, purchaseIndex?: number, purchaseCount?: number): Promise<number> {
+    return this.buyDigitContract(side, stake, symbol, undefined, source, signalId, purchaseIndex, purchaseCount);
   }
 
   async buyDigitComparison(side: DigitComparisonSide, comparisonDigit: number, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
@@ -146,6 +156,10 @@ export class DerivTradingClient {
     values: readonly number[],
     oppositeStreak: 2 | 3 | 4,
     candidates: readonly DigitSide[],
+    source: "AUTO" | "SWI" = "AUTO",
+    signalId?: string,
+    purchaseIndex?: number,
+    purchaseCount?: number,
   ): Promise<EvenOddQuote[]> {
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
     if (values.length !== 1_000 || values.some(value => !Number.isInteger(value) || value < 0 || value > 9)) {
@@ -156,11 +170,12 @@ export class DerivTradingClient {
       const estimate = estimateConditionalParity(values, side, oppositeStreak);
       if (estimate.samples < 30) return null;
       const spec = getDigitContractSpec(side);
+      const operationId = crypto.randomUUID();
       const response = await this.request("proposal", {
         proposal: 1, amount: stake, basis: "stake", contract_type: spec.contractType,
         currency: this.account!.currency, duration: 1, duration_unit: "t",
         underlying_symbol: symbol,
-      });
+      }, { source, operationId, signalId, purchaseIndex, purchaseCount });
       const proposal = response?.proposal;
       if (!proposal?.id) throw new Error("Deriv did not return a valid " + side + " quote.");
       if (proposal.contract_type && proposal.contract_type !== spec.contractType) throw new Error("Deriv returned a mismatched Even/Odd contract type.");
@@ -172,7 +187,7 @@ export class DerivTradingClient {
       const expectedProfit = estimate.probability * payout - askPrice;
       const conservativeExpectedProfit = estimate.lowerBound95 * payout - askPrice;
       return {
-        side, proposalId: String(proposal.id), askPrice, payout,
+        operationId, signalId, purchaseIndex, purchaseCount, side, proposalId: String(proposal.id), askPrice, payout,
         estimatedWinProbability: estimate.probability,
         lowerBound95: estimate.lowerBound95,
         expectedProfit, conservativeExpectedProfit, samples: estimate.samples,
@@ -189,13 +204,15 @@ export class DerivTradingClient {
     }
     if (!this.account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     const spec = getDigitContractSpec(quote.side);
-    const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice });
+    const operationId = quote.operationId ?? crypto.randomUUID();
+    const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice }, { source, operationId, signalId: quote.signalId, purchaseIndex: quote.purchaseIndex, purchaseCount: quote.purchaseCount });
     const contractId = Number(bought?.buy?.contract_id);
     if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the Even/Odd purchase.");
     this.expectedContracts.set(contractId, { contractType: spec.contractType });
+    this.contractOperationIds.set(contractId, operationId);
     this.onPurchase({
       contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
-      side: quote.side, contractType: spec.contractType, source,
+      side: quote.side, contractType: spec.contractType, source, operationId, currency: this.account.currency,
     });
     this.watchContract(contractId);
     return contractId;
@@ -208,6 +225,7 @@ export class DerivTradingClient {
       Array.from({ length: 10 }, (_, digit) => [
         { side: "MATCHES" as const, digit }, { side: "DIFFERS" as const, digit },
       ]).flat(),
+    source: "AUTO" | "SWI" = "AUTO",
   ): Promise<DigitComparisonQuote[]> {
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
     if (digitCounts.length !== 10 || digitCounts.some(count => !Number.isFinite(count) || count < 0)) {
@@ -219,11 +237,12 @@ export class DerivTradingClient {
     if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     const requests = candidates.map(async ({ side, digit }): Promise<DigitComparisonQuote> => {
       const spec = getDigitContractSpec(side, digit);
+      const operationId = crypto.randomUUID();
       const response = await this.request("proposal", {
         proposal: 1, amount: stake, basis: "stake", contract_type: spec.contractType,
         barrier: spec.barrier, currency: account.currency, duration: 1,
         duration_unit: "t", underlying_symbol: symbol,
-      });
+      }, { source, operationId });
       const proposal = response?.proposal;
       if (!proposal?.id) throw new Error("Deriv did not return a valid quote for " + side + " digit " + digit + ".");
       if (proposal.contract_type && proposal.contract_type !== spec.contractType) throw new Error("Deriv returned a mismatched contract type.");
@@ -234,31 +253,35 @@ export class DerivTradingClient {
         throw new Error("Deriv returned incomplete pricing for " + side + " digit " + digit + ".");
       }
       const estimate = calculateDigitComparisonExpectedValue(side, digitCounts[digit], sampleSize, askPrice, payout);
-      return { side, digit, proposalId: String(proposal.id), askPrice, payout, ...estimate };
+      return { operationId, side, digit, proposalId: String(proposal.id), askPrice, payout, ...estimate };
     });
     const quotes = await Promise.all(requests);
     return quotes.sort((a, b) => b.expectedProfit - a.expectedProfit);
   }
 
   /** Buy the exact quote chosen by the automatic comparison scan. */
-  async buyDigitComparisonFromQuote(quote: DigitComparisonQuote): Promise<number> {
+  async buyDigitComparisonFromQuote(quote: DigitComparisonQuote, source: "AUTO" | "SWI" = "AUTO"): Promise<number> {
     if (!quote?.proposalId || !Number.isFinite(quote.askPrice) || quote.askPrice <= 0) throw new Error("The selected Matches/Differs quote is invalid.");
     if (!this.account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     const spec = getDigitContractSpec(quote.side, quote.digit);
-    const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice });
+    const operationId = quote.operationId ?? crypto.randomUUID();
+    const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice }, { source, operationId });
     const contractId = Number(bought?.buy?.contract_id);
     if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the selected Matches/Differs purchase.");
     this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
-    this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout, side: quote.side, contractType: spec.contractType, barrier: spec.barrier });
+    this.contractOperationIds.set(contractId, operationId);
+    this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout, side: quote.side, contractType: spec.contractType, barrier: spec.barrier, source, operationId, currency: this.account.currency });
     this.watchContract(contractId);
     return contractId;
   }
 
-  private async buyDigitContract(side: TradeSide, stake: number, symbol: string, comparisonDigit?: number, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
+  private async buyDigitContract(side: TradeSide, stake: number, symbol: string, comparisonDigit?: number, source: "AUTO" | "MANUAL" | "SWI" = "AUTO", signalId?: string, purchaseIndex?: number, purchaseCount?: number): Promise<number> {
     const account = this.account;
     if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
     const spec = getDigitContractSpec(side, comparisonDigit);
+    const operationId = crypto.randomUUID();
+    const trace = { source, operationId, signalId, purchaseIndex, purchaseCount } as const;
     const proposalRequest = {
       proposal: 1, amount: stake, basis: "stake",
       contract_type: spec.contractType,
@@ -266,7 +289,7 @@ export class DerivTradingClient {
       currency: account.currency, duration: 1, duration_unit: "t",
       underlying_symbol: symbol,
     };
-    const quote = await this.request("proposal", proposalRequest);
+    const quote = await this.request("proposal", proposalRequest, trace);
     const proposal = quote?.proposal;
     const proposalId = proposal?.id;
     if (!proposalId) throw new Error("Deriv did not return a valid purchase quote.");
@@ -277,13 +300,14 @@ export class DerivTradingClient {
       throw new Error("Deriv quote barrier mismatch: expected " + spec.barrier + ", received " + String(proposal.barrier) + ".");
     }
     const maxPrice = Number(proposal.ask_price ?? stake);
-    const bought = await this.request("buy", { buy: proposalId, price: maxPrice });
+    const bought = await this.request("buy", { buy: proposalId, price: maxPrice }, trace);
     const contractId = Number(bought?.buy?.contract_id);
     if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the purchase.");
     this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
+    this.contractOperationIds.set(contractId, operationId);
     this.onPurchase({
       contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
-      side, contractType: spec.contractType, barrier: spec.barrier, source,
+      side, contractType: spec.contractType, barrier: spec.barrier, source, operationId, currency: account.currency,
     });
     this.watchContract(contractId);
     return contractId;
@@ -322,6 +346,7 @@ export class DerivTradingClient {
     const contractId = Number(contract.contract_id);
     if (!Number.isFinite(contractId)) return;
     this.settledContracts.add(contractId);
+    this.contractOperationIds.delete(contractId);
     const waiters = this.settlementWaiters.get(contractId) ?? [];
     this.settlementWaiters.delete(contractId);
     waiters.forEach(waiter => { clearTimeout(waiter.timer); waiter.resolve(); });
@@ -357,6 +382,16 @@ export class DerivTradingClient {
           const pending = this.pending.get(message.req_id)!;
           this.pending.delete(message.req_id);
           clearTimeout(pending.timer);
+          if (pending.telemetry) {
+            const receivedAt = Date.now();
+            const responsePayload = message.proposal ? { proposal_id: message.proposal.id ?? null, ask_price: message.proposal.ask_price ?? null, payout: message.proposal.payout ?? null, contract_type: message.proposal.contract_type ?? null, barrier: message.proposal.barrier ?? null } : message.buy ? { contract_id: message.buy.contract_id ?? null, buy_price: message.buy.buy_price ?? null, payout: message.buy.payout ?? null } : {};
+            this.onExecutionEvent(message.error ? pending.requestType + "_request_failed" : pending.requestType + "_response_received", {
+              operation_id: pending.telemetry.operationId, signal_id: pending.telemetry.signalId ?? null, purchase_index: pending.telemetry.purchaseIndex ?? null, purchase_count: pending.telemetry.purchaseCount ?? null, request_id: message.req_id, request_type: pending.requestType,
+              sent_at: pending.sentAt ? new Date(pending.sentAt).toISOString() : null, received_at: new Date(receivedAt).toISOString(),
+              latency_ms: pending.sentAt ? receivedAt - pending.sentAt : null, ...responsePayload,
+              ...(message.error ? { error_code: message.error.code ?? null, error: message.error.message ?? "Deriv rejected the request." } : {}),
+            }, pending.telemetry.source);
+          }
           if (message.error) pending.reject(new Error(message.error.message || "Deriv rejected the request."));
           else pending.resolve(message);
         }
@@ -369,7 +404,7 @@ export class DerivTradingClient {
             this.contractSubscriptions.set(contractId, String(subscriptionId));
           }
           this.verifyContractDetails(message.proposal_open_contract);
-          this.onContract(message.proposal_open_contract);
+          this.onContract(message.proposal_open_contract, this.contractOperationIds.get(contractId));
           this.resolveSettlement(message.proposal_open_contract);
           if (message.proposal_open_contract.is_sold) this.forgetContractSubscription(contractId);
         }
@@ -402,13 +437,16 @@ export class DerivTradingClient {
     return req_id;
   }
 
-  private request(type: string, payload: Record<string, unknown>): Promise<any> {
+  private request(type: string, payload: Record<string, unknown>, telemetry?: ExecutionTrace): Promise<any> {
     return new Promise((resolve, reject) => {
       if (this.socket?.readyState !== WebSocket.OPEN) {
+        if (telemetry) this.onExecutionEvent(type + "_request_failed", { operation_id: telemetry.operationId, signal_id: telemetry.signalId ?? null, purchase_index: telemetry.purchaseIndex ?? null, purchase_count: telemetry.purchaseCount ?? null, request_type: type, failed_at: new Date().toISOString(), error: "Deriv trading connection is not open." }, telemetry.source);
         reject(new Error("Deriv trading connection is not open."));
         return;
       }
-      this.requestQueue.push({ type, payload, resolve, reject });
+      const queuedAt = Date.now();
+      if (telemetry) this.onExecutionEvent(type + "_request_queued", { operation_id: telemetry.operationId, signal_id: telemetry.signalId ?? null, purchase_index: telemetry.purchaseIndex ?? null, purchase_count: telemetry.purchaseCount ?? null, request_type: type, request_payload: payload, queued_at: new Date(queuedAt).toISOString() }, telemetry.source);
+      this.requestQueue.push({ type, payload, resolve, reject, telemetry, queuedAt });
       this.flushRequestQueue();
     });
   }
@@ -440,12 +478,22 @@ export class DerivTradingClient {
         const req_id = this.send(item.payload);
         const sentAt = Date.now();
         this.requestTimes.push(sentAt);
+        if (item.telemetry) this.onExecutionEvent(item.type + "_request_sent", {
+          operation_id: item.telemetry.operationId, signal_id: item.telemetry.signalId ?? null, purchase_index: item.telemetry.purchaseIndex ?? null, purchase_count: item.telemetry.purchaseCount ?? null, request_id: req_id, request_type: item.type,
+          request_payload: item.payload, queued_at: new Date(item.queuedAt).toISOString(), sent_at: new Date(sentAt).toISOString(), queue_wait_ms: sentAt - item.queuedAt,
+        }, item.telemetry.source);
         const timer = setTimeout(() => {
+          const pending = this.pending.get(req_id);
           this.pending.delete(req_id);
+          if (pending?.telemetry) this.onExecutionEvent(pending.requestType + "_request_failed", {
+            operation_id: pending.telemetry.operationId, signal_id: pending.telemetry.signalId ?? null, purchase_index: pending.telemetry.purchaseIndex ?? null, purchase_count: pending.telemetry.purchaseCount ?? null, request_id: req_id, sent_at: pending.sentAt ? new Date(pending.sentAt).toISOString() : null,
+            failed_at: new Date().toISOString(), error: "Request timed out",
+          }, pending.telemetry.source);
           item.reject(new Error(`Deriv ${item.type} request timed out.`));
         }, 12_000);
-        this.pending.set(req_id, { resolve: item.resolve, reject: item.reject, timer });
+        this.pending.set(req_id, { resolve: item.resolve, reject: item.reject, timer, telemetry: item.telemetry, sentAt, requestType: item.type });
       } catch (error) {
+        if (item.telemetry) this.onExecutionEvent(item.type + "_request_failed", { operation_id: item.telemetry.operationId, signal_id: item.telemetry.signalId ?? null, purchase_index: item.telemetry.purchaseIndex ?? null, purchase_count: item.telemetry.purchaseCount ?? null, request_type: item.type, queued_at: new Date(item.queuedAt).toISOString(), failed_at: new Date().toISOString(), error: error instanceof Error ? error.message : "Could not send Deriv request." }, item.telemetry.source);
         item.reject(error instanceof Error ? error : new Error("Could not send Deriv request."));
       }
       now = Date.now();
@@ -468,7 +516,10 @@ export class DerivTradingClient {
     this.requestQueueTimer = null;
     const queued = this.requestQueue;
     this.requestQueue = [];
-    queued.forEach(item => item.reject(error));
+    queued.forEach(item => {
+      if (item.telemetry) this.onExecutionEvent(item.type + "_request_failed", { operation_id: item.telemetry.operationId, signal_id: item.telemetry.signalId ?? null, purchase_index: item.telemetry.purchaseIndex ?? null, purchase_count: item.telemetry.purchaseCount ?? null, request_type: item.type, queued_at: new Date(item.queuedAt).toISOString(), failed_at: new Date().toISOString(), error: error.message }, item.telemetry.source);
+      item.reject(error);
+    });
   }
 
   private rejectPendingRequests(error: Error): void {
@@ -489,7 +540,7 @@ export class DerivTradingClient {
       if (subscriptionId !== undefined) this.contractSubscriptions.set(contractId, String(subscriptionId));
       if (result?.proposal_open_contract) {
         this.verifyContractDetails(result.proposal_open_contract);
-        this.onContract(result.proposal_open_contract);
+        this.onContract(result.proposal_open_contract, this.contractOperationIds.get(contractId));
         this.resolveSettlement(result.proposal_open_contract);
         if (result.proposal_open_contract.is_sold) this.forgetContractSubscription(contractId);
       }

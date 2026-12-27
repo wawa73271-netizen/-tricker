@@ -179,7 +179,12 @@ function App() {
         if (message) setAccountNotice(message);
       },
       onBalance: (value, currency) => { balanceRef.current = value; setAccountBalance({ value, currency }); },
-      onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source }) => {
+      onExecutionEvent: (eventType, payload, source) => {
+        if (source === "AUTO") {
+          recorderRef.current?.recordEvent("execution_" + eventType, { ...payload, source: "normal_run" });
+        }
+      },
+      onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source, operationId, currency }) => {
         if (source === "MANUAL") manualContractIdsRef.current.add(contractId);
         if (source === "SWI") swiContractIdsRef.current.add(contractId);
         if (source === "AUTO") {
@@ -189,10 +194,10 @@ function App() {
             contractType,
             direction: side,
             stake: Number(buyPrice ?? executionSettingsRef.current.stake),
-            currency: null,
-            details: { barrier: barrier ?? null, source: "normal_run", execution_mode: executionModeRef.current },
+            currency: currency ?? null,
+            details: { barrier: barrier ?? null, source: "normal_run", execution_mode: executionModeRef.current, operation_id: operationId ?? null },
           });
-          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, source: "normal_run" });
+          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, source: "normal_run" });
         }
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
@@ -200,7 +205,7 @@ function App() {
         recordDecision({ title: "Purchase confirmed · #" + contractId, detail: side + " contract accepted by Deriv at " + stakeValue.toFixed(2) + " " + (accountBalance?.currency ?? "") + ".", status: "BUY", metrics: [contractType, barrier ? "Barrier " + barrier : "Digit contract"] });
         setAccountNotice("Purchase confirmed · #" + contractId + " · " + contractType + (barrier ? " barrier " + barrier : ""));
       },
-      onContract: (contract) => {
+      onContract: (contract, operationId) => {
         if (!contract.is_sold) return;
         const contractId = Number(contract.contract_id);
         if (!Number.isFinite(contractId) || settledContractsRef.current.has(contractId)) return;
@@ -215,12 +220,12 @@ function App() {
         if (!isManualContract && !isSwiContract) {
           void recorderRef.current?.recordTradeSettlement({
             contractId,
-            status: won ? "won" : "lost",
+            status: won ? "won" : (profit < 0 ? "lost" : "sold"),
             payout: Number.isFinite(payout) ? payout : 0,
             profitLoss: Number.isFinite(profit) ? profit : 0,
-            details: { contract_id: contractId, profit, payout },
+            details: { contract_id: contractId, operation_id: operationId ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, status: contract.status ?? null, profit, payout, currency: contract.currency ?? null, buy_price: contract.buy_price ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null },
           });
-          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, status: won ? "won" : "lost", payout, profit_loss: profit });
+          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, operation_id: operationId ?? null, status: won ? "won" : (profit < 0 ? "lost" : "sold"), deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout, profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null });
         }
         if (!isManualContract && !isSwiContract) runProfitRef.current += Number.isFinite(profit) ? profit : 0;
         const settings = executionSettingsRef.current;
@@ -402,16 +407,17 @@ function App() {
     values: readonly number[],
     generation: number,
     source: "AUTO" | "SWI" = "AUTO",
+    signalId?: string,
   ) => {
     const canContinue = () => runningRef.current || swiEnabledRef.current;
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
-    const getEligibleQuote = async (entryCount: 2 | 3 | 4) => {
+    const getEligibleQuote = async (entryCount: 2 | 3 | 4, purchaseIndex: number) => {
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
           !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Even/Odd direction changed or purchases were paused before quote authorization.");
       }
-      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, entryCount, [side]);
+      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, entryCount, [side], source, signalId, purchaseIndex, quantity);
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current) {
         throw new Error("Market data changed during recovery. Waiting for a fresh signal.");
       }
@@ -452,7 +458,7 @@ function App() {
       setPendingPurchaseRequests(previous => previous + quantity);
       const requests = Array.from({ length: quantity }, async (_, index) => {
         try {
-          const quote = await getEligibleQuote(selectedEntryCount);
+          const quote = await getEligibleQuote(selectedEntryCount, index);
           if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
               !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
             throw new Error("Run changed, paused or direction changed; purchase cancelled.");
@@ -469,7 +475,7 @@ function App() {
       return;
     }
 
-    const firstQuote = await getEligibleQuote(selectedEntryCount);
+    const firstQuote = await getEligibleQuote(selectedEntryCount, 0);
     if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
         !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) return;
     setAccountNotice(
@@ -482,7 +488,7 @@ function App() {
     );
 
     const buyOne = async (index: number) => {
-      const quote = index === 0 ? firstQuote : await getEligibleQuote(selectedEntryCount);
+      const quote = index === 0 ? firstQuote : await getEligibleQuote(selectedEntryCount, index);
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
           !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Run changed, paused or direction changed; remaining purchases cancelled.");
@@ -797,6 +803,26 @@ function App() {
       setAccountNotice("SWI · Entry trigger qualified for " + (lockedSide === "EVEN" ? "Even" : lockedSide === "ODD" ? "Odd" : lockedSide === "OVER_4" ? "Over 4" : "Under 5") + ". Preparing the first batch.");
       return;
     }
+    const signalId = crypto.randomUUID();
+    recorderRef.current?.recordEvent("signal_detected", {
+      signal_id: signalId,
+      market_symbol: marketRef.current,
+      strategy: isOverUnder ? "OVER_UNDER" : "EVEN_ODD",
+      direction: lockedSide,
+      entry_streak: selectedEntryCount,
+      entry_mode: executionSettingsRef.current.entryMode,
+      latest_digit: digit,
+      tick_count: runtime.window.size,
+      execution_mode: executionModeRef.current,
+      purchases_per_signal: executionSettingsRef.current.purchasesPerSignal,
+      windows: Object.fromEntries([20, 30, 40, 50, 100, 200, 1000].map(size => {
+        const sample = runtime.window.values.slice(-size);
+        const selected = sample.filter(value => lockedSide === "EVEN" || lockedSide === "ODD"
+          ? (value % 2 === 0 ? "EVEN" : "ODD") === lockedSide
+          : (value > 4 ? "OVER_4" : "UNDER_5") === lockedSide).length;
+        return [String(size), { sample_size: sample.length, selected_count: selected, selected_pct: sample.length ? Number((selected / sample.length * 100).toFixed(3)) : null }];
+      })),
+    });
     if (!isOverUnder) {
       if (evenOddPurchasePendingRef.current) return;
       const client = tradingRef.current;
@@ -811,7 +837,7 @@ function App() {
       }
       evenOddPurchasePendingRef.current = true;
       const signalGeneration = evenOddRunGenerationRef.current;
-      void dispatchEvenOddPurchases(lockedSide as DigitSide, { ...executionSettingsRef.current, entryCount: selectedEntryCount }, client, probabilitySample, signalGeneration, swiEnabledRef.current ? "SWI" : "AUTO")
+      void dispatchEvenOddPurchases(lockedSide as DigitSide, { ...executionSettingsRef.current, entryCount: selectedEntryCount }, client, probabilitySample, signalGeneration, swiEnabledRef.current ? "SWI" : "AUTO", signalId)
         .catch(error => {
           const message = error instanceof Error ? error.message : "Even/Odd edge assessment failed.";
           recordDecision({ title: "Purchase not taken", detail: message, status: "BLOCK" });
@@ -830,17 +856,17 @@ function App() {
     const signalSettings = executionSettingsRef.current;
     const quantity = Math.max(1, Math.min(100, Math.floor(signalSettings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
-    const placePurchase = () => {
+    const placePurchase = (purchaseIndex: number) => {
       if (!feedHealthyRef.current) throw new Error("Market data is recovering. Waiting for fresh ticks.");
       return isOverUnder
-        ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO")
-        : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO");
+        ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO", signalId, purchaseIndex, quantity)
+        : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO", signalId, purchaseIndex, quantity);
     };
     const runSignalPurchases = async () => {
       if (mode === "FAST") {
         setPendingPurchaseRequests(previous => previous + quantity);
         const requests = Array.from({ length: quantity }, async (_, index) => {
-          try { await placePurchase(); }
+          try { await placePurchase(index); }
           catch (error) {
             const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
             setAccountNotice("FAST purchase " + (index + 1) + "/" + quantity + " failed: " + message);
@@ -851,7 +877,7 @@ function App() {
         for (let index = 0; index < quantity; index += 1) {
           if (!feedHealthyRef.current || !runningRef.current || pausedRef.current) break;
           try {
-            const contractId = await placePurchase();
+            const contractId = await placePurchase(index);
             await client.waitForContractSettlement(contractId);
           } catch (error) {
             setAccountNotice(error instanceof Error ? error.message : "Deriv purchase could not be completed.");
@@ -989,7 +1015,7 @@ function App() {
           try {
             if (side === "EVEN" || side === "ODD") {
               const sample = runtime.window.values.slice(-1_000);
-              const quotes = await client.rankEvenOddQuotes(settings.stake, market, sample, swiEntryCountRef.current, [side as DigitSide]);
+              const quotes = await client.rankEvenOddQuotes(settings.stake, market, sample, swiEntryCountRef.current, [side as DigitSide], "SWI");
               const quote = quotes[0];
               const allowedNegative = settings.stake * (settings.negativeEvTolerancePercent / 100);
               if (!quote || quote.expectedProfit < -allowedNegative) throw new Error("Even/Odd quote failed the existing historical probability and configured expected-net check.");
