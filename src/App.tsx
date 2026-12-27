@@ -149,14 +149,14 @@ function App() {
   const recorderRef = useRef<RunResearchRecorder | null>(null);
   const opportunityObserverRef = useRef(new OpportunityObserver());
   const currentOpportunityCandidatesRef = useRef<OpportunityCandidate[]>([]);
-  const currentOpportunityDecisionsRef = useRef<Array<{ title: string; detail: string; status: string }>>([]);
+  const currentOpportunityDecisionsRef = useRef<Array<{ title: string; detail: string; status: string; metrics?: string[] }>>([]);
   const detectedOpportunityIdsRef = useRef(new Set<string>());
   const currentOpportunityTriggerRef = useRef<number | null>(null);
   const recordDecision = (event: Omit<DecisionEvent, "id" | "time">) => {
     const item: DecisionEvent = { ...event, id: ++decisionEventIdRef.current, time: Date.now() };
     setDecisionEvents(previous => [item, ...previous].slice(0, 150));
     if (runningRef.current && !swiEnabledRef.current) {
-      if (currentOpportunityCandidatesRef.current.length) currentOpportunityDecisionsRef.current.push({ title: item.title, detail: item.detail, status: item.status });
+      if (currentOpportunityCandidatesRef.current.length) currentOpportunityDecisionsRef.current.push({ title: item.title, detail: item.detail, status: item.status, metrics: item.metrics });
       recorderRef.current?.recordEvent("decision", { title: item.title, detail: item.detail, status: item.status, metrics: item.metrics, ...(currentOpportunityCandidatesRef.current.length ? { candidate_ids: currentOpportunityCandidatesRef.current.map(candidate => candidate.candidate_id) } : {}) });
     }
   };
@@ -1102,7 +1102,18 @@ function App() {
             windowSnapshot: {},
           });
           const observed = opportunityObserverRef.current.observe({ marketSymbol: marketRef.current, digit, quote: String(tick.quote), observedAt, tickSequence, values: runtime.window.values });
-          observed.events.forEach(event => recorderRef.current?.recordEvent(event.eventType, event.payload, event.eventAt));
+          observed.events.forEach(event => recorderRef.current?.recordEvent(event.eventType, {
+            ...event.payload,
+            live_settings: {
+              entry_mode: executionSettingsRef.current.entryMode,
+              entry_count: executionSettingsRef.current.entryCount,
+              digit_contract: executionSettingsRef.current.digitContract,
+              contract_side: executionSettingsRef.current.contractSide,
+              execution_mode: executionModeRef.current,
+              purchases_per_signal: executionSettingsRef.current.purchasesPerSignal,
+            },
+            run_paused: pausedRef.current,
+          }, event.eventAt));
           currentOpportunityCandidatesRef.current = observed.candidates;
           currentOpportunityDecisionsRef.current = [];
           detectedOpportunityIdsRef.current.clear();
@@ -1125,6 +1136,9 @@ function App() {
               reason_title: decision?.title ?? (signalDetected ? "Signal detected" : "No live signal for this candidate"),
               reason_detail: decision?.detail ?? (signalDetected ? "The live entry evaluator generated a signal at this return touch." : "This candidate was observed for research but was not selected by the live entry evaluator."),
               decision_status: decision?.status ?? (signalDetected ? "PASS" : "INFO"),
+              decision_metrics: decision?.metrics ?? [],
+              live_entry_mode: executionSettingsRef.current.entryMode,
+              live_contract_side: executionSettingsRef.current.contractSide,
             }, observedAt);
           }
           currentOpportunityCandidatesRef.current = [];
