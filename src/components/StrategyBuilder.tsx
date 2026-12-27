@@ -349,6 +349,8 @@ export default function StrategyBuilder({ client }: Props) {
       const opposite: number[] = [];
       const rates: number[] = [];
       const oppositeRates: number[] = [];
+      const accelerations: number[] = [];
+      const oppositeAccelerations: number[] = [];
       for (const op of operations) {
         const events = op.events;
         const candidate = op.candidate;
@@ -366,12 +368,17 @@ export default function StrategyBuilder({ client }: Props) {
         const other = side === "EVEN" ? w.odd_pct : w.even_pct;
         const chosenRate = side === "EVEN" ? w.even_rate_pp_per_tick : w.odd_rate_pp_per_tick;
         const otherRate = side === "EVEN" ? w.odd_rate_pp_per_tick : w.even_rate_pp_per_tick;
+        const chosenAcceleration = side === "EVEN" ? w.even_acceleration_pp_per_tick2 : w.odd_acceleration_pp_per_tick2;
+        const otherAcceleration = side === "EVEN" ? w.odd_acceleration_pp_per_tick2 : w.even_acceleration_pp_per_tick2;
         if (typeof chosen === "number") values.push(chosen);
         if (typeof other === "number") opposite.push(other);
         if (typeof chosenRate === "number") rates.push(chosenRate);
         if (typeof otherRate === "number") oppositeRates.push(otherRate);
+        if (typeof chosenAcceleration === "number") accelerations.push(chosenAcceleration);
+        if (typeof otherAcceleration === "number") oppositeAccelerations.push(otherAcceleration);
       }
-      return { phase, selected: avg(values), opposite: avg(opposite), selectedRate: avg(rates), oppositeRate: avg(oppositeRates), samples: values.length };
+      return { phase, selected: avg(values), opposite: avg(opposite), selectedRate: avg(rates), oppositeRate: avg(oppositeRates),
+        selectedAcceleration: avg(accelerations), oppositeAcceleration: avg(oppositeAccelerations), samples: values.length };
     });
     const signal = byPhase[0], ack = byPhase[2], settlement = byPhase[4];
     return { size, phases: byPhase,
@@ -396,7 +403,17 @@ export default function StrategyBuilder({ client }: Props) {
         status,
         count: contexts.filter(context => String(context.green_blue?.status ?? "UNKNOWN") === status).length,
       }));
-      return { phase, samples: contexts.length, averageTickRate: avg(rates), averageTopTwoShare: avg(concentration), statuses };
+      const pairs = new Map<string, number>();
+      contexts.forEach(context => {
+        const green = context.green_blue?.green?.digit;
+        const blue = context.green_blue?.blue?.digit;
+        if (typeof green === "number" && typeof blue === "number") {
+          const key = String(green) + " / " + String(blue);
+          pairs.set(key, (pairs.get(key) ?? 0) + 1);
+        }
+      });
+      const topPair = [...pairs.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
+      return { phase, samples: contexts.length, averageTickRate: avg(rates), averageTopTwoShare: avg(concentration), statuses, topPair };
     });
   }, [operations]);
 
@@ -544,11 +561,11 @@ export default function StrategyBuilder({ client }: Props) {
     <p className="strategy-footnote">A buy request sent is not a purchase. A successful buy response is Deriv's acknowledgement. Settlement is recorded separately. Request, acknowledgement and settlement timestamps are kept distinct.</p>
 
     <div className="strategy-section-head"><div><span>02 · MARKET AT EACH STAGE</span><h2>Was EVEN or ODD gaining when the purchase moved through the lifecycle?</h2></div><small>Selected side is the purchased direction; changes are percentage points</small></div>
-    <div className="strategy-table-wrap"><table className="strategy-table strategy-wide"><thead><tr><th>Window</th><th>Stage</th><th>Selected side avg %</th><th>Opposite side avg %</th><th>Selected rate pp/tick</th><th>Opposite rate pp/tick</th><th>Samples</th></tr></thead><tbody>
-      {phaseMetrics.flatMap(metric => metric.phases.map(phase => <tr key={metric.size + phase.phase}><td>{metric.size.toLocaleString()} ticks</td><td>{phase.phase}</td><td>{n(phase.selected, 2)}%</td><td>{n(phase.opposite, 2)}%</td><td className={phase.selectedRate !== null && phase.selectedRate > 0 ? "positive" : phase.selectedRate !== null && phase.selectedRate < 0 ? "negative" : ""}>{trendLabel(phase.selectedRate)} · {n(phase.selectedRate, 4)}</td><td className={phase.oppositeRate !== null && phase.oppositeRate > 0 ? "positive" : phase.oppositeRate !== null && phase.oppositeRate < 0 ? "negative" : ""}>{trendLabel(phase.oppositeRate)} · {n(phase.oppositeRate, 4)}</td><td>{phase.samples}</td></tr>))}
+    <div className="strategy-table-wrap"><table className="strategy-table strategy-wide"><thead><tr><th>Window</th><th>Stage</th><th>Selected side avg %</th><th>Opposite side avg %</th><th>Selected rate pp/tick</th><th>Opposite rate pp/tick</th><th>Selected acceleration pp/tick²</th><th>Opposite acceleration pp/tick²</th><th>Samples</th></tr></thead><tbody>
+      {phaseMetrics.flatMap(metric => metric.phases.map(phase => <tr key={metric.size + phase.phase}><td>{metric.size.toLocaleString()} ticks</td><td>{phase.phase}</td><td>{n(phase.selected, 2)}%</td><td>{n(phase.opposite, 2)}%</td><td className={phase.selectedRate !== null && phase.selectedRate > 0 ? "positive" : phase.selectedRate !== null && phase.selectedRate < 0 ? "negative" : ""}>{trendLabel(phase.selectedRate)} · {n(phase.selectedRate, 4)}</td><td className={phase.oppositeRate !== null && phase.oppositeRate > 0 ? "positive" : phase.oppositeRate !== null && phase.oppositeRate < 0 ? "negative" : ""}>{trendLabel(phase.oppositeRate)} · {n(phase.oppositeRate, 4)}</td><td>{n(phase.selectedAcceleration, 5)}</td><td>{n(phase.oppositeAcceleration, 5)}</td><td>{phase.samples}</td></tr>))}
     </tbody></table></div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Lifecycle stage</th><th>Context snapshots</th><th>Average tick speed / sec</th><th>Average top-two digit concentration</th><th>Green / Blue status counts</th></tr></thead><tbody>
-      {phaseIndicators.map(item => <tr key={item.phase}><td>{item.phase}</td><td>{item.samples}</td><td>{n(item.averageTickRate, 3)}</td><td>{n(item.averageTopTwoShare, 1)}%</td><td>{item.statuses.filter(status => status.count > 0).map(status => status.status + " " + status.count).join(" · ") || "—"}</td></tr>)}
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Lifecycle stage</th><th>Context snapshots</th><th>Average tick speed / sec</th><th>Average top-two digit concentration</th><th>Most common Green / Blue pair</th><th>Green / Blue status counts</th></tr></thead><tbody>
+      {phaseIndicators.map(item => <tr key={item.phase}><td>{item.phase}</td><td>{item.samples}</td><td>{n(item.averageTickRate, 3)}</td><td>{n(item.averageTopTwoShare, 1)}%</td><td>{item.topPair}</td><td>{item.statuses.filter(status => status.count > 0).map(status => status.status + " " + status.count).join(" · ") || "—"}</td></tr>)}
     </tbody></table></div>
     <div className="strategy-delta-strip">
       {phaseMetrics.filter(metric => [20, 50, 200, 1_000].includes(metric.size)).map(metric => <article key={metric.size}><span>{metric.size.toLocaleString()}-tick window · percentage-point movement</span>
