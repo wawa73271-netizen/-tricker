@@ -37,15 +37,12 @@ export class OpportunityObserver {
     this.previousShare.clear();
     this.previousRate.clear();
     this.lastTickAt = 0;
-    for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
-      const directions = strategy === "EVEN_ODD" ? ["EVEN", "ODD"] as const : ["OVER_4", "UNDER_5"] as const;
-      for (const direction of directions) {
-        for (const size of strategy === "EVEN_ODD" ? EVEN_ODD_SIZES : OVER_UNDER_SIZES) {
-          const sample = initialValues.slice(-size);
-          if (!sample.length) continue;
-          const selectedCount = sample.filter(value => isSelected(strategy, direction, value)).length;
-          this.previousShare.set(strategy + ":" + direction + ":" + size, selectedCount / sample.length * 100);
-        }
+    for (const direction of ["EVEN", "ODD"] as const) {
+      for (const size of EVEN_ODD_SIZES) {
+        const sample = initialValues.slice(-size);
+        if (!sample.length) continue;
+        const selectedCount = sample.filter(value => isSelected("EVEN_ODD", direction, value)).length;
+        this.previousShare.set("EVEN_ODD:" + direction + ":" + size, selectedCount / sample.length * 100);
       }
     }
   }
