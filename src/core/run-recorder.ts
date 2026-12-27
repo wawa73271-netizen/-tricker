@@ -24,6 +24,7 @@ export class RunResearchRecorder {
   private marketSymbol = "";
   private tickBuffer: TickSample[] = [];
   private rollingDigits: number[] = [];
+  private initialBaselineDigits: number[] = [];
   private totalTickCount = 0;
   private lastSnapshotTickCount = 0;
   private previousWindowStats: Record<string, { evenPct: number; oddPct: number; overPct: number; underPct: number }> = {};
@@ -84,7 +85,8 @@ export class RunResearchRecorder {
   }): Promise<void> {
     if (this.sessionId) await this.finishSession("stopped");
     this.tickBuffer = [];
-    this.rollingDigits = (input.initialDigits ?? []).slice(-1_000);
+    this.initialBaselineDigits = (input.initialDigits ?? []).slice(-1_000);
+    this.rollingDigits = [...this.initialBaselineDigits];
     this.totalTickCount = this.rollingDigits.length;
     this.lastTickSequence = this.rollingDigits.length;
     this.sequenceGapCount = 0;
@@ -185,7 +187,7 @@ export class RunResearchRecorder {
   private queueObservation(input: RecorderSnapshot, allowEmpty = false, includeTicks = true): void {
     if (!this.sessionId || !this.userId || (!this.tickBuffer.length && !allowEmpty)) return;
     const ticks = includeTicks ? this.tickBuffer.splice(0, 25) : [];
-    const digits = this.rollingDigits.slice(-1_000);
+    const digits = (input.baseline ? this.initialBaselineDigits : this.rollingDigits).slice(-1_000);
     const counts = Array(10).fill(0) as number[];
     for (const digit of digits) if (Number.isInteger(digit) && digit >= 0 && digit <= 9) counts[digit] += 1;
     const even = digits.filter(digit => digit % 2 === 0).length;
