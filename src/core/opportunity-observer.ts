@@ -16,7 +16,8 @@ type PendingCandidate = OpportunityCandidate & {
 };
 type TickInput = { marketSymbol: string; digit: number; quote: string; observedAt: string; tickSequence: number; values: readonly number[] };
 type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; opposite_rate_pp_per_tick: number | null; relative_momentum_gap_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
-const SIZES = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 1_000] as const;
+const EVEN_ODD_SIZES = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 1_000] as const;
+const OVER_UNDER_SIZES = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000] as const;
 const sideFor = (strategy: ResearchStrategy, digit: number): ResearchDirection =>
   strategy === "EVEN_ODD" ? (digit % 2 === 0 ? "EVEN" : "ODD") : (digit > 4 ? "OVER_4" : "UNDER_5");
 const opposite = (direction: ResearchDirection): ResearchDirection =>
@@ -39,7 +40,7 @@ export class OpportunityObserver {
     for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
       const directions = strategy === "EVEN_ODD" ? ["EVEN", "ODD"] as const : ["OVER_4", "UNDER_5"] as const;
       for (const direction of directions) {
-        for (const size of SIZES) {
+        for (const size of strategy === "EVEN_ODD" ? EVEN_ODD_SIZES : OVER_UNDER_SIZES) {
           const sample = initialValues.slice(-size);
           if (!sample.length) continue;
           const selectedCount = sample.filter(value => isSelected(strategy, direction, value)).length;
@@ -116,7 +117,7 @@ export class OpportunityObserver {
 
     const featureFor = (strategy: ResearchStrategy, direction: ResearchDirection) => {
       const windows: Record<string, WindowFeature> = {};
-      for (const size of SIZES) {
+      for (const size of strategy === "EVEN_ODD" ? EVEN_ODD_SIZES : OVER_UNDER_SIZES) {
         const sample = values.slice(-size);
         const selectedCount = sample.filter(value => isSelected(strategy, direction, value)).length;
         const selectedPct = sample.length ? selectedCount / sample.length * 100 : null;
@@ -160,7 +161,7 @@ export class OpportunityObserver {
       });
       const bothSameSide = strongDigits.length === 2 && strongDigits[0].side === strongDigits[1].side;
       const bothGaining = strongDigits.length === 2 && strongDigits.every(item => item.trend === "GAINING");
-      const digitDistribution = counts.map((count, value) => {
+      const digitDistribution = strategy === "EVEN_ODD" ? counts.map((count, value) => {
         const previousCount = previous50.filter(item => item === value).length;
         const latestCount = latest50.filter(item => item === value).length;
         const previousPct = previous50.length ? previousCount / previous50.length * 100 : null;
@@ -173,7 +174,7 @@ export class OpportunityObserver {
           latest_50_pct: latestPct === null ? null : Number(latestPct.toFixed(3)),
           change_pp: previousPct === null || latestPct === null ? null : Number((latestPct - previousPct).toFixed(3)),
         };
-      });
+      }) : null;
       return {
         windows,
         green_blue: {
@@ -181,10 +182,12 @@ export class OpportunityObserver {
           blue: strongDigits[1] ?? null,
           status: bothGaining && bothSameSide ? "STRONG_SAME_SIDE" : bothGaining ? "CONFLICT" : "MIXED",
         },
-        digit_distribution: digitDistribution,
-        parity_sequence_last_64: paritySequence(values.slice(-64)),
-        parity_sequence_last_200: paritySequence(values.slice(-200)),
-        parity_sequence_last_1000: paritySequence(values.slice(-1_000)),
+        ...(strategy === "EVEN_ODD" ? {
+          digit_distribution: digitDistribution,
+          parity_sequence_last_64: paritySequence(values.slice(-64)),
+          parity_sequence_last_200: paritySequence(values.slice(-200)),
+          parity_sequence_last_1000: paritySequence(values.slice(-1_000)),
+        } : {}),
       };
     };
 
