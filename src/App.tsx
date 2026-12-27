@@ -1128,7 +1128,7 @@ function App() {
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
     const settings = executionSettingsRef.current;
-    const sessionMode = accountTypeRef.current === "real" ? "real_trading" : accountTypeRef.current === "demo" ? "demo_trading" : "analysis";
+    const sessionMode = tradingStatusRef.current !== "CONNECTED" ? "analysis" : (accountTypeRef.current ?? "").toLowerCase().includes("real") ? "real_trading" : "demo_trading";
     void recorderRef.current?.startSession({
       marketSymbol: market,
       sessionMode,
