@@ -251,15 +251,28 @@ function App() {
           const operationId = typeof payload.operation_id === "string" ? payload.operation_id : "";
           const prior = operationId ? (executionResearchRef.current.get(operationId) ?? {}) : {};
           const next = { ...prior };
-          if (eventType === "proposal_request_sent") next.proposal_sent_at = payload.sent_at ?? null;
+          const stageSnapshot = researchMarketSnapshot(marketRef.current);
+          if (eventType === "proposal_request_sent") {
+            next.proposal_sent_at = payload.sent_at ?? null;
+            next.proposal_sent_snapshot = stageSnapshot;
+          }
           if (eventType === "proposal_response_received") {
             next.proposal_received_at = payload.received_at ?? null;
             next.proposal_latency_ms = payload.latency_ms ?? null;
+            next.proposal_received_snapshot = stageSnapshot;
+            next.proposal_quote = {
+              ask_price: payload.ask_price ?? null, payout: payload.payout ?? null,
+              contract_type: payload.contract_type ?? null, barrier: payload.barrier ?? null,
+            };
           }
-          if (eventType === "buy_request_sent") next.buy_sent_at = payload.sent_at ?? null;
+          if (eventType === "buy_request_sent") {
+            next.buy_sent_at = payload.sent_at ?? null;
+            next.buy_sent_snapshot = stageSnapshot;
+          }
           if (eventType === "buy_response_received") {
             next.buy_acknowledged_at = payload.received_at ?? null;
             next.buy_latency_ms = payload.latency_ms ?? null;
+            next.buy_acknowledged_snapshot = stageSnapshot;
           }
           if (eventType.endsWith("_request_failed")) next.last_request_failure = {
             request_type: payload.request_type ?? null, failed_at: payload.failed_at ?? null,
@@ -272,7 +285,7 @@ function App() {
           const enriched = {
             ...payload, source: "normal_run",
             lifecycle_timing: next,
-            market_snapshot: researchMarketSnapshot(marketRef.current),
+            market_snapshot: stageSnapshot,
           };
           recorderRef.current?.recordEvent("execution_" + eventType, enriched);
         }
