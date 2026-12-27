@@ -7,6 +7,8 @@ import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide,
 import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum, assessEntryMomentumFloor, ENTRY_MOMENTUM_WINDOWS } from "./core/digit-strategies";
 import { getInitialParityLeader, getParityMomentum } from "./core/even-odd-intelligence";
 import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-markets";
+import { RunResearchRecorder } from "./core/run-recorder";
+import { supabase } from "./lib/supabase";
 
 const LIVE_EXECUTION_VERIFIED = true;
 
@@ -89,6 +91,8 @@ function App() {
   const [marketsLoading, setMarketsLoading] = useState(true);
   const [marketDiscoveryError, setMarketDiscoveryError] = useState("");
   const [market, setMarket] = useState("");
+  const marketRef = useRef(market);
+  marketRef.current = market;
   const [windowSize, setWindowSize] = useState(1_000);
   const [windowSizeInput, setWindowSizeInput] = useState("1000");
   const [lastQuote, setLastQuote] = useState("—");
@@ -113,6 +117,7 @@ function App() {
   const [accountNotice, setAccountNotice] = useState("");
   const [tradingStatus, setTradingStatus] = useState<TradingStatus>("DISCONNECTED");
   const tradingStatusRef = useRef<TradingStatus>("DISCONNECTED");
+  const accountTypeRef = useRef<string | null>(null);
   const [accountBalance, setAccountBalance] = useState<{ value: number; currency: string } | null>(null);
   const tradingRef = useRef<DerivTradingClient | null>(null);
   const evenOddDirectionLockRef = useRef<DigitSide | null>(null);
@@ -138,9 +143,13 @@ function App() {
   const [journal, setJournal] = useState<JournalEntry[]>([]);
   const [decisionEvents, setDecisionEvents] = useState<DecisionEvent[]>([]);
   const decisionEventIdRef = useRef(0);
+  const recorderRef = useRef<RunResearchRecorder | null>(null);
   const recordDecision = (event: Omit<DecisionEvent, "id" | "time">) => {
     const item: DecisionEvent = { ...event, id: ++decisionEventIdRef.current, time: Date.now() };
     setDecisionEvents(previous => [item, ...previous].slice(0, 150));
+    if (runningRef.current && !swiEnabledRef.current) {
+      recorderRef.current?.recordEvent("decision", { title: item.title, detail: item.detail, status: item.status, metrics: item.metrics });
+    }
   };
   const clientRef = useRef<DerivTickClient | null>(null);
   const runtimesRef = useRef(new Map<string, Runtime>());
@@ -154,6 +163,15 @@ function App() {
     return runtime;
   };
   useEffect(() => {
+    const recorder = new RunResearchRecorder(supabase, message => setAccountNotice(message));
+    recorderRef.current = recorder;
+    return () => {
+      void recorder.finishSession("stopped").finally(() => { void recorder.close(); });
+      recorderRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     const client = new DerivTradingClient({
       onStatus: (status, message) => {
         tradingStatusRef.current = status;
@@ -164,6 +182,18 @@ function App() {
       onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source }) => {
         if (source === "MANUAL") manualContractIdsRef.current.add(contractId);
         if (source === "SWI") swiContractIdsRef.current.add(contractId);
+        if (source === "AUTO") {
+          recorderRef.current?.recordTradePurchase({
+            contractId,
+            marketSymbol: marketRef.current,
+            contractType,
+            direction: side,
+            stake: Number(buyPrice ?? executionSettingsRef.current.stake),
+            currency: null,
+            details: { barrier: barrier ?? null, source: "normal_run", execution_mode: executionModeRef.current },
+          });
+          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, source: "normal_run" });
+        }
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
         setTradeRecords(previous => [{ contractId, side, contractType, barrier, stake: stakeValue, status: "OPEN" as const }, ...previous].slice(0, 100));
@@ -182,6 +212,16 @@ function App() {
         const isSwiContract = swiContractIdsRef.current.has(contractId);
         if (isManualContract) manualContractIdsRef.current.delete(contractId);
         if (isSwiContract) swiContractIdsRef.current.delete(contractId);
+        if (!isManualContract && !isSwiContract) {
+          void recorderRef.current?.recordTradeSettlement({
+            contractId,
+            status: won ? "won" : "lost",
+            payout: Number.isFinite(payout) ? payout : 0,
+            profitLoss: Number.isFinite(profit) ? profit : 0,
+            details: { contract_id: contractId, profit, payout },
+          });
+          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, status: won ? "won" : "lost", payout, profit_loss: profit });
+        }
         if (!isManualContract && !isSwiContract) runProfitRef.current += Number.isFinite(profit) ? profit : 0;
         const settings = executionSettingsRef.current;
         const reachedTarget = !isManualContract && !isSwiContract && settings.profitTarget > 0 && runProfitRef.current >= settings.profitTarget;
@@ -202,6 +242,7 @@ function App() {
             detail: { paused: false, running: false, purchasesAllowed: false },
           }));
           setAccountNotice(reachedTarget ? "Profit target reached · Run stopped." : "Loss limit reached · Run stopped.");
+          void recorderRef.current?.finishSession("completed");
         } else {
           setAccountNotice("Contract settled · " + (won ? "Won" : "Lost") + " · " + (profit >= 0 ? "+" : "") + profit.toFixed(2));
         }
@@ -214,6 +255,7 @@ function App() {
     const handleAccountSession = (event: Event) => {
       const detail = (event as CustomEvent<{ token: string; accountId: string; currency: string; accountType: string }>).detail;
       if (!detail?.token || !detail.accountId) return;
+      accountTypeRef.current = detail.accountType;
       setAccountNotice("Connecting your selected Deriv account...");
       setAccountBalance(null);
       void client.connect(detail.token, { accountId: detail.accountId, currency: detail.currency, accountType: detail.accountType })
@@ -223,6 +265,7 @@ function App() {
       stopSwi();
       setAutoRunEnabled(false);
       client.disconnect();
+      accountTypeRef.current = null;
       setAccountBalance(null);
       tradingStatusRef.current = "DISCONNECTED";
       setTradingStatus("DISCONNECTED");
@@ -1005,6 +1048,14 @@ function App() {
         setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
         setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
         runtime.window.pushDigit(digit);
+        if (runningRef.current && !swiEnabledRef.current) {
+          recorderRef.current?.recordTick({
+            marketSymbol: marketRef.current,
+            ticks: [{ digit, quote: String(tick.quote), observedAt: new Date().toISOString() }],
+            windowDigits: [],
+            windowSnapshot: {},
+          });
+        }
         digitComparisonHistoryRef.current.push(digit);
         if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
         lastDigitRef.current = digit;
@@ -1077,6 +1128,13 @@ function App() {
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
     const settings = executionSettingsRef.current;
+    const sessionMode = tradingStatusRef.current !== "CONNECTED" ? "analysis" : (accountTypeRef.current ?? "").toLowerCase().includes("real") ? "real_trading" : "demo_trading";
+    void recorderRef.current?.startSession({
+      marketSymbol: market,
+      sessionMode,
+      settingsSnapshot: { ...settings, executionMode: executionModeRef.current, derivAccountType: accountTypeRef.current, tradingConnected: tradingStatusRef.current === "CONNECTED", startedAt: new Date().toISOString() },
+      initialDigits: [...runtime.window.values],
+    });
     if (settings.tradeType === "Digits" && settings.digitContract === "Over / Under") {
       if (settings.contractSide === "Over 4") overUnderDirectionLockRef.current = "OVER_4";
       else if (settings.contractSide === "Under 5") overUnderDirectionLockRef.current = "UNDER_5";
@@ -1102,8 +1160,14 @@ function App() {
       void prepareDigitComparisonRun();
     }
   };
-  const pauseFeed = () => updatePurchaseControl(true, true);
-  const resumeFeed = () => updatePurchaseControl(false, true);
+  const pauseFeed = () => {
+    updatePurchaseControl(true, true);
+    void recorderRef.current?.setStatus("paused");
+  };
+  const resumeFeed = () => {
+    updatePurchaseControl(false, true);
+    void recorderRef.current?.setStatus("running");
+  };
   // Stop ends the run and prevents new entry signals. Requests already in progress may still complete; confirmed contracts are not closed. Public market data remains connected.
   const stopFeed = () => {
     stopSwi();
@@ -1111,6 +1175,7 @@ function App() {
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
     updatePurchaseControl(false, false);
+    void recorderRef.current?.finishSession("stopped");
   };
   useEffect(() => {
     if (feedWantedRef.current) {
@@ -1119,6 +1184,7 @@ function App() {
   }, [market, windowSize]);
   const changeMarket = (symbol: string) => {
     if (symbol === market) return;
+    if (runningRef.current && !swiEnabledRef.current) recorderRef.current?.recordEvent("market_changed", { from: market, to: symbol });
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
     evenOddDirectionLockRef.current = null;
