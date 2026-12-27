@@ -5,7 +5,7 @@ type ResearchEvent = { event_type: string; event_at: string; session_id: string;
 type CandidateRow = {
   id: string; time: string; market: string; strategy: string; direction: string; trigger: number;
   streak: number; simulated: string; actualBuys: number; actualSettled: number; actualWins: number; actualLosses: number;
-  actualProfit: number; reason: string; botSignal: boolean | null; momentum: string; momentumRate: number | null;
+  actualProfit: number; reason: string; botSignal: boolean | null; liveBranch: string; momentum: string; momentumRate: number | null;
   acceleration: number | null; tickIntervalMs: number | null; trend: string; greenBlue: string; sampleReady: boolean;
 };
 type Props = { client: SupabaseClient | null };
@@ -91,7 +91,7 @@ export default function StrategyBuilder({ client }: Props) {
           id: String(p.candidate_id), time: event.event_at, market: String(p.market_symbol ?? "—"),
           strategy: String(p.strategy ?? "—"), direction: String(p.direction ?? "—"), trigger: Number(p.trigger_count ?? 0),
           streak: Number(p.opposite_streak_length ?? 0), simulated: "PENDING", actualBuys: 0, actualSettled: 0,
-          actualWins: 0, actualLosses: 0, actualProfit: 0, reason: "Awaiting bot evaluation", botSignal: null,
+          actualWins: 0, actualLosses: 0, actualProfit: 0, reason: "Awaiting bot evaluation", botSignal: null, liveBranch: String(p.live_settings?.digit_contract ?? "—"),
           momentum, momentumRate: typeof w20.rate_pp_per_tick === "number" ? w20.rate_pp_per_tick : null,
           acceleration: typeof w20.acceleration_pp_per_tick2 === "number" ? w20.acceleration_pp_per_tick2 : null,
           tickIntervalMs: typeof snapshot.tick_interval_ms === "number" ? snapshot.tick_interval_ms : null,
@@ -102,6 +102,7 @@ export default function StrategyBuilder({ client }: Props) {
         const row = byId.get(String(p.candidate_id));
         if (row) {
           row.botSignal = Boolean(p.bot_signal_detected);
+          row.liveBranch = String(p.live_digit_contract ?? row.liveBranch);
           row.reason = String(p.reason_detail ?? p.reason_title ?? p.reason_code ?? (p.bot_signal_detected ? "Signal detected" : "No buy signal"));
         }
       } else if (event.event_type === "opportunity_outcome" && p.candidate_id) {
@@ -211,7 +212,7 @@ export default function StrategyBuilder({ client }: Props) {
     </tbody></table></div>
     <div className="strategy-section-head"><div><span>OPPORTUNITY AUDIT</span><h2>Actual buys, skipped entries and outcomes</h2></div><label className="strategy-filter">BRANCH<select value={filter} onChange={event => setFilter(event.target.value)}><option value="ALL">All branches</option><option value="EVEN_ODD">Even / Odd</option><option value="OVER_UNDER">Over / Under</option></select></label></div>
     <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Time</th><th>Market</th><th>Branch / side</th><th>Trigger</th><th>Market streak</th><th>1K baseline</th><th>Tick interval</th><th>20T momentum</th><th>20T rate (pp/tick)</th><th>20T acceleration</th><th>Bot decision</th><th>Missed result</th><th>Actual W/L</th><th>Actual P/L</th></tr></thead><tbody>
-      {filtered.slice(0, 100).map(row => <tr key={row.id}><td>{new Date(row.time).toLocaleString()}</td><td>{row.market}</td><td>{row.strategy.replace("_", " ")} · {row.direction}</td><td>{row.trigger}</td><td>{row.streak}</td><td>{row.sampleReady ? "READY" : "COLLECTING"}</td><td>{row.tickIntervalMs === null ? "—" : num(row.tickIntervalMs, 0) + " ms"}</td><td>{row.momentum}</td><td>{num(row.momentumRate, 4)}</td><td>{num(row.acceleration, 4)}</td><td title={row.reason} className={row.actualBuys ? "positive" : row.botSignal ? "muted" : "negative"}>{row.actualBuys ? "BOUGHT" : row.botSignal ? "SIGNAL · NO BUY" : "MISSED / SKIPPED"}</td><td className={row.simulated === "WIN" ? "positive" : row.simulated === "LOSS" ? "negative" : "muted"}>{row.simulated}</td><td>{row.actualWins} / {row.actualLosses} ({row.actualSettled} settled)</td><td className={row.actualProfit >= 0 ? "positive" : "negative"}>{(row.actualProfit >= 0 ? "+" : "") + num(row.actualProfit)}</td></tr>)}
+      {filtered.slice(0, 100).map(row => <tr key={row.id}><td>{new Date(row.time).toLocaleString()}</td><td>{row.market}</td><td>{row.strategy.replace("_", " ")} · {row.direction}</td><td>{row.trigger}</td><td>{row.streak}</td><td>{row.sampleReady ? "READY" : "COLLECTING"}</td><td>{row.tickIntervalMs === null ? "—" : num(row.tickIntervalMs, 0) + " ms"}</td><td>{row.momentum}</td><td>{num(row.momentumRate, 4)}</td><td>{num(row.acceleration, 4)}</td><td title={row.reason} className={row.actualBuys ? "positive" : row.botSignal ? "muted" : "negative"}>{row.actualBuys ? "BOUGHT" : row.liveBranch !== (row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under") ? "NOT ACTIVE BRANCH" : row.botSignal ? "SIGNAL · NO BUY" : "MISSED / SKIPPED"}</td><td className={row.simulated === "WIN" ? "positive" : row.simulated === "LOSS" ? "negative" : "muted"}>{row.simulated}</td><td>{row.actualWins} / {row.actualLosses} ({row.actualSettled} settled)</td><td className={row.actualProfit >= 0 ? "positive" : "negative"}>{(row.actualProfit >= 0 ? "+" : "") + num(row.actualProfit)}</td></tr>)}
       {!filtered.length && <tr><td colSpan={14} className="strategy-empty">{loading ? "Loading opportunities…" : "No matching opportunities yet."}</td></tr>}
     </tbody></table></div>
     <p className="strategy-footnote">The simulated result is the first market tick after the return touch, not a Deriv contract fill or guaranteed payout. 2/3/4 trigger samples can overlap when one opposite streak reaches several trigger lengths, so they are not independent samples. Actual P/L only includes confirmed and settled contracts linked to a signal. Old sessions recorded before the opportunity observer are not retroactively counted. Condition groups are shown only after 30 completed simulated outcomes and ranked by the 95% Wilson lower bound; they remain exploratory, not a proven strategy.</p>
