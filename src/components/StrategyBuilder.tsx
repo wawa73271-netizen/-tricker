@@ -36,7 +36,7 @@ const contextOf = (event?: LifeEvent) => event?.payload?.market_context && typeo
 const liveEligible = (row: Candidate) => row.liveBranch.toLowerCase() === "even / odd" &&
   (row.liveSide.toLowerCase() === "both" || row.liveSide.toUpperCase() === row.direction);
 const avg = (values: number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-const contextFromTicks = (ticks: Tick[], at: string): Record<string, any> | null => {
+const contextFromTicks = (ticks: Tick[], at: string, marketSymbol?: string): Record<string, any> | null => {
   if (!ticks.length) return null;
   const target = Date.parse(at);
   if (!Number.isFinite(target)) return null;
@@ -96,7 +96,9 @@ const contextFromTicks = (ticks: Tick[], at: string): Record<string, any> | null
   const interval = Number.isFinite(previousAt) && Number.isFinite(currentAt) ? currentAt - previousAt : null;
   return {
     strategy: "EVEN_ODD",
+    market_symbol: marketSymbol ?? null,
     observed_at: current.observedAt ?? at,
+    snapshot_age_ms: Number.isFinite(currentAt) ? Math.max(0, target - currentAt) : null,
     tick_sequence: current.tick_sequence ?? null,
     latest_digit: current.digit,
     latest_quote: current.quote ?? null,
@@ -284,11 +286,11 @@ export default function StrategyBuilder({ client }: Props) {
       const ticks = tickMap.get(row.sessionId) ?? [];
       row.life = row.life.map(event => {
         if (contextOf(event)) return event;
-        const reconstructed = contextFromTicks(ticks, event.event_at);
+        const reconstructed = contextFromTicks(ticks, event.event_at, row.market);
         return reconstructed ? { ...event, payload: { ...event.payload, market_context: reconstructed } } : event;
       });
       row.signalContext = contextOf(row.life.find(event => event.event_type === "signal_detected")) ??
-        contextFromTicks(ticks, row.time);
+        contextFromTicks(ticks, row.time, row.market);
       if (row.actualBuys === 0 && liveEligible(row)) {
         for (const operation of row.operations) {
           const quoteEvent = operation.events.find(event => event.event_type === "execution_proposal_response_received");
@@ -437,6 +439,7 @@ export default function StrategyBuilder({ client }: Props) {
       });
       const rates = contexts.map(context => Number(context.tick_rate_per_second)).filter(Number.isFinite);
       const concentration = contexts.map(context => Number(context.top_two_digit_share_pct)).filter(Number.isFinite);
+      const snapshotAges = contexts.map(context => Number(context.snapshot_age_ms)).filter(Number.isFinite);
       const statuses = ["STRONG_SAME_SIDE", "CONFLICT", "MIXED", "UNKNOWN"].map(status => ({
         status,
         count: contexts.filter(context => String(context.green_blue?.status ?? "UNKNOWN") === status).length,
@@ -451,7 +454,7 @@ export default function StrategyBuilder({ client }: Props) {
         }
       });
       const topPair = [...pairs.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
-      return { phase, samples: contexts.length, averageTickRate: avg(rates), averageTopTwoShare: avg(concentration), statuses, topPair };
+      return { phase, samples: contexts.length, averageTickRate: avg(rates), averageTopTwoShare: avg(concentration), averageSnapshotAgeMs: avg(snapshotAges), statuses, topPair };
     });
   }, [operations]);
 
@@ -614,8 +617,8 @@ export default function StrategyBuilder({ client }: Props) {
     <div className="strategy-table-wrap"><table className="strategy-table strategy-wide"><thead><tr><th>Window</th><th>Stage</th><th>Selected side avg %</th><th>Opposite side avg %</th><th>Selected rate pp/tick</th><th>Opposite rate pp/tick</th><th>Selected acceleration pp/tick²</th><th>Opposite acceleration pp/tick²</th><th>Samples</th></tr></thead><tbody>
       {phaseMetrics.flatMap(metric => metric.phases.map(phase => <tr key={metric.size + phase.phase}><td>{metric.size.toLocaleString()} ticks</td><td>{phase.phase}</td><td>{n(phase.selected, 2)}%</td><td>{n(phase.opposite, 2)}%</td><td className={phase.selectedRate !== null && phase.selectedRate > 0 ? "positive" : phase.selectedRate !== null && phase.selectedRate < 0 ? "negative" : ""}>{trendLabel(phase.selectedRate)} · {n(phase.selectedRate, 4)}</td><td className={phase.oppositeRate !== null && phase.oppositeRate > 0 ? "positive" : phase.oppositeRate !== null && phase.oppositeRate < 0 ? "negative" : ""}>{trendLabel(phase.oppositeRate)} · {n(phase.oppositeRate, 4)}</td><td>{n(phase.selectedAcceleration, 5)}</td><td>{n(phase.oppositeAcceleration, 5)}</td><td>{phase.samples}</td></tr>))}
     </tbody></table></div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Lifecycle stage</th><th>Context snapshots</th><th>Average tick speed / sec</th><th>Average top-two digit concentration</th><th>Most common Green / Blue pair</th><th>Green / Blue status counts</th></tr></thead><tbody>
-      {phaseIndicators.map(item => <tr key={item.phase}><td>{item.phase}</td><td>{item.samples}</td><td>{n(item.averageTickRate, 3)}</td><td>{n(item.averageTopTwoShare, 1)}%</td><td>{item.topPair}</td><td>{item.statuses.filter(status => status.count > 0).map(status => status.status + " " + status.count).join(" · ") || "—"}</td></tr>)}
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Lifecycle stage</th><th>Context snapshots</th><th>Average tick speed / sec</th><th>Average top-two digit concentration</th><th>Average snapshot age</th><th>Most common Green / Blue pair</th><th>Green / Blue status counts</th></tr></thead><tbody>
+      {phaseIndicators.map(item => <tr key={item.phase}><td>{item.phase}</td><td>{item.samples}</td><td>{n(item.averageTickRate, 3)}</td><td>{n(item.averageTopTwoShare, 1)}%</td><td>{n(item.averageSnapshotAgeMs, 0)} ms</td><td>{item.topPair}</td><td>{item.statuses.filter(status => status.count > 0).map(status => status.status + " " + status.count).join(" · ") || "—"}</td></tr>)}
     </tbody></table></div>
     <div className="strategy-delta-strip">
       {phaseMetrics.filter(metric => [20, 50, 200, 1_000].includes(metric.size)).map(metric => <article key={metric.size}><span>{metric.size.toLocaleString()}-tick window · percentage-point movement</span>
