@@ -87,13 +87,13 @@ export type MomentumFloorAssessment = {
  * Check the selected contract side against every displayed rolling momentum
  * window. A purchase is eligible only when the 1,000-tick baseline and all six
  * rolling windows are available and every selected-side share is at least the
- * configured 42% floor.
- * Exactly 42% passes; any value below 42% fails.
+ * strategy-specific floor. Even/Odd defaults to 40%; Over/Under defaults to 42%.
+ * Exactly the configured floor passes; any value below it fails.
  */
 export function assessEntryMomentumFloor(
   values: readonly number[],
   side: DigitSide | OverUnderSide,
-  minimumPercent = 42,
+  minimumPercent = side === "EVEN" || side === "ODD" ? 40 : 42,
 ): MomentumFloorAssessment {
   const unavailableWindows: number[] = [];
   const failures: Array<{ window: number; percent: number }> = [];
