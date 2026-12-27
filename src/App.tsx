@@ -249,7 +249,6 @@ function App() {
       sample_size: values.length, sample_ready_1000: values.length >= 1_000,
       parity_sequence_last_64: parity(values.slice(-64)),
       parity_sequence_last_200: parity(values.slice(-200)),
-      parity_sequence_last_1000: parity(values.slice(-1_000)),
       windows,
       green_blue: { green:greenBlue[0] ?? null, blue:greenBlue[1] ?? null, status:greenBlueStatus },
       strong_digit_counts_1000: ranked.slice(0,2),
@@ -439,7 +438,7 @@ function App() {
               current_spot: contract.current_spot ?? null,
               market_snapshot: researchMarketSnapshot(operationMarket),
             });
-            if (timeline.length > 100) timeline.shift();
+            if (timeline.length > 25) timeline.shift();
             contractResearchTimelineRef.current.set(operationId, timeline);
             if (contractResearchTimelineRef.current.size > 1_000) {
               contractResearchTimelineRef.current.delete(contractResearchTimelineRef.current.keys().next().value as string);
@@ -1503,11 +1502,11 @@ function App() {
             const reasonCode = signalDetected ? "signal_detected" : pausedRef.current ? "run_paused" : !appliesToCandidate ? "not_selected_by_live_entry_evaluator" : decision ? decision.status.toLowerCase() : !feedHealthyRef.current ? "feed_not_ready" : "no_live_signal";
             const decisionMetrics = decision?.metrics ?? [];
             const parsedWindowReadings = decisionMetrics.flatMap(metric => {
-              const match = metric.match(/^(\\d+)\\s*ticks?:\\s*([0-9]+(?:\\.[0-9]+)?)%$/i);
+              const match = metric.match(/^(\d+)\s*ticks?:\s*([0-9]+(?:\.[0-9]+)?)%$/i);
               return match ? [{ window: Number(match[1]), selected_pct: Number(match[2]) }] : [];
             });
-            const thresholdMetric = decisionMetrics.find(metric => /required: at least ([0-9]+(?:\\.[0-9]+)?)%/i.test(metric));
-            const thresholdMatch = thresholdMetric?.match(/required: at least ([0-9]+(?:\\.[0-9]+)?)%/i);
+            const thresholdMetric = decisionMetrics.find(metric => /required: at least ([0-9]+(?:\.[0-9]+)?)%/i.test(metric));
+            const thresholdMatch = thresholdMetric?.match(/required: at least ([0-9]+(?:\.[0-9]+)?)%/i);
             recorderRef.current?.recordEvent("opportunity_evaluated", {
               candidate_id: candidate.candidate_id,
               candidate_tick_sequence: candidate.tick_sequence,
