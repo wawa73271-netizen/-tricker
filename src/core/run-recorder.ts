@@ -33,14 +33,20 @@ export class RunResearchRecorder {
   private preSessionEvents: Array<{ eventType: string; payload: Record<string, unknown>; eventAt: string }> = [];
   private operationSessions = new Map<string, { sessionId: string; userId: string }>();
   private operationSignals = new Map<string, string>();
-  private tradeWrites = new Map<number, { sessionId: string; userId: string; signalId: string | null; write: Promise<void> }>();
+  private tradeWrites = new Map<number, { sessionId: string; userId: string; signalId: string | null; write: Promise<void>; details: Record<string, unknown> }>();
   private sessionActive = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private flushing = false;
   private closed = false;
   private closing = false;
-  private droppedCount = 0;
+  private sequenceGapCount = 0;
+  private lastTickSequence = 0;
+  private acknowledgedTickCount = 0;
+  private observedTickCount = 0;
+  private databaseWriteErrors = 0;
+  private lastSavedAt: string | null = null;
+  private recentSettlements: Array<Record<string, unknown>> = [];
 
   constructor(client: SupabaseClient | null, notice: RecorderNotice = () => undefined) {
     this.client = client;
@@ -80,6 +86,13 @@ export class RunResearchRecorder {
     this.tickBuffer = [];
     this.rollingDigits = (input.initialDigits ?? []).slice(-1_000);
     this.totalTickCount = this.rollingDigits.length;
+    this.lastTickSequence = this.rollingDigits.length;
+    this.sequenceGapCount = 0;
+    this.acknowledgedTickCount = 0;
+    this.observedTickCount = 0;
+    this.databaseWriteErrors = 0;
+    this.lastSavedAt = null;
+    this.recentSettlements = [];
     this.lastSnapshotTickCount = 0;
     this.previousWindowStats = {};
     this.previousTickAt = 0;
@@ -124,7 +137,7 @@ export class RunResearchRecorder {
     for (const event of earlyEvents) this.recordEvent(event.eventType, event.payload, event.eventAt);
     this.notice("Research recording active · Run session saved.");
     const batchInput: RecorderSnapshot = { marketSymbol: this.marketSymbol, ticks: [], windowDigits: [], windowSnapshot: {}, baseline: true };
-    if (this.rollingDigits.length) this.queueObservation(batchInput, true);
+    if (this.rollingDigits.length) this.queueObservation(batchInput, true, false);
     batchInput.baseline = false;
     while (this.tickBuffer.length >= 25) this.queueObservation(batchInput);
     if (this.tickBuffer.length) this.scheduleFlush();
@@ -134,29 +147,44 @@ export class RunResearchRecorder {
     if ((!this.sessionId && !this.starting) || (!this.sessionActive && !this.starting) || this.closed) return;
     const latest = input.ticks[input.ticks.length - 1];
     if (latest) {
+      const sequence = Number(latest.tick_sequence);
+      if (Number.isFinite(sequence) && sequence > 0) {
+        if (this.lastTickSequence > 0 && sequence !== this.lastTickSequence + 1) {
+          this.sequenceGapCount += 1;
+          this.recordEvent("tick_sequence_gap", {
+            expected_sequence: this.lastTickSequence + 1,
+            received_sequence: sequence,
+            gap_size: Math.max(0, sequence - this.lastTickSequence - 1),
+            out_of_order: sequence <= this.lastTickSequence,
+            observed_at: latest.observedAt,
+            market_symbol: input.marketSymbol || this.marketSymbol,
+          }, latest.observedAt);
+        }
+        this.lastTickSequence = Math.max(this.lastTickSequence, sequence);
+      }
+      this.observedTickCount += 1;
       this.tickBuffer.push(latest);
-      if (this.tickBuffer.length > 10_000) { this.tickBuffer.shift(); this.droppedCount += 1; }
       this.rollingDigits.push(latest.digit);
       if (this.rollingDigits.length > 1_000) this.rollingDigits.shift();
       this.totalTickCount += 1;
     }
+    // Snapshot exactly at each 25-tick boundary so the stored window percentages
+    // represent that point in the market, rather than a later flush-time state.
+    if (this.tickBuffer.length >= 25 && this.sessionId) this.queueObservation(input);
     if (!this.flushTimer) {
-      const flushDelay = this.tickBuffer.length >= 25 ? 0 : 2_000;
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
         if (this.sessionId) {
-          while (this.tickBuffer.length) {
-            this.queueObservation(input);
-          }
+          while (this.tickBuffer.length) this.queueObservation(input);
           void this.flush();
         }
-      }, flushDelay);
+      }, 2_000);
     }
   }
 
-  private queueObservation(input: RecorderSnapshot, allowEmpty = false): void {
+  private queueObservation(input: RecorderSnapshot, allowEmpty = false, includeTicks = true): void {
     if (!this.sessionId || !this.userId || (!this.tickBuffer.length && !allowEmpty)) return;
-    const ticks = this.tickBuffer.splice(0, 25);
+    const ticks = includeTicks ? this.tickBuffer.splice(0, 25) : [];
     const digits = this.rollingDigits.slice(-1_000);
     const counts = Array(10).fill(0) as number[];
     for (const digit of digits) if (Number.isInteger(digit) && digit >= 0 && digit <= 9) counts[digit] += 1;
@@ -227,8 +255,30 @@ export class RunResearchRecorder {
       under_5_count: under,
       over_4_count: digits.length - under,
       extra: {
-        recorder_version: 2,
+        recorder_version: 3,
         tick_batch: ticks,
+        tick_batch_count: ticks.length,
+        first_tick_sequence: ticks.length ? ticks[0].tick_sequence ?? null : null,
+        last_tick_sequence: ticks.length ? ticks[ticks.length - 1].tick_sequence ?? null : null,
+        first_tick_at: ticks.length ? ticks[0].observedAt : null,
+        last_tick_at: ticks.length ? ticks[ticks.length - 1].observedAt : null,
+        active_contracts: Array.from(this.tradeWrites.entries()).map(([contractId, trade]) => ({
+          contract_id: contractId, signal_id: trade.signalId,
+          direction: trade.details.direction ?? null,
+          contract_type: trade.details.contract_type ?? null,
+          purchased_at: trade.details.purchased_at ?? null,
+        })),
+        recently_settled_contracts: this.recentSettlements.map(item => ({
+          ...item,
+          ticks_since_settlement: Math.max(0, this.lastTickSequence - Number(item.settled_tick_sequence ?? this.lastTickSequence)),
+        })).filter(item => Number(item.ticks_since_settlement) <= 50),
+        recording_health: {
+          observed_tick_count: this.observedTickCount,
+          acknowledged_tick_count: this.acknowledgedTickCount,
+          pending_tick_count: Math.max(0, this.observedTickCount - this.acknowledgedTickCount),
+          database_write_errors: this.databaseWriteErrors,
+          last_saved_at: this.lastSavedAt,
+        },
         ...(input.baseline ? { initial_baseline: true, baseline_digits: digits } : {}),
         total_ticks_seen: this.totalTickCount,
         intelligence_windows: intelligenceWindows,
@@ -237,10 +287,6 @@ export class RunResearchRecorder {
         latest_inter_tick_seconds: interTickSeconds === null ? null : Number(interTickSeconds.toFixed(4)),
       },
     });
-    if (this.observationQueue.length > 1_000) {
-      this.observationQueue.shift();
-      this.droppedCount += ticks.length;
-    }
     this.scheduleFlush();
   }
 
@@ -255,7 +301,7 @@ export class RunResearchRecorder {
     const linkedSignalId = suppliedSignalId ?? (operationId ? this.operationSignals.get(operationId) ?? null : null);
     const linkedPayload = linkedSignalId && !suppliedSignalId ? { ...payload, signal_id: linkedSignalId } : payload;
     let target = operationId ? this.operationSessions.get(operationId) : undefined;
-    if (!target && this.sessionId && this.userId && this.sessionActive) {
+    if (!target && this.sessionId && this.userId) {
       target = { sessionId: this.sessionId, userId: this.userId };
       if (operationId) {
         this.operationSessions.set(operationId, target);
@@ -265,7 +311,7 @@ export class RunResearchRecorder {
     if (!target) {
       if (this.starting) {
         this.preSessionEvents.push({ eventType, payload, eventAt });
-        if (this.preSessionEvents.length > 2_000) this.preSessionEvents.shift();
+  
       }
       return;
     }
@@ -276,10 +322,6 @@ export class RunResearchRecorder {
       event_at: eventAt,
       payload: linkedPayload,
     });
-    if (this.eventQueue.length > 2_000) {
-      this.eventQueue.shift();
-      this.droppedCount += 1;
-    }
     this.scheduleFlush();
   }
 
@@ -298,6 +340,7 @@ export class RunResearchRecorder {
     const userId = this.userId;
     const operationId = typeof input.details?.operation_id === "string" ? input.details.operation_id : null;
     const signalId = operationId ? this.operationSignals.get(operationId) ?? null : null;
+    const tradeDetails = { ...(input.details ?? {}), ...(signalId ? { signal_id: signalId } : {}), purchased_at: input.purchasedAt ?? new Date().toISOString() };
     const write = Promise.resolve(this.client.from("trades").insert({
       user_id: userId,
       session_id: sessionId,
@@ -309,13 +352,13 @@ export class RunResearchRecorder {
       currency: input.currency,
       status: "pending",
       purchased_at: input.purchasedAt ?? new Date().toISOString(),
-      details: { ...(input.details ?? {}), ...(signalId ? { signal_id: signalId } : {}) },
+      details: tradeDetails,
     })).then(({ error }) => {
       if (error) this.notice("Research trade recording failed · #" + input.contractId + " · " + error.message);
     }).catch((error: unknown) => {
       this.notice("Research trade recording failed · #" + input.contractId + " · " + this.message(error));
     });
-    this.tradeWrites.set(input.contractId, { sessionId, userId, signalId, write });
+    this.tradeWrites.set(input.contractId, { sessionId, userId, signalId, write, details: tradeDetails });
   }
 
   async recordTradeSettlement(input: {
@@ -334,11 +377,22 @@ export class RunResearchRecorder {
       payout: input.payout,
       profit_loss: input.profitLoss,
       settled_at: input.settledAt ?? new Date().toISOString(),
-      details: { ...(input.details ?? {}), ...(pending.signalId ? { signal_id: pending.signalId } : {}) },
+      details: { ...pending.details, ...(input.details ?? {}), ...(pending.signalId ? { signal_id: pending.signalId } : {}) },
     }).eq("user_id", pending.userId)
       .eq("session_id", pending.sessionId)
       .eq("deriv_contract_id", String(input.contractId));
-    if (error) this.notice("Research settlement recording failed · #" + input.contractId + " · " + error.message);
+    if (error) {
+      this.databaseWriteErrors += 1;
+      this.notice("Research settlement recording failed · #" + input.contractId + " · " + error.message);
+      return;
+    }
+    this.recentSettlements.push({
+      contract_id: input.contractId, signal_id: pending.signalId,
+      status: input.status, profit_loss: input.profitLoss,
+      settled_at: input.settledAt ?? new Date().toISOString(),
+      settled_tick_sequence: this.lastTickSequence,
+    });
+    if (this.recentSettlements.length > 100) this.recentSettlements.shift();
     this.tradeWrites.delete(input.contractId);
   }
 
@@ -361,6 +415,15 @@ export class RunResearchRecorder {
     while (this.tickBuffer.length) {
       this.queueObservation({ marketSymbol: this.marketSymbol, ticks: [], windowDigits: [], windowSnapshot: {} });
     }
+    await this.flush();
+    this.recordEvent("recording_finalized", {
+      observed_tick_count: this.observedTickCount,
+      acknowledged_tick_count: this.acknowledgedTickCount,
+      pending_tick_count: Math.max(0, this.observedTickCount - this.acknowledgedTickCount),
+      database_write_errors: this.databaseWriteErrors,
+      sequence_gaps_detected: this.sequenceGapCount,
+      last_saved_at: this.lastSavedAt,
+    });
     await this.flush();
     const { error } = await this.client.from("trading_sessions").update({
       status,
@@ -388,12 +451,19 @@ export class RunResearchRecorder {
         const batch = this.observationQueue.slice(0, 20);
         const { error } = await this.client.from("market_observations").insert(batch);
         if (error) throw error;
+        this.acknowledgedTickCount += batch.reduce((total, row) => {
+          const extra = row.extra as Record<string, unknown> | undefined;
+          const tickBatch = extra?.tick_batch;
+          return total + (Array.isArray(tickBatch) ? tickBatch.length : 0);
+        }, 0);
+        this.lastSavedAt = new Date().toISOString();
         this.observationQueue.splice(0, batch.length);
       }
       while (this.eventQueue.length) {
         const batch = this.eventQueue.slice(0, 50);
         const { error } = await this.client.from("run_events").insert(batch);
         if (error) throw error;
+        this.lastSavedAt = new Date().toISOString();
         this.eventQueue.splice(0, batch.length);
       }
       if (this.droppedCount) {
@@ -401,7 +471,8 @@ export class RunResearchRecorder {
         this.droppedCount = 0;
       }
     } catch (error) {
-      this.notice("Research recording delayed · " + this.message(error) + ". Pending data will be retried.");
+      this.databaseWriteErrors += 1;
+      this.notice("Research recording delayed · " + this.message(error) + ". Pending data remains queued and will be retried.");
       if (!this.retryTimer) {
         this.retryTimer = setTimeout(() => {
           this.retryTimer = null;
