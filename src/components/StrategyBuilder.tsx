@@ -10,7 +10,6 @@ type CandidateRow = {
 };
 type Props = { client: SupabaseClient | null };
 
-const EVENT_TYPES = ["opportunity_detected", "opportunity_evaluated", "opportunity_outcome", "signal_detected", "execution_buy_response_received", "execution_proposal_request_failed", "execution_buy_request_failed", "contract_settled"];
 const pct = (wins: number, total: number) => total ? (wins / total * 100).toFixed(1) + "%" : "—";
 const num = (value: unknown, digits = 2) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "—";
 const wilsonLower = (wins: number, total: number) => {
@@ -37,13 +36,11 @@ export default function StrategyBuilder({ client }: Props) {
       if (!client) throw new Error("Research database is not configured.");
       const collected: ResearchEvent[] = [];
       const pageSize = 1_000;
-      const maxRows = 10_000;
-      for (let offset = 0; offset < maxRows; offset += pageSize) {
-        const { data, error: queryError } = await client.from("run_events")
-          .select("event_type,event_at,session_id,payload")
-          .in("event_type", EVENT_TYPES)
-          .order("event_at", { ascending: false })
-          .range(offset, offset + pageSize - 1);
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error: queryError } = await client.rpc("get_shared_strategy_research_events", {
+          p_offset: offset,
+          p_limit: pageSize,
+        });
         if (queryError) throw queryError;
         const page = (data ?? []) as ResearchEvent[];
         collected.push(...page);
@@ -75,7 +72,6 @@ export default function StrategyBuilder({ client }: Props) {
     const byId = new Map<string, CandidateRow>();
     const signalToCandidate = new Map<string, string>();
     const operationToCandidate = new Map<string, string>();
-    const contractToCandidate = new Map<string, string>();
 
     const priority: Record<string, number> = {
       opportunity_detected: 0, opportunity_evaluated: 1, opportunity_outcome: 2,
@@ -116,11 +112,10 @@ export default function StrategyBuilder({ client }: Props) {
         if (row) row.simulated = String(p.outcome ?? "UNKNOWN");
       } else if (event.event_type === "signal_detected" && p.signal_id && p.opportunity_candidate_id) {
         signalToCandidate.set(String(p.signal_id), String(p.opportunity_candidate_id));
-      } else if (event.event_type === "execution_buy_response_received" && p.signal_id && p.operation_id && p.contract_id) {
+      } else if (event.event_type === "execution_buy_response_received" && p.signal_id && p.operation_id) {
         const candidateId = signalToCandidate.get(String(p.signal_id));
         if (candidateId) {
           operationToCandidate.set(String(p.operation_id), candidateId);
-          contractToCandidate.set(String(p.contract_id), candidateId);
           const row = byId.get(candidateId);
           if (row) row.actualBuys += 1;
         }
