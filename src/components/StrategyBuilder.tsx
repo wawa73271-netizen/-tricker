@@ -184,7 +184,28 @@ export default function StrategyBuilder({ client }: Props) {
       } else if ((event.event_type === "execution_proposal_request_failed" || event.event_type === "execution_buy_request_failed") && p.signal_id) {
         const candidateId = signalToCandidate.get(String(p.signal_id));
         const row = candidateId ? byId.get(candidateId) : undefined;
-        if (row) { row.reasonCode = event.event_type; row.reason = String(p.error ?? "Deriv request failed"); }
+        if (row) {
+          row.reasonCode = event.event_type;
+          row.reason = String(p.error ?? "Deriv request failed");
+          const timing = p.lifecycle_timing ?? {};
+          const failedStages = [
+            ["Proposal requested", timing.proposal_sent_snapshot],
+            ["Buy request sent", timing.buy_sent_snapshot],
+            [event.event_type === "execution_proposal_request_failed" ? "Proposal request failed" : "Buy request failed", p.market_snapshot],
+          ] as const;
+          for (const [stage, stageSnapshot] of failedStages) {
+            const stageW20 = stageSnapshot && typeof stageSnapshot === "object" ? (stageSnapshot as any).windows?.["20"] ?? {} : {};
+            if (stageSnapshot && typeof stageSnapshot === "object") row.lifecycleSnapshots.push({
+              stage,
+              evenPct20: typeof stageW20.even_pct === "number" ? stageW20.even_pct : null,
+              oddPct20: typeof stageW20.odd_pct === "number" ? stageW20.odd_pct : null,
+              evenRate20: typeof stageW20.even_rate_pp_per_tick === "number" ? stageW20.even_rate_pp_per_tick : null,
+              oddRate20: typeof stageW20.odd_rate_pp_per_tick === "number" ? stageW20.odd_rate_pp_per_tick : null,
+              evenChange20: typeof stageW20.even_change_pp === "number" ? stageW20.even_change_pp : null,
+              oddChange20: typeof stageW20.odd_change_pp === "number" ? stageW20.odd_change_pp : null,
+            });
+          }
+        }
       } else if (event.event_type === "contract_settled" && p.operation_id) {
         const candidateId = operationToCandidate.get(String(p.operation_id));
         const row = candidateId ? byId.get(candidateId) : undefined;
