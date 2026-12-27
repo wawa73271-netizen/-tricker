@@ -251,7 +251,9 @@ function App() {
           const operationId = typeof payload.operation_id === "string" ? payload.operation_id : "";
           const prior = operationId ? (executionResearchRef.current.get(operationId) ?? {}) : {};
           const next = { ...prior };
-          const stageSnapshot = researchMarketSnapshot(marketRef.current);
+          next.market_symbol = typeof next.market_symbol === "string" ? next.market_symbol : marketRef.current;
+          const researchMarket = String(next.market_symbol || marketRef.current);
+          const stageSnapshot = researchMarketSnapshot(researchMarket);
           if (eventType === "proposal_request_sent") {
             next.proposal_sent_at = payload.sent_at ?? null;
             next.proposal_sent_snapshot = stageSnapshot;
@@ -318,6 +320,9 @@ function App() {
       },
       onContract: (contract, operationId) => {
         const contractId = Number(contract.contract_id);
+        const operationMarket = operationId && typeof executionResearchRef.current.get(operationId)?.market_symbol === "string"
+          ? String(executionResearchRef.current.get(operationId)?.market_symbol)
+          : marketRef.current;
         const isManualUpdate = manualContractIdsRef.current.has(contractId);
         const isSwiUpdate = swiContractIdsRef.current.has(contractId);
         if (!contract.is_sold) {
@@ -328,7 +333,7 @@ function App() {
               contract_status: contract.status ?? null,
               tick_count: contract.tick_count ?? null,
               current_spot: contract.current_spot ?? null,
-              market_snapshot: researchMarketSnapshot(marketRef.current),
+              market_snapshot: researchMarketSnapshot(operationMarket),
             });
             if (timeline.length > 100) timeline.shift();
             contractResearchTimelineRef.current.set(operationId, timeline);
@@ -360,7 +365,7 @@ function App() {
             profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null,
             exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null,
             lifecycle_timing: operationId ? executionResearchRef.current.get(operationId) ?? {} : {},
-            market_snapshot: researchMarketSnapshot(marketRef.current),
+            market_snapshot: researchMarketSnapshot(operationMarket),
             contract_market_timeline: operationId ? contractResearchTimelineRef.current.get(operationId) ?? [] : [],
           });
           if (operationId) {
