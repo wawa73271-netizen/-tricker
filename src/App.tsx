@@ -390,7 +390,7 @@ function App() {
             const timeline = contractResearchTimelineRef.current.get(operationId) ?? [];
             if (timeline.length === 0) {
               const activeSnapshot = researchMarketSnapshot(operationMarket);
-              const activeResearch = {
+              const activeResearch: Record<string, unknown> = {
                 ...(operationResearch ?? {}),
                 contract_active_at: activeAt,
                 contract_active_snapshot: activeSnapshot,
