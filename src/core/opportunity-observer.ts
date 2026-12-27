@@ -1,0 +1,166 @@
+export type ResearchStrategy = "EVEN_ODD" | "OVER_UNDER";
+export type ResearchDirection = "EVEN" | "ODD" | "OVER_4" | "UNDER_5";
+export type OpportunityCandidate = {
+  candidate_id: string;
+  strategy: ResearchStrategy;
+  direction: ResearchDirection;
+  trigger_count: 2 | 3 | 4;
+  tick_sequence: number;
+  observed_at: string;
+};
+export type OpportunityEvent = { eventType: string; payload: Record<string, unknown>; eventAt: string };
+type PendingCandidate = OpportunityCandidate & { quote: string; latest_digit: number };
+type TickInput = { digit: number; quote: string; observedAt: string; tickSequence: number; values: number[] };
+type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
+const SIZES = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000] as const;
+const sideFor = (strategy: ResearchStrategy, digit: number): ResearchDirection =>
+  strategy === "EVEN_ODD" ? (digit % 2 === 0 ? "EVEN" : "ODD") : (digit > 4 ? "OVER_4" : "UNDER_5");
+const opposite = (direction: ResearchDirection): ResearchDirection =>
+  direction === "EVEN" ? "ODD" : direction === "ODD" ? "EVEN" : direction === "OVER_4" ? "UNDER_5" : "OVER_4";
+const isSelected = (strategy: ResearchStrategy, direction: ResearchDirection, digit: number) =>
+  sideFor(strategy, digit) === direction;
+
+export class OpportunityObserver {
+  private pending: PendingCandidate[] = [];
+  private previousShare = new Map<string, number>();
+  private previousRate = new Map<string, number>();
+  private lastTickAt = 0;
+
+  reset(): void {
+    this.pending = [];
+    this.previousShare.clear();
+    this.previousRate.clear();
+    this.lastTickAt = 0;
+  }
+
+  observe(input: TickInput): { candidates: OpportunityCandidate[]; events: OpportunityEvent[] } {
+    const { digit, quote, observedAt, tickSequence, values } = input;
+    const events: OpportunityEvent[] = [];
+    const tickTime = Date.parse(observedAt);
+    const tickIntervalMs = this.lastTickAt && tickTime > this.lastTickAt ? tickTime - this.lastTickAt : null;
+    if (tickTime) this.lastTickAt = tickTime;
+
+    for (const pending of this.pending) {
+      const result = isSelected(pending.strategy, pending.direction, digit) ? "WIN" : "LOSS";
+      events.push({
+        eventType: "opportunity_outcome",
+        eventAt: observedAt,
+        payload: {
+          candidate_id: pending.candidate_id,
+          strategy: pending.strategy,
+          direction: pending.direction,
+          trigger_count: pending.trigger_count,
+          outcome_type: "SIMULATED_NEXT_TICK",
+          outcome: result,
+          candidate_tick_sequence: pending.tick_sequence,
+          outcome_tick_sequence: tickSequence,
+          outcome_digit: digit,
+          outcome_quote: quote,
+          ticks_to_outcome: tickSequence - pending.tick_sequence,
+          model: "first_market_tick_after_return_touch",
+        },
+      });
+    }
+    this.pending = [];
+
+    const featureFor = (strategy: ResearchStrategy, direction: ResearchDirection) => {
+      const windows: Record<string, WindowFeature> = {};
+      for (const size of SIZES) {
+        const sample = values.slice(-size);
+        const selectedCount = sample.filter(value => isSelected(strategy, direction, value)).length;
+        const selectedPct = sample.length ? selectedCount / sample.length * 100 : null;
+        const key = strategy + ":" + direction + ":" + size;
+        const prior = this.previousShare.get(key);
+        const rate = selectedPct !== null && prior !== undefined ? selectedPct - prior : null;
+        const previousRate = this.previousRate.get(key);
+        const acceleration = rate !== null && previousRate !== undefined ? rate - previousRate : null;
+        if (selectedPct !== null) this.previousShare.set(key, selectedPct);
+        if (rate !== null) this.previousRate.set(key, rate);
+        windows[String(size)] = {
+          sample_size: sample.length,
+          selected_count: selectedCount,
+          selected_pct: selectedPct === null ? null : Number(selectedPct.toFixed(3)),
+          opposite_pct: selectedPct === null ? null : Number((100 - selectedPct).toFixed(3)),
+          rate_pp_per_tick: rate === null ? null : Number(rate.toFixed(5)),
+          acceleration_pp_per_tick2: acceleration === null ? null : Number(acceleration.toFixed(5)),
+        };
+      }
+
+      const counts = Array(10).fill(0) as number[];
+      values.slice(-1_000).forEach(value => { if (Number.isInteger(value) && value >= 0 && value <= 9) counts[value] += 1; });
+      const ranked = counts.map((count, value) => ({ digit: value, count })).sort((a, b) => b.count - a.count || a.digit - b.digit);
+      const previous50 = values.slice(-100, -50);
+      const latest50 = values.slice(-50);
+      const strongDigits = ranked.slice(0, 2).map((item, index) => {
+        const before = previous50.length ? previous50.filter(value => value === item.digit).length / previous50.length * 100 : null;
+        const now = latest50.length ? latest50.filter(value => value === item.digit).length / latest50.length * 100 : null;
+        return {
+          rank: index + 1,
+          digit: item.digit,
+          side: sideFor(strategy, item.digit),
+          count_1000: item.count,
+          previous_50_pct: before === null ? null : Number(before.toFixed(3)),
+          latest_50_pct: now === null ? null : Number(now.toFixed(3)),
+          change_pp: before === null || now === null ? null : Number((now - before).toFixed(3)),
+          trend: before === null || now === null ? "COLLECTING" : now > before ? "GAINING" : now < before ? "LOSING" : "STABLE",
+        };
+      });
+      const bothSameSide = strongDigits.length === 2 && strongDigits[0].side === strongDigits[1].side;
+      const bothGaining = strongDigits.length === 2 && strongDigits.every(item => item.trend === "GAINING");
+      return {
+        windows,
+        green_blue: {
+          green: strongDigits[0] ?? null,
+          blue: strongDigits[1] ?? null,
+          status: bothGaining && bothSameSide ? "STRONG_SAME_SIDE" : bothGaining ? "CONFLICT" : "MIXED",
+        },
+      };
+    };
+
+    const candidates: OpportunityCandidate[] = [];
+    for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
+      const direction = sideFor(strategy, digit);
+      const oppositeDirection = opposite(direction);
+      let oppositeStreak = 0;
+      for (let index = values.length - 2; index >= 0; index -= 1) {
+        if (sideFor(strategy, values[index]) !== oppositeDirection) break;
+        oppositeStreak += 1;
+      }
+      if (oppositeStreak < 2) continue;
+      const features = featureFor(strategy, direction);
+      for (const triggerCount of [2, 3, 4] as const) {
+        if (oppositeStreak < triggerCount) continue;
+        const candidate: OpportunityCandidate = {
+          candidate_id: crypto.randomUUID(),
+          strategy,
+          direction,
+          trigger_count: triggerCount,
+          tick_sequence: tickSequence,
+          observed_at: observedAt,
+        };
+        candidates.push(candidate);
+        this.pending.push({ ...candidate, quote, latest_digit: digit });
+        events.push({
+          eventType: "opportunity_detected",
+          eventAt: observedAt,
+          payload: {
+            ...candidate,
+            market_digit: digit,
+            market_quote: quote,
+            opposite_streak_length: oppositeStreak,
+            opposite_side: oppositeDirection,
+            feature_snapshot: {
+              ...features,
+              tick_interval_ms: tickIntervalMs,
+              tick_rate_per_second: tickIntervalMs && tickIntervalMs > 0 ? Number((1_000 / tickIntervalMs).toFixed(4)) : null,
+              sample_ready_1000: values.length >= 1_000,
+              captured_tick_count: values.length,
+            },
+            observer_version: 1,
+          },
+        });
+      }
+    }
+    return { candidates, events };
+  }
+}
