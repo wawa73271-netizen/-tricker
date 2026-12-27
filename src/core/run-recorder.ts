@@ -375,7 +375,7 @@ export class RunResearchRecorder {
     const pending = this.tradeWrites.get(input.contractId);
     if (!pending || !this.client || this.closed) return;
     await pending.write;
-    const { error } = await this.client.from("trades").update({
+    const { data, error } = await this.client.from("trades").update({
       status: input.status,
       payout: input.payout,
       profit_loss: input.profitLoss,
@@ -387,7 +387,7 @@ export class RunResearchRecorder {
       .select("id").single();
     if (error || !data?.id) {
       this.databaseWriteErrors += 1;
-      this.notice("Research settlement recording failed · #" + input.contractId + " · " + error.message);
+      this.notice("Research settlement recording failed · #" + input.contractId + " · " + (error?.message ?? "Updated trade row was not returned"));
       return;
     }
     this.recentSettlements.push({
@@ -469,10 +469,6 @@ export class RunResearchRecorder {
         if (error) throw error;
         this.lastSavedAt = new Date().toISOString();
         this.eventQueue.splice(0, batch.length);
-      }
-      if (this.droppedCount) {
-        this.notice("Research recorder warning · " + this.droppedCount + " older event(s) exceeded the local queue limit.");
-        this.droppedCount = 0;
       }
     } catch (error) {
       this.databaseWriteErrors += 1;
