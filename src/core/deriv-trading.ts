@@ -219,6 +219,7 @@ export class DerivTradingClient {
       Array.from({ length: 10 }, (_, digit) => [
         { side: "MATCHES" as const, digit }, { side: "DIFFERS" as const, digit },
       ]).flat(),
+    source: "AUTO" | "SWI" = "AUTO",
   ): Promise<DigitComparisonQuote[]> {
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
     if (digitCounts.length !== 10 || digitCounts.some(count => !Number.isFinite(count) || count < 0)) {
