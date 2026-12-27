@@ -8,6 +8,8 @@ import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, get
 import { getInitialParityLeader, getParityMomentum } from "./core/even-odd-intelligence";
 import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-markets";
 import { RunResearchRecorder } from "./core/run-recorder";
+import { OpportunityObserver, type OpportunityCandidate } from "./core/opportunity-observer";
+import StrategyBuilder from "./components/StrategyBuilder";
 import { supabase } from "./lib/supabase";
 
 const LIVE_EXECUTION_VERIFIED = true;
@@ -57,7 +59,7 @@ function createRuntime(windowSize = 1_000): Runtime {
   };
 }
 function App() {
-  const [activeTab, setActiveTab] = useState<"builder" | "analyzer" | "intelligence">("builder");
+  const [activeTab, setActiveTab] = useState<"builder" | "analyzer" | "intelligence" | "strategy">("builder");
   const [displayDirection, setDisplayDirection] = useState<string | null>(null);
   const [displayStreak, setDisplayStreak] = useState<{ side: string | null; count: number }>({ side: null, count: 0 });
   const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, entryMode: "3", tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1, swiRuns: 3, negativeEvTolerancePercent: 1 });
@@ -145,11 +147,16 @@ function App() {
   const [decisionEvents, setDecisionEvents] = useState<DecisionEvent[]>([]);
   const decisionEventIdRef = useRef(0);
   const recorderRef = useRef<RunResearchRecorder | null>(null);
+  const opportunityObserverRef = useRef(new OpportunityObserver());
+  const currentOpportunityCandidatesRef = useRef<OpportunityCandidate[]>([]);
+  const currentOpportunityDecisionsRef = useRef<Array<{ title: string; detail: string; status: string }>>([]);
+  const detectedOpportunityIdsRef = useRef(new Set<string>());
   const recordDecision = (event: Omit<DecisionEvent, "id" | "time">) => {
     const item: DecisionEvent = { ...event, id: ++decisionEventIdRef.current, time: Date.now() };
     setDecisionEvents(previous => [item, ...previous].slice(0, 150));
     if (runningRef.current && !swiEnabledRef.current) {
-      recorderRef.current?.recordEvent("decision", { title: item.title, detail: item.detail, status: item.status, metrics: item.metrics });
+      if (currentOpportunityCandidatesRef.current.length) currentOpportunityDecisionsRef.current.push({ title: item.title, detail: item.detail, status: item.status });
+      recorderRef.current?.recordEvent("decision", { title: item.title, detail: item.detail, status: item.status, metrics: item.metrics, ...(currentOpportunityCandidatesRef.current.length ? { candidate_ids: currentOpportunityCandidatesRef.current.map(candidate => candidate.candidate_id) } : {}) });
     }
   };
   const clientRef = useRef<DerivTickClient | null>(null);
@@ -805,8 +812,13 @@ function App() {
       return;
     }
     const signalId = crypto.randomUUID();
+    const opportunityCandidate = currentOpportunityCandidatesRef.current.find(candidate =>
+      candidate.strategy === (isOverUnder ? "OVER_UNDER" : "EVEN_ODD") &&
+      candidate.direction === lockedSide && candidate.trigger_count === selectedEntryCount);
+    if (opportunityCandidate) detectedOpportunityIdsRef.current.add(opportunityCandidate.candidate_id);
     recorderRef.current?.recordEvent("signal_detected", {
       signal_id: signalId,
+      opportunity_candidate_id: opportunityCandidate?.candidate_id ?? null,
       market_symbol: marketRef.current,
       strategy: isOverUnder ? "OVER_UNDER" : "EVEN_ODD",
       direction: lockedSide,
@@ -1078,17 +1090,42 @@ function App() {
         runtime.window.pushDigit(digit);
         if (runningRef.current && !swiEnabledRef.current) {
           runTickSequenceRef.current += 1;
+          const observedAt = new Date().toISOString();
+          const tickSequence = runTickSequenceRef.current;
           recorderRef.current?.recordTick({
             marketSymbol: marketRef.current,
-            ticks: [{ digit, quote: String(tick.quote), observedAt: new Date().toISOString() }],
+            ticks: [{ digit, quote: String(tick.quote), observedAt, tickSequence }],
             windowDigits: [],
             windowSnapshot: {},
           });
+          const observed = opportunityObserverRef.current.observe({ marketSymbol: marketRef.current, digit, quote: String(tick.quote), observedAt, tickSequence, values: runtime.window.values });
+          observed.events.forEach(event => recorderRef.current?.recordEvent(event.eventType, event.payload, event.eventAt));
+          currentOpportunityCandidatesRef.current = observed.candidates;
+          currentOpportunityDecisionsRef.current = [];
+          detectedOpportunityIdsRef.current.clear();
         }
         digitComparisonHistoryRef.current.push(digit);
         if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
         lastDigitRef.current = digit;
         considerEntry(digit, runtime);
+        if (currentOpportunityCandidatesRef.current.length && runningRef.current && !swiEnabledRef.current) {
+          for (const candidate of currentOpportunityCandidatesRef.current) {
+            const decision = currentOpportunityDecisionsRef.current[currentOpportunityDecisionsRef.current.length - 1];
+            const signalDetected = detectedOpportunityIdsRef.current.has(candidate.candidate_id);
+            const reasonCode = signalDetected ? "signal_detected" : pausedRef.current ? "run_paused" : decision ? decision.status.toLowerCase() : !feedHealthyRef.current ? "feed_not_ready" : "not_selected_by_live_entry_evaluator";
+            recorderRef.current?.recordEvent("opportunity_evaluated", {
+              candidate_id: candidate.candidate_id,
+              bot_signal_detected: signalDetected,
+              reason_code: reasonCode,
+              reason_title: decision?.title ?? (signalDetected ? "Signal detected" : "No live signal for this candidate"),
+              reason_detail: decision?.detail ?? (signalDetected ? "The live entry evaluator generated a signal at this return touch." : "This candidate was observed for research but was not selected by the live entry evaluator."),
+              decision_status: decision?.status ?? (signalDetected ? "PASS" : "INFO"),
+            }, observedAt);
+          }
+          currentOpportunityCandidatesRef.current = [];
+          currentOpportunityDecisionsRef.current = [];
+          detectedOpportunityIdsRef.current.clear();
+        }
         setLastDigit(digit);
         showRuntime(runtime);
       },
@@ -1156,6 +1193,10 @@ function App() {
     setDigitComparisonSelection(null);
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
+    opportunityObserverRef.current.reset();
+    currentOpportunityCandidatesRef.current = [];
+    currentOpportunityDecisionsRef.current = [];
+    detectedOpportunityIdsRef.current.clear();
     runTickSequenceRef.current = runtime.window.values.length;
     const settings = executionSettingsRef.current;
     const sessionMode = tradingStatusRef.current !== "CONNECTED" ? "analysis" : (accountTypeRef.current ?? "").toLowerCase().includes("real") ? "real_trading" : "demo_trading";
@@ -1228,6 +1269,10 @@ function App() {
     digitComparisonScanStartedRef.current = false;
     digitComparisonPurchaseStartedRef.current = false;
     setDigitComparisonSelection(null);
+    opportunityObserverRef.current.reset();
+    currentOpportunityCandidatesRef.current = [];
+    currentOpportunityDecisionsRef.current = [];
+    detectedOpportunityIdsRef.current.clear();
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
@@ -1250,7 +1295,7 @@ function App() {
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
         <div className="topbar-actions flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2"><span className="status" title={feedMessage}><i /> Market data{displayFeedStatus ? " · " + displayFeedStatus.replace("_", " ") : ""}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
-      <nav className="main-tabs flex w-full min-w-0 flex-wrap items-stretch" aria-label="Main sections"><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "builder" ? "selected" : ""}`} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "analyzer" ? "selected" : ""}`} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "intelligence" ? "selected" : ""}`} onClick={() => setActiveTab("intelligence")}>Live Intelligence</button></nav>
+      <nav className="main-tabs flex w-full min-w-0 flex-wrap items-stretch" aria-label="Main sections"><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "builder" ? "selected" : ""}`} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "analyzer" ? "selected" : ""}`} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "intelligence" ? "selected" : ""}`} onClick={() => setActiveTab("intelligence")}>Live Intelligence</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "strategy" ? "selected" : ""}`} onClick={() => setActiveTab("strategy")}>Strategy Builder</button></nav>
       {activeTab === "analyzer" && (
       <section className="analyzer-toolbar flex w-full min-w-0 flex-wrap items-end gap-3 sm:gap-4">
         <label>MARKET<select value={market} disabled={marketsLoading || markets.length === 0} onChange={(e) => changeMarket(e.target.value)}>{!market && <option value="">{marketsLoading ? "Discovering markets..." : "No markets available"}</option>}{markets.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
@@ -1260,7 +1305,7 @@ function App() {
       )}
       </div>
       <div className={`app-sticky-header-spacer ${activeTab === "analyzer" ? "has-analyzer-toolbar" : ""}`} aria-hidden="true" />
-      {activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
+      {activeTab === "strategy" ? <StrategyBuilder client={supabase} /> : activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
         evenOddRunGenerationRef.current += 1;
         evenOddPurchasePendingRef.current = false;
         setExecutionSettings(settings);
