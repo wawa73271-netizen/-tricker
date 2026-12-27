@@ -416,7 +416,7 @@ function App() {
           !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Even/Odd direction changed or purchases were paused before quote authorization.");
       }
-      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, entryCount, [side]);
+      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, entryCount, [side], source);
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current) {
         throw new Error("Market data changed during recovery. Waiting for a fresh signal.");
       }
