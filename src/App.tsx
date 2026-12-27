@@ -1088,13 +1088,13 @@ function App() {
         setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
         setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
         runtime.window.pushDigit(digit);
+        const observedAt = new Date().toISOString();
         if (runningRef.current && !swiEnabledRef.current) {
           runTickSequenceRef.current += 1;
-          const observedAt = new Date().toISOString();
           const tickSequence = runTickSequenceRef.current;
           recorderRef.current?.recordTick({
             marketSymbol: marketRef.current,
-            ticks: [{ digit, quote: String(tick.quote), observedAt, tickSequence }],
+            ticks: [{ digit, quote: String(tick.quote), observedAt, tick_sequence: tickSequence }],
             windowDigits: [],
             windowSnapshot: {},
           });
