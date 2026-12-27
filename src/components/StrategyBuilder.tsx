@@ -10,7 +10,7 @@ type LifecycleSnapshot = {
 type CandidateRow = {
   id: string; time: string; market: string; strategy: string; direction: string; trigger: number;
   streak: number; simulated: string; actualBuys: number; actualSettled: number; actualWins: number; actualLosses: number;
-  actualProfit: number; actualProfitByCurrency: Record<string, number>; reason: string; botSignal: boolean | null; liveBranch: string; momentum: string; momentumRate: number | null;
+  actualProfit: number; actualProfitByCurrency: Record<string, number>; reason: string; reasonCode: string; botSignal: boolean | null; liveBranch: string; momentum: string; momentumRate: number | null; selectedPct20: number | null; selectedPct200: number | null;
   acceleration: number | null; tickIntervalMs: number | null; trend: string; greenBlue: string; sampleReady: boolean;
   opportunityEvenPct20: number | null; opportunityOddPct20: number | null;
   proposalLatencyMs: number[]; buyLatencyMs: number[];
@@ -109,8 +109,10 @@ export default function StrategyBuilder({ client }: Props) {
           id: String(p.candidate_id), time: event.event_at, market: String(p.market_symbol ?? "—"),
           strategy: String(p.strategy ?? "—"), direction: String(p.direction ?? "—"), trigger: Number(p.trigger_count ?? 0),
           streak: Number(p.opposite_streak_length ?? 0), simulated: "PENDING", actualBuys: 0, actualSettled: 0,
-          actualWins: 0, actualLosses: 0, actualProfit: 0, actualProfitByCurrency: {}, reason: "Awaiting bot evaluation", botSignal: null, liveBranch: String(p.live_settings?.digit_contract ?? "—"),
+          actualWins: 0, actualLosses: 0, actualProfit: 0, actualProfitByCurrency: {}, reason: "Awaiting bot evaluation", reasonCode: "pending", botSignal: null, liveBranch: String(p.live_settings?.digit_contract ?? "—"),
           momentum, momentumRate: typeof w20.rate_pp_per_tick === "number" ? w20.rate_pp_per_tick : null,
+          selectedPct20: typeof w20.selected_pct === "number" ? w20.selected_pct : null,
+          selectedPct200: typeof w200.selected_pct === "number" ? w200.selected_pct : null,
           acceleration: typeof w20.acceleration_pp_per_tick2 === "number" ? w20.acceleration_pp_per_tick2 : null,
           tickIntervalMs: typeof snapshot.tick_interval_ms === "number" ? snapshot.tick_interval_ms : null,
           trend: Number.isFinite(trend) ? trend >= 50 ? "200T TARGET LEADING" : "200T TARGET TRAILING" : "200T COLLECTING",
@@ -133,6 +135,7 @@ export default function StrategyBuilder({ client }: Props) {
         const row = byId.get(String(p.candidate_id));
         if (row) {
           row.botSignal = Boolean(p.bot_signal_detected);
+          row.reasonCode = String(p.reason_code ?? "unknown");
           row.liveBranch = String(p.live_digit_contract ?? row.liveBranch);
           row.reason = String(p.reason_detail ?? p.reason_title ?? p.reason_code ?? (p.bot_signal_detected ? "Signal detected" : "No buy signal"));
         }
@@ -181,7 +184,7 @@ export default function StrategyBuilder({ client }: Props) {
       } else if ((event.event_type === "execution_proposal_request_failed" || event.event_type === "execution_buy_request_failed") && p.signal_id) {
         const candidateId = signalToCandidate.get(String(p.signal_id));
         const row = candidateId ? byId.get(candidateId) : undefined;
-        if (row) row.reason = String(p.error ?? "Deriv request failed");
+        if (row) { row.reasonCode = event.event_type; row.reason = String(p.error ?? "Deriv request failed"); }
       } else if (event.event_type === "contract_settled" && p.operation_id) {
         const candidateId = operationToCandidate.get(String(p.operation_id));
         const row = candidateId ? byId.get(candidateId) : undefined;
@@ -316,20 +319,56 @@ export default function StrategyBuilder({ client }: Props) {
     return [...map.values()].sort((a, b) => a.strategy.localeCompare(b.strategy) || a.trigger - b.trigger);
   }, [candidates]);
 
+  const conditionRanges = useMemo(() => {
+    const band = (value: number | null) => value === null ? "COLLECTING" : value < 45 ? "<45%" : value < 50 ? "45–49.9%" : value < 55 ? "50–54.9%" : "55%+";
+    const momentumBand = (value: number | null) => value === null ? "UNAVAILABLE" : value > 0.00001 ? "RISING" : value < -0.00001 ? "FALLING" : "FLAT";
+    const groups = new Map<string, { trigger: number; pct20: string; pct200: string; momentum: string; greenBlue: string; total: number; wins: number }>();
+    for (const row of candidates) {
+      if (row.simulated !== "WIN" && row.simulated !== "LOSS") continue;
+      const pct20 = band(row.selectedPct20);
+      const pct200 = band(row.selectedPct200);
+      const momentum = momentumBand(row.momentumRate);
+      const key = [row.trigger,pct20,pct200,momentum,row.greenBlue].join("|");
+      const group = groups.get(key) ?? { trigger:row.trigger,pct20,pct200,momentum,greenBlue:row.greenBlue,total:0,wins:0 };
+      group.total += 1;
+      if (row.simulated === "WIN") group.wins += 1;
+      groups.set(key,group);
+    }
+    return [...groups.values()].filter(group=>group.total>=30)
+      .map(group=>({...group,winRate:group.wins/group.total,lower:wilsonLower(group.wins,group.total)}))
+      .sort((a,b)=>b.lower-a.lower || b.total-a.total).slice(0,15);
+  },[candidates]);
+
+  const missedOpportunities = useMemo(() => {
+    const groups = new Map<string,{reason:string;total:number;wins:number;losses:number}>();
+    for (const row of candidates) {
+      if (row.actualBuys > 0 || row.botSignal === true || (row.simulated !== "WIN" && row.simulated !== "LOSS")) continue;
+      const reason = row.reasonCode || "unknown";
+      const group = groups.get(reason) ?? {reason,total:0,wins:0,losses:0};
+      group.total += 1;
+      if (row.simulated === "WIN") group.wins += 1; else group.losses += 1;
+      groups.set(reason,group);
+    }
+    return [...groups.values()].sort((a,b)=>b.wins-a.wins || b.total-a.total);
+  },[candidates]);
+
   const sequencePatterns = useMemo(() => {
-    const groups = new Map<string, { pattern: string; samples: number; wins: number; losses: number }>();
+    const groups = new Map<string, { pattern: string; trigger: number; direction: string; samples: number; wins: number; losses: number }>();
     for (const event of events) {
       if (event.event_type !== "opportunity_outcome" || event.payload?.strategy !== "EVEN_ODD") continue;
       if (event.payload.sequence_only !== true) continue;
       const pattern = typeof event.payload.sequence_pattern_6 === "string" ? event.payload.sequence_pattern_6 : "";
       const outcome = String(event.payload.outcome ?? "");
       if (pattern.length !== 6 || (outcome !== "WIN" && outcome !== "LOSS")) continue;
-      const group = groups.get(pattern) ?? { pattern, samples: 0, wins: 0, losses: 0 };
+      const trigger = Number(event.payload.trigger_count ?? 0);
+      const direction = String(event.payload.direction ?? "—");
+      const key = [trigger,direction,pattern].join("|");
+      const group = groups.get(key) ?? { pattern, trigger, direction, samples: 0, wins: 0, losses: 0 };
       group.samples += 1;
       if (outcome === "WIN") group.wins += 1; else group.losses += 1;
-      groups.set(pattern, group);
+      groups.set(key, group);
     }
-    return [...groups.values()].sort((a,b) => b.samples - a.samples).slice(0,12);
+    return [...groups.values()].sort((a,b) => b.samples - a.samples).slice(0,20);
   }, [events]);
 
   return <section className="strategy-lab">
@@ -352,7 +391,7 @@ export default function StrategyBuilder({ client }: Props) {
       <article><span>AVERAGE PROPOSAL LATENCY</span><b>{lifecycleStats.proposalLatency === null ? "—" : num(lifecycleStats.proposalLatency,0)+" ms"}</b><small>Request sent → proposal response</small></article>
       <article><span>AVERAGE BUY ACK LATENCY</span><b>{lifecycleStats.buyLatency === null ? "—" : num(lifecycleStats.buyLatency,0)+" ms"}</b><small>Buy request sent → Deriv acknowledgement</small></article>
     </div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Market stage</th><th>Average Even (20T)</th><th>Average Odd (20T)</th><th>Even momentum (pp/tick)</th><th>Odd momentum (pp/tick)</th><th>Even/Odd pp change at settlement</th></tr></thead><tbody>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Market stage</th><th>Average Even (20T)</th><th>Average Odd (20T)</th><th>Even momentum (pp/tick)</th><th>Odd momentum (pp/tick)</th><th>Even/Odd pp change vs prior block</th></tr></thead><tbody>
       {lifecycleStats.stages.map(stage => <tr key={stage.stage}><td>{stage.stage} · {stage.samples} samples</td><td>{num(stage.evenPct,2)}%</td><td>{num(stage.oddPct,2)}%</td><td>{num(stage.evenRate,5)}</td><td>{num(stage.oddRate,5)}</td><td>{num(stage.evenChange,2)} / {num(stage.oddChange,2)} pp</td></tr>)}
     </tbody></table></div>
     <p className="strategy-footnote">Acknowledgement means Deriv returned a successful buy response; it does not mean the contract has settled. Proposal and buy latency are measured separately. Percentages and momentum are captured from the live 20-tick window at each stage. Contract tick snapshots collected while open: {lifecycleStats.contractTickSnapshots.toLocaleString()}. A dash means this telemetry was not available for an older event.</p>
@@ -372,10 +411,22 @@ export default function StrategyBuilder({ client }: Props) {
       {filtered.slice(0, 100).map(row => <tr key={row.id}><td>{new Date(row.time).toLocaleString()}</td><td>{row.market}</td><td>{row.strategy.replace("_", " ")} · {row.direction}</td><td>{row.trigger}</td><td>{row.streak}</td><td>{row.sampleReady ? "READY" : "COLLECTING"}</td><td>{row.tickIntervalMs === null ? "—" : num(row.tickIntervalMs, 0) + " ms"}</td><td>{row.momentum}</td><td>{num(row.momentumRate, 4)}</td><td>{num(row.acceleration, 4)}</td><td title={row.reason} className={row.actualBuys ? "positive" : row.botSignal ? "muted" : "negative"}>{row.actualBuys ? "BOUGHT" : row.liveBranch !== (row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under") ? "NOT ACTIVE BRANCH" : row.botSignal ? "SIGNAL · NO BUY" : "MISSED / SKIPPED"}</td><td className={row.simulated === "WIN" ? "positive" : row.simulated === "LOSS" ? "negative" : "muted"}>{row.simulated}</td><td>{row.actualWins} / {row.actualLosses} ({row.actualSettled} settled)</td><td className="muted">{moneySummary(row.actualProfitByCurrency)}</td></tr>)}
       {!filtered.length && <tr><td colSpan={14} className="strategy-empty">{loading ? "Loading opportunities…" : "No matching opportunities yet."}</td></tr>}
     </tbody></table></div>
+    <div className="strategy-section-head"><div><span>NUMERIC RANGE + INTERACTION DISCOVERY</span><h2>Which combinations are associated with better outcomes?</h2></div><small>30 completed samples minimum · exploratory only</small></div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Trigger</th><th>20T selected-side share</th><th>200T selected-side share</th><th>20T momentum</th><th>Green / Blue</th><th>Samples</th><th>Next-tick wins</th><th>Win rate</th><th>95% Wilson lower bound</th></tr></thead><tbody>
+      {conditionRanges.map(row=><tr key={[row.trigger,row.pct20,row.pct200,row.momentum,row.greenBlue].join("|")}><td>{row.trigger}</td><td>{row.pct20}</td><td>{row.pct200}</td><td>{row.momentum}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{row.wins}</td><td>{pct(row.wins,row.total)}</td><td>{(row.lower*100).toFixed(1)}%</td></tr>)}
+      {!conditionRanges.length && <tr><td colSpan={9} className="strategy-empty">No combined range has 30 completed outcomes yet. More evidence is needed before ranking a condition.</td></tr>}
+    </tbody></table></div>
+
+    <div className="strategy-section-head"><div><span>MISSED OPPORTUNITIES</span><h2>Which skipped conditions may have been worth taking?</h2></div><small>First-next-tick counterfactual only</small></div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Skip reason</th><th>Skipped samples</th><th>Hypothetical next-tick wins</th><th>Hypothetical next-tick losses</th><th>Win rate</th></tr></thead><tbody>
+      {missedOpportunities.map(row=><tr key={row.reason}><td>{row.reason}</td><td>{row.total}</td><td className="positive">{row.wins}</td><td className="negative">{row.losses}</td><td>{pct(row.wins,row.total)}</td></tr>)}
+      {!missedOpportunities.length && <tr><td colSpan={5} className="strategy-empty">No completed skipped opportunities are available yet.</td></tr>}
+    </tbody></table></div>
+
     <div className="strategy-section-head"><div><span>PARITY SEQUENCE RESEARCH</span><h2>Which six-tick patterns precede wins and losses?</h2></div><small>Pattern at the return-touch tick</small></div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Six-tick parity sequence</th><th>Samples</th><th>Next-tick wins</th><th>Next-tick losses</th><th>Next-tick win rate</th></tr></thead><tbody>
-      {sequencePatterns.map(row => <tr key={row.pattern}><td><strong>{row.pattern}</strong></td><td>{row.samples}</td><td className="positive">{row.wins}</td><td className="negative">{row.losses}</td><td>{pct(row.wins,row.samples)}</td></tr>)}
-      {!sequencePatterns.length && <tr><td colSpan={5} className="strategy-empty">Sequence evidence will appear as new Even/Odd opportunities settle.</td></tr>}
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Trigger</th><th>Direction</th><th>Six-tick parity sequence</th><th>Samples</th><th>Next-tick wins</th><th>Next-tick losses</th><th>Next-tick win rate</th></tr></thead><tbody>
+      {sequencePatterns.map(row => <tr key={[row.trigger,row.direction,row.pattern].join("|")}><td>{row.trigger}</td><td>{row.direction}</td><td><strong>{row.pattern}</strong></td><td>{row.samples}</td><td className="positive">{row.wins}</td><td className="negative">{row.losses}</td><td>{pct(row.wins,row.samples)}</td></tr>)}
+      {!sequencePatterns.length && <tr><td colSpan={7} className="strategy-empty">Sequence evidence will appear as new Even/Odd opportunities settle.</td></tr>}
     </tbody></table></div>
     <p className="strategy-footnote">This workspace analyzes Even/Odd only. The simulated result is the first market tick after the return touch, not a Deriv contract fill or guaranteed payout. Sequence groups describe observed associations, not causation. 2/3/4 trigger samples can overlap when one opposite streak reaches several trigger lengths, so they are not independent. Actual P/L includes only confirmed and settled contracts linked to an observed signal and is grouped by currency. Historical sessions cannot be retroactively enriched with tick states that were never recorded. Condition groups remain exploratory and require out-of-sample validation before they can support strategy changes.</p>
   </section>;
