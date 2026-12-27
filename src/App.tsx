@@ -1138,6 +1138,7 @@ function App() {
               decision_status: decision?.status ?? (signalDetected ? "PASS" : "INFO"),
               decision_metrics: decision?.metrics ?? [],
               live_entry_mode: executionSettingsRef.current.entryMode,
+              live_digit_contract: executionSettingsRef.current.digitContract,
               live_contract_side: executionSettingsRef.current.contractSide,
             }, observedAt);
           }
