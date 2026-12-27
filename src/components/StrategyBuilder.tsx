@@ -320,8 +320,9 @@ export default function StrategyBuilder({ client }: Props) {
     const groups = new Map<string, { pattern: string; samples: number; wins: number; losses: number }>();
     for (const event of events) {
       if (event.event_type !== "opportunity_outcome" || event.payload?.strategy !== "EVEN_ODD") continue;
-      const sequence = typeof event.payload.sequence_at_touch === "string" ? event.payload.sequence_at_touch : "";
-      const pattern = sequence.slice(-6);
+      const pattern = typeof event.payload.sequence_pattern_6 === "string"
+        ? event.payload.sequence_pattern_6
+        : typeof event.payload.sequence_at_touch === "string" ? event.payload.sequence_at_touch.slice(-6) : "";
       const outcome = String(event.payload.outcome ?? "");
       if (pattern.length !== 6 || (outcome !== "WIN" && outcome !== "LOSS")) continue;
       const group = groups.get(pattern) ?? { pattern, samples: 0, wins: 0, losses: 0 };
