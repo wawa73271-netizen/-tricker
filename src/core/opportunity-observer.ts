@@ -9,9 +9,13 @@ export type OpportunityCandidate = {
   observed_at: string;
 };
 export type OpportunityEvent = { eventType: string; payload: Record<string, unknown>; eventAt: string };
-type PendingCandidate = OpportunityCandidate & { quote: string; latest_digit: number };
+type PendingCandidate = OpportunityCandidate & {
+  quote: string; latest_digit: number; sequenceBeforeTouch: string; sequenceAtTouch: string;
+  digitsAtTouch: number[]; followupDigits: number[]; firstOutcomeAt?: string;
+  firstOutcomeDigit?: number; firstOutcomeQuote?: string; firstOutcomeTickSequence?: number;
+};
 type TickInput = { marketSymbol: string; digit: number; quote: string; observedAt: string; tickSequence: number; values: readonly number[] };
-type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
+type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; opposite_rate_pp_per_tick: number | null; relative_momentum_gap_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
 const SIZES = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000] as const;
 const sideFor = (strategy: ResearchStrategy, digit: number): ResearchDirection =>
   strategy === "EVEN_ODD" ? (digit % 2 === 0 ? "EVEN" : "ODD") : (digit > 4 ? "OVER_4" : "UNDER_5");
@@ -19,6 +23,7 @@ const opposite = (direction: ResearchDirection): ResearchDirection =>
   direction === "EVEN" ? "ODD" : direction === "ODD" ? "EVEN" : direction === "OVER_4" ? "UNDER_5" : "OVER_4";
 const isSelected = (strategy: ResearchStrategy, direction: ResearchDirection, digit: number) =>
   sideFor(strategy, digit) === direction;
+const paritySequence = (digits: readonly number[]) => digits.map(value => value % 2 === 0 ? "E" : "O").join("");
 
 export class OpportunityObserver {
   private pending: PendingCandidate[] = [];
@@ -40,28 +45,63 @@ export class OpportunityObserver {
     const tickIntervalMs = this.lastTickAt && tickTime > this.lastTickAt ? tickTime - this.lastTickAt : null;
     if (tickTime) this.lastTickAt = tickTime;
 
+    const stillPending: PendingCandidate[] = [];
     for (const pending of this.pending) {
-      const result = isSelected(pending.strategy, pending.direction, digit) ? "WIN" : "LOSS";
-      events.push({
-        eventType: "opportunity_outcome",
-        eventAt: observedAt,
-        payload: {
-          candidate_id: pending.candidate_id,
-          strategy: pending.strategy,
-          direction: pending.direction,
-          trigger_count: pending.trigger_count,
-          outcome_type: "SIMULATED_NEXT_TICK",
-          outcome: result,
-          candidate_tick_sequence: pending.tick_sequence,
-          outcome_tick_sequence: tickSequence,
-          outcome_digit: digit,
-          outcome_quote: quote,
-          ticks_to_outcome: tickSequence - pending.tick_sequence,
-          model: "first_market_tick_after_return_touch",
-        },
-      });
+      if (pending.followupDigits.length === 0) {
+        pending.firstOutcomeAt = observedAt;
+        pending.firstOutcomeDigit = digit;
+        pending.firstOutcomeQuote = quote;
+        pending.firstOutcomeTickSequence = tickSequence;
+      }
+      pending.followupDigits.push(digit);
+      const firstOutcomeDigit = pending.firstOutcomeDigit!;
+      const result = isSelected(pending.strategy, pending.direction, firstOutcomeDigit) ? "WIN" : "LOSS";
+      const baseOutcome = {
+        candidate_id: pending.candidate_id,
+        strategy: pending.strategy,
+        direction: pending.direction,
+        trigger_count: pending.trigger_count,
+        outcome_type: "SIMULATED_NEXT_TICK",
+        outcome: result,
+        candidate_tick_sequence: pending.tick_sequence,
+        outcome_tick_sequence: pending.firstOutcomeTickSequence!,
+        outcome_digit: firstOutcomeDigit,
+        outcome_quote: pending.firstOutcomeQuote,
+        ticks_to_outcome: pending.firstOutcomeTickSequence! - pending.tick_sequence,
+        model: "first_market_tick_after_return_touch",
+        sequence_before_touch: pending.sequenceBeforeTouch,
+        sequence_at_touch: pending.sequenceAtTouch,
+        parity_transition: result === "WIN" ? "SELECTED_SIDE_CONTINUED" : "OPPOSITE_SIDE_CONTINUED",
+      };
+      if (pending.followupDigits.length === 1) {
+        events.push({
+          eventType: "opportunity_outcome",
+          eventAt: pending.firstOutcomeAt!,
+          payload: { ...baseOutcome, sequence_after_outcome: paritySequence(values.slice(-64)) },
+        });
+      }
+      if (pending.followupDigits.length >= 3) {
+        const sequencePattern6 = paritySequence([
+          ...pending.digitsAtTouch.slice(-3),
+          ...pending.followupDigits.slice(0, 3),
+        ]);
+        events.push({
+          eventType: "opportunity_outcome",
+          eventAt: observedAt,
+          payload: {
+            ...baseOutcome, sequence_only: true,
+            sequence_after_3_ticks: paritySequence([...pending.digitsAtTouch, ...pending.followupDigits.slice(0, 3)]),
+            sequence_pattern_6: sequencePattern6,
+            sequence_followup_3: paritySequence(pending.followupDigits.slice(0, 3)),
+            sequence_completed_at: observedAt,
+            sequence_completion_tick_sequence: tickSequence,
+          },
+        });
+      } else {
+        stillPending.push(pending);
+      }
     }
-    this.pending = [];
+    this.pending = stillPending;
 
     const featureFor = (strategy: ResearchStrategy, direction: ResearchDirection) => {
       const windows: Record<string, WindowFeature> = {};
@@ -82,6 +122,8 @@ export class OpportunityObserver {
           selected_pct: selectedPct === null ? null : Number(selectedPct.toFixed(3)),
           opposite_pct: selectedPct === null ? null : Number((100 - selectedPct).toFixed(3)),
           rate_pp_per_tick: rate === null ? null : Number(rate.toFixed(5)),
+          opposite_rate_pp_per_tick: rate === null ? null : Number((-rate).toFixed(5)),
+          relative_momentum_gap_pp_per_tick: rate === null ? null : Number((2 * rate).toFixed(5)),
           acceleration_pp_per_tick2: acceleration === null ? null : Number(acceleration.toFixed(5)),
         };
       }
@@ -149,7 +191,12 @@ export class OpportunityObserver {
           observed_at: observedAt,
         };
         candidates.push(candidate);
-        this.pending.push({ ...candidate, quote, latest_digit: digit });
+        const sequenceBeforeTouch = paritySequence(values.slice(-65, -1));
+        const sequenceAtTouch = paritySequence(values.slice(-64));
+        this.pending.push({
+          ...candidate, quote, latest_digit: digit, sequenceBeforeTouch, sequenceAtTouch,
+          digitsAtTouch: values.slice(-6), followupDigits: [],
+        });
         events.push({
           eventType: "opportunity_detected",
           eventAt: observedAt,
@@ -160,6 +207,10 @@ export class OpportunityObserver {
             market_quote: quote,
             opposite_streak_length: oppositeStreak,
             opposite_side: oppositeDirection,
+            sequence_before_touch: sequenceBeforeTouch,
+            sequence_at_touch: sequenceAtTouch,
+            recent_parity_sequence: paritySequence(values.slice(-64)),
+            opposite_streak_sequence: paritySequence(values.slice(-(oppositeStreak + 1), -1)),
             feature_snapshot: {
               ...features,
               tick_interval_ms: tickIntervalMs,
