@@ -396,7 +396,7 @@ describe("Green/Blue strongest digit momentum", () => {
 });
 
 
-describe("42 percent selected-side momentum floor", () => {
+describe("strategy-specific selected-side momentum floors", () => {
   const exactFloorSample = () => {
     const chunks = [
       ...[4, 4, 4, 4, 4, 4, 4, 4, 4, 6],
@@ -410,19 +410,31 @@ describe("42 percent selected-side momentum floor", () => {
     ];
   };
 
-  it("passes when every monitored window is at least 42 percent", () => {
+  it("passes when every Even/Odd monitored window is at least 40 percent", () => {
     const result = assessEntryMomentumFloor(exactFloorSample(), "EVEN");
     expect(result.ready).toBe(true);
     expect(result.failures).toEqual([]);
     expect(result.unavailableWindows).toEqual([]);
   });
 
-  it("blocks when even one monitored window falls below 42 percent", () => {
+  it("blocks when an Even/Odd monitored window falls below 40 percent", () => {
     const values = exactFloorSample();
     values[values.length - 1] = 1;
+    values[values.length - 2] = 1;
     const result = assessEntryMomentumFloor(values, "EVEN");
     expect(result.ready).toBe(true);
-    expect(result.failures.some(item => item.window === 20 && item.percent < 42)).toBe(true);
+    expect(result.failures.some(item => item.window === 20 && item.percent < 40)).toBe(true);
+  });
+
+  it("keeps the Over/Under default floor at 42 percent", () => {
+    const values = exactFloorSample();
+    values[values.length - 1] = 1;
+    const result = assessEntryMomentumFloor(values, "OVER_4");
+    expect(result.minimumPercent).toBe(42);
+  });
+
+  it("uses a 40 percent default for Even/Odd", () => {
+    expect(assessEntryMomentumFloor(exactFloorSample(), "EVEN").minimumPercent).toBe(40);
   });
 
   it("requires every monitored window to be available before allowing a purchase", () => {
