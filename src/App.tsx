@@ -137,6 +137,7 @@ function App() {
   const [runActive, setRunActive] = useState(false);
   const feedWantedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
+  const runTickSequenceRef = useRef(0);
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
@@ -812,7 +813,8 @@ function App() {
       entry_streak: selectedEntryCount,
       entry_mode: executionSettingsRef.current.entryMode,
       latest_digit: digit,
-      tick_count: runtime.window.size,
+      tick_sequence: runTickSequenceRef.current,
+      window_sample_size: runtime.window.size,
       execution_mode: executionModeRef.current,
       purchases_per_signal: executionSettingsRef.current.purchasesPerSignal,
       windows: Object.fromEntries([20, 30, 40, 50, 100, 200, 1000].map(size => {
@@ -1075,6 +1077,7 @@ function App() {
         setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
         runtime.window.pushDigit(digit);
         if (runningRef.current && !swiEnabledRef.current) {
+          runTickSequenceRef.current += 1;
           recorderRef.current?.recordTick({
             marketSymbol: marketRef.current,
             ticks: [{ digit, quote: String(tick.quote), observedAt: new Date().toISOString() }],
@@ -1153,6 +1156,7 @@ function App() {
     setDigitComparisonSelection(null);
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
+    runTickSequenceRef.current = runtime.window.values.length;
     const settings = executionSettingsRef.current;
     const sessionMode = tradingStatusRef.current !== "CONNECTED" ? "analysis" : (accountTypeRef.current ?? "").toLowerCase().includes("real") ? "real_trading" : "demo_trading";
     void recorderRef.current?.startSession({
