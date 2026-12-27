@@ -1171,7 +1171,7 @@ function App() {
       account_connected: tradingStatusRef.current === "CONNECTED",
       account_type: accountTypeRef.current,
       feed_status: feedHealthyRef.current ? "CONNECTED" : "NOT_CONNECTED",
-      market_snapshot: researchMarketSnapshot(marketRef.current),
+      ...(isOverUnder ? {} : { market_snapshot: researchMarketSnapshot(marketRef.current) }),
       windows: Object.fromEntries([20, 30, 40, 50, 100, 200, 1000].map(size => {
         const sample = runtime.window.values.slice(-size);
         const selected = sample.filter(value => lockedSide === "EVEN" || lockedSide === "ODD"
