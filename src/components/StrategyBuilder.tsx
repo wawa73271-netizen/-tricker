@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type ResearchEvent = { event_type: string; event_at: string; session_id: string; payload: Record<string, any> };
@@ -26,8 +26,11 @@ export default function StrategyBuilder({ client }: Props) {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("ALL");
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const requestInFlight = useRef(false);
 
   const load = useCallback(async (quiet = false) => {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     if (quiet) setRefreshing(true); else setLoading(true);
     setError("");
     try {
@@ -53,6 +56,7 @@ export default function StrategyBuilder({ client }: Props) {
     } finally {
       setLoading(false);
       setRefreshing(false);
+      requestInFlight.current = false;
     }
   }, [client]);
 
@@ -62,7 +66,13 @@ export default function StrategyBuilder({ client }: Props) {
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
       if (session) void load(true);
     });
-    return () => subscription.unsubscribe();
+    // Keep the research workspace in sync while it is open; this is read-only
+    // and does not interact with Run, Pause, Stop, or the tick feed.
+    const refreshTimer = window.setInterval(() => { void load(true); }, 10_000);
+    return () => {
+      window.clearInterval(refreshTimer);
+      subscription.unsubscribe();
+    };
   }, [client, load]);
 
   const candidates = useMemo(() => {
@@ -192,7 +202,7 @@ export default function StrategyBuilder({ client }: Props) {
       <div><span className="strategy-eyebrow">TRICKER / RESEARCH WORKSPACE</span><h1>Strategy Builder</h1><p>Discover the market conditions behind good entries — including opportunities the live bot skipped.</p></div>
       <button className="strategy-refresh" onClick={() => void load(true)} disabled={loading || refreshing}>{refreshing ? "Refreshing…" : "↻ Refresh data"}</button>
     </div>
-    <div className="strategy-data-note"><strong>Research only</strong><span>Actual contracts and simulated missed-opportunity outcomes are kept separate. This tab never changes Bot Builder settings or places trades.</span><small>{lastUpdated ? "Updated " + new Date(lastUpdated).toLocaleTimeString() : "Loading research"}</small></div>
+    <div className="strategy-data-note"><strong>Research only</strong><span>Actual contracts and simulated missed-opportunity outcomes are kept separate. This tab never changes Bot Builder settings or places trades.</span><small>{error ? "Database error · " + error : lastUpdated ? "Database connected · updated " + new Date(lastUpdated).toLocaleTimeString() + " · auto-refresh 10s" : "Connecting to research database…"}</small></div>
     {error && <div className="strategy-error">Research data could not be loaded: {error}</div>}
     <div className="strategy-kpis">
       <article><span>RETURN-TOUCH OPPORTUNITIES</span><b>{loading ? "—" : stats.opportunities.toLocaleString()}</b><small>All observed 2 / 3 / 4 triggers</small></article>
