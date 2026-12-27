@@ -143,7 +143,7 @@ function App() {
   // Passive Even/Odd market context used only to annotate research lifecycle events.
   const evenOddMarketContextRef = useRef<Record<string, unknown> | null>(null);
   const evenOddWindowHistoryRef = useRef<Record<string, { evenPct: number; rate: number | null }>>({});
-  const evenOddLastContextAtRef = useRef<number | null>(null);
+  const evenOddLastContextAtRef = useRef<Record<string, number>>({});
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
@@ -1112,7 +1112,8 @@ function App() {
             const sample = runtime.window.values.slice(-size);
             if (!sample.length) continue;
             const evenPct = sample.filter(value => value % 2 === 0).length / sample.length * 100;
-            const prior = evenOddWindowHistoryRef.current[String(size)];
+            const historyKey = marketRef.current + ":" + String(size);
+            const prior = evenOddWindowHistoryRef.current[historyKey];
             const rate = prior ? evenPct - prior.evenPct : null;
             const acceleration = rate !== null && prior?.rate !== null && prior?.rate !== undefined ? rate - prior.rate : null;
             parityWindows[String(size)] = {
@@ -1126,12 +1127,13 @@ function App() {
               even_acceleration_pp_per_tick2: acceleration === null ? null : Number(acceleration.toFixed(5)),
               odd_acceleration_pp_per_tick2: acceleration === null ? null : Number((-acceleration).toFixed(5)),
             };
-            evenOddWindowHistoryRef.current[String(size)] = { evenPct, rate };
+            evenOddWindowHistoryRef.current[historyKey] = { evenPct, rate };
           }
           const nowMs = Date.parse(observedAt);
-          const tickIntervalMs = evenOddLastContextAtRef.current && nowMs > evenOddLastContextAtRef.current
-            ? nowMs - evenOddLastContextAtRef.current : null;
-          if (nowMs) evenOddLastContextAtRef.current = nowMs;
+          const previousMarketContextAt = evenOddLastContextAtRef.current[marketRef.current];
+          const tickIntervalMs = previousMarketContextAt && nowMs > previousMarketContextAt
+            ? nowMs - previousMarketContextAt : null;
+          if (nowMs) evenOddLastContextAtRef.current[marketRef.current] = nowMs;
           const paritySequence = runtime.window.values.slice(-50).map(value => value % 2 === 0 ? "E" : "O").join("");
           evenOddMarketContextRef.current = {
             strategy: "EVEN_ODD",

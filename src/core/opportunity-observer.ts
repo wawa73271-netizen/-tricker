@@ -169,7 +169,7 @@ export class OpportunityObserver {
               sample_ready_1000: values.length >= 1_000,
               captured_tick_count: values.length,
             },
-            observer_version: 1,
+            observer_version: 2,
           },
         });
       }
