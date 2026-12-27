@@ -142,6 +142,7 @@ function App() {
   const runTickSequenceRef = useRef(0);
   // Passive Even/Odd market context used only to annotate research lifecycle events.
   const evenOddMarketContextRef = useRef<Record<string, unknown> | null>(null);
+  const evenOddSignalIdsRef = useRef(new Set<string>());
   const evenOddWindowHistoryRef = useRef<Record<string, { evenPct: number; rate: number | null }>>({});
   const evenOddLastContextAtRef = useRef<Record<string, number>>({});
   const [lastDigit, setLastDigit] = useState<number | null>(null);
@@ -194,9 +195,12 @@ function App() {
       onBalance: (value, currency) => { balanceRef.current = value; setAccountBalance({ value, currency }); },
       onExecutionEvent: (eventType, payload, source) => {
         if (source === "AUTO") {
+          const signalId = typeof payload.signal_id === "string" ? payload.signal_id : "";
           recorderRef.current?.recordEvent("execution_" + eventType, {
             ...payload,
-            market_context: evenOddMarketContextRef.current,
+            ...(signalId && evenOddSignalIdsRef.current.has(signalId)
+              ? { market_context: evenOddMarketContextRef.current }
+              : {}),
             source: "normal_run",
           });
         }
@@ -214,7 +218,7 @@ function App() {
             currency: currency ?? null,
             details: { barrier: barrier ?? null, source: "normal_run", execution_mode: executionModeRef.current, operation_id: operationId ?? null },
           });
-          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, market_context: evenOddMarketContextRef.current, source: "normal_run" });
+          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, ...(contractType === "DIGITEVEN" || contractType === "DIGITODD" ? { market_context: evenOddMarketContextRef.current } : {}), source: "normal_run" });
         }
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
@@ -242,7 +246,7 @@ function App() {
             profitLoss: Number.isFinite(profit) ? profit : 0,
             details: { contract_id: contractId, operation_id: operationId ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, status: contract.status ?? null, profit, payout, currency: contract.currency ?? null, buy_price: contract.buy_price ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null },
           });
-          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, operation_id: operationId ?? null, status: won ? "won" : (profit < 0 ? "lost" : "sold"), deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout, profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null, market_context: evenOddMarketContextRef.current });
+          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, operation_id: operationId ?? null, status: won ? "won" : (profit < 0 ? "lost" : "sold"), deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout, profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null, ...(contract.contract_type === "DIGITEVEN" || contract.contract_type === "DIGITODD" ? { market_context: evenOddMarketContextRef.current } : {}) });
         }
         if (!isManualContract && !isSwiContract) runProfitRef.current += Number.isFinite(profit) ? profit : 0;
         const settings = executionSettingsRef.current;
@@ -823,6 +827,13 @@ function App() {
       return;
     }
     const signalId = crypto.randomUUID();
+    if (!isOverUnder) {
+      evenOddSignalIdsRef.current.add(signalId);
+      if (evenOddSignalIdsRef.current.size > 5_000) {
+        const oldest = evenOddSignalIdsRef.current.values().next().value;
+        if (oldest) evenOddSignalIdsRef.current.delete(oldest);
+      }
+    }
     const opportunityCandidate = currentOpportunityCandidatesRef.current.find(candidate =>
       candidate.strategy === (isOverUnder ? "OVER_UNDER" : "EVEN_ODD") &&
       candidate.direction === lockedSide && candidate.trigger_count === selectedEntryCount);
@@ -837,7 +848,7 @@ function App() {
       entry_mode: executionSettingsRef.current.entryMode,
       latest_digit: digit,
       tick_sequence: runTickSequenceRef.current,
-      market_context: evenOddMarketContextRef.current,
+      ...(!isOverUnder ? { market_context: evenOddMarketContextRef.current } : {}),
       window_sample_size: runtime.window.size,
       execution_mode: executionModeRef.current,
       purchases_per_signal: executionSettingsRef.current.purchasesPerSignal,
