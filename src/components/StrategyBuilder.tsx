@@ -229,11 +229,21 @@ export default function StrategyBuilder({ client }: Props) {
       ["Buy sent", "execution_buy_request_sent"],
       ["Buy acknowledged", "execution_buy_response_received"],
       ["Contract settled", "contract_settled"],
+      ["Acknowledged to settled", "ack_to_settle"],
     ] as const;
     return stages.map(([label, type]) => {
       const matching = operations.flatMap(op => op.events.filter(event => event.event_type === type));
-      const latencies = matching.map(event => Number(event.payload?.latency_ms)).filter(value => Number.isFinite(value) && value >= 0);
-      return { label, count: matching.length, averageLatency: avg(latencies), latencySamples: latencies.length };
+      let latencies: number[] = [];
+      if (type === "ack_to_settle") {
+        latencies = operations.flatMap(op => {
+          const ack = op.events.find(event => event.event_type === "execution_buy_response_received");
+          const settled = op.events.find(event => event.event_type === "contract_settled");
+          return ack && settled ? [Date.parse(settled.event_at) - Date.parse(ack.event_at)] : [];
+        }).filter(value => Number.isFinite(value) && value >= 0);
+      } else {
+        latencies = matching.map(event => Number(event.payload?.latency_ms ?? (type === "execution_buy_request_sent" ? event.payload?.queue_wait_ms : null))).filter(value => Number.isFinite(value) && value >= 0);
+      }
+      return { label, count: type === "ack_to_settle" ? latencies.length : matching.length, averageLatency: avg(latencies), latencySamples: latencies.length };
     });
   }, [operations]);
 
@@ -374,7 +384,7 @@ export default function StrategyBuilder({ client }: Props) {
 
     <div className="strategy-section-head"><div><span>01 · PURCHASE LIFECYCLE</span><h2>When each execution stage happened</h2></div><small>Counts and request latency from recorded timestamps</small></div>
     <div className="strategy-lifecycle-grid">
-      {lifecycle.map(stage => <article key={stage.label}><span>{stage.label}</span><b>{loading ? "—" : stage.count.toLocaleString()}</b><small>{stage.averageLatency === null ? "Latency unavailable" : "Avg response " + n(stage.averageLatency, 0) + " ms · " + stage.latencySamples + " samples"}</small></article>)}
+      {lifecycle.map(stage => <article key={stage.label}><span>{stage.label}</span><b>{loading ? "—" : stage.count.toLocaleString()}</b><small>{stage.averageLatency === null ? "Latency unavailable" : (stage.label === "Buy sent" ? "Avg queue wait " : stage.label === "Acknowledged to settled" ? "Avg contract duration " : "Avg response ") + n(stage.averageLatency, 0) + " ms · " + stage.latencySamples + " samples"}</small></article>)}
     </div>
     <p className="strategy-footnote">A buy request sent is not a purchase. A successful buy response is Deriv's acknowledgement. Settlement is recorded separately. Request, acknowledgement and settlement timestamps are kept distinct.</p>
 
