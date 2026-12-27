@@ -21,7 +21,6 @@ export class RunResearchRecorder {
   private starting = false;
   private startingPromise: Promise<void> | null = null;
   private lastSnapshot: RecorderSnapshot | null = null;
-  private sessionMode: SessionMode = "analysis";
   private marketSymbol = "";
   private tickBuffer: TickSample[] = [];
   private observationQueue: Record<string, unknown>[] = [];
@@ -68,6 +67,8 @@ export class RunResearchRecorder {
     settingsSnapshot: Record<string, unknown>;
   }): Promise<void> {
     if (this.sessionId) await this.finishSession("stopped");
+    this.tickBuffer = [];
+    this.lastSnapshot = null;
     this.starting = true;
     const pending = this.createSession(input);
     this.startingPromise = pending;
@@ -81,10 +82,7 @@ export class RunResearchRecorder {
   }): Promise<void> {
     await this.identityPromise;
     if (!this.client || !this.userId || this.closed) { this.starting = false; return; }
-    if (this.sessionId) await this.finishSession("stopped");
     this.marketSymbol = input.marketSymbol;
-    this.sessionMode = input.sessionMode;
-    this.tickBuffer = [];
     const { data, error } = await this.client.from("trading_sessions").insert({
       user_id: this.userId,
       market_symbol: input.marketSymbol,
@@ -106,8 +104,8 @@ export class RunResearchRecorder {
       settings: input.settingsSnapshot,
     });
     this.notice("Research recording active · Run session saved.");
-    this.lastSnapshot = null;
-    while (this.tickBuffer.length >= 25) this.queueObservation(this.lastSnapshot ?? input);
+    const snapshot = this.lastSnapshot;
+    while (this.tickBuffer.length >= 25 && snapshot) this.queueObservation(snapshot);
     if (this.tickBuffer.length) this.scheduleFlush();
   }
 
@@ -120,7 +118,10 @@ export class RunResearchRecorder {
     if (!this.flushTimer) {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
-        if (this.tickBuffer.length) this.queueObservation(input);
+        while (this.tickBuffer.length) {
+          const latest = this.lastSnapshot ?? input;
+          this.queueObservation(latest);
+        }
         void this.flush();
       }, 2_000);
     }
@@ -227,7 +228,7 @@ export class RunResearchRecorder {
   }
 
   async setStatus(status: Extract<SessionStatus, "running" | "paused">): Promise<void> {
-    if (!this.client || !this.userId || !this.sessionId) return;
+    if (!this.client || !this.userId || !this.sessionId || !this.sessionActive) return;
     const { error } = await this.client.from("trading_sessions").update({
       status,
       paused_at: status === "paused" ? new Date().toISOString() : null,
@@ -240,8 +241,8 @@ export class RunResearchRecorder {
     if (this.startingPromise) await this.startingPromise;
     if (!this.sessionId || !this.client || !this.userId) return;
     const sessionId = this.sessionId;
-    this.sessionActive = false;
     this.recordEvent("run_" + status, { pending_tick_samples: this.tickBuffer.length });
+    this.sessionActive = false;
     while (this.tickBuffer.length) {
       const finalSnapshot = this.lastSnapshot ?? {
         marketSymbol: this.marketSymbol,
