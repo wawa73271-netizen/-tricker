@@ -297,16 +297,20 @@ export default function StrategyBuilder({ client }: Props) {
   }, [operations]);
 
   const conditions = useMemo(() => {
-    const groups = new Map<string, { trigger: number; pctBand: string; momentum: string; sequence: string; greenBlue: string; samples: number; simWins: number; simLosses: number; actualWins: number; actualLosses: number; actualBuys: number; pnl: Record<string, number> }>();
+    const groups = new Map<string, { trigger: number; pctBand: string; momentum: string; longMomentum: string; tickSpeed: string; sequence: string; greenBlue: string; samples: number; simWins: number; simLosses: number; actualWins: number; actualLosses: number; actualBuys: number; pnl: Record<string, number> }>();
     for (const row of candidates) {
       const w200 = row.snapshot?.windows?.["200"];
       const p200 = typeof w200?.selected_pct === "number" ? w200.selected_pct : null;
       const band = p200 === null ? "Unknown" : p200 < 45 ? "<45%" : p200 < 50 ? "45–49.9%" : p200 < 55 ? "50–54.9%" : p200 < 60 ? "55–59.9%" : "60%+";
       const rate = Number(row.snapshot?.windows?.["20"]?.rate_pp_per_tick);
       const momentum = !Number.isFinite(rate) ? "UNKNOWN" : rate > 0 ? "GAINING" : rate < 0 ? "FALLING" : "FLAT";
+      const longRate = Number(row.snapshot?.windows?.["200"]?.rate_pp_per_tick);
+      const longMomentum = !Number.isFinite(longRate) ? "UNKNOWN" : longRate > 0 ? "GAINING" : longRate < 0 ? "FALLING" : "FLAT";
+      const speedValue = Number(row.snapshot?.tick_rate_per_second);
+      const tickSpeed = !Number.isFinite(speedValue) ? "UNKNOWN" : speedValue < 0.8 ? "SLOW" : speedValue > 1.2 ? "FAST" : "NORMAL";
       const gb = String(row.snapshot?.green_blue?.status ?? "UNKNOWN");
-      const key = [row.trigger, band, momentum, row.sequenceClass, gb].join("|");
-      const group = groups.get(key) ?? { trigger: row.trigger, pctBand: band, momentum, sequence: row.sequenceClass, greenBlue: gb, samples: 0, simWins: 0, simLosses: 0, actualWins: 0, actualLosses: 0, actualBuys: 0, pnl: {} };
+      const key = [row.trigger, band, momentum, longMomentum, tickSpeed, row.sequenceClass, gb].join("|");
+      const group = groups.get(key) ?? { trigger: row.trigger, pctBand: band, momentum, longMomentum, tickSpeed, sequence: row.sequenceClass, greenBlue: gb, samples: 0, simWins: 0, simLosses: 0, actualWins: 0, actualLosses: 0, actualBuys: 0, pnl: {} };
       group.samples += 1;
       if (row.simulated === "WIN") group.simWins += 1;
       if (row.simulated === "LOSS") group.simLosses += 1;
@@ -423,9 +427,9 @@ export default function StrategyBuilder({ client }: Props) {
     <p className="strategy-footnote">Sequence labels use the first ten recorded market ticks after a return touch: continuation means at least 70% match the selected side; reversal means at least 70% match the opposite side; alternating means at least 70% of adjacent digits switch parity. These are descriptive labels, not entry rules.</p>
 
     <div className="strategy-section-head"><div><span>04 · WINNING RANGES & COMBINATIONS</span><h2>Which conditions appear together in stronger samples?</h2></div><small>Exploratory condition groups · minimum 15 candidates</small></div>
-    <div className="strategy-table-wrap"><table className="strategy-table strategy-wide"><thead><tr><th>Trigger</th><th>200T selected-side range</th><th>20T momentum</th><th>Sequence after touch</th><th>Green / Blue</th><th>Samples</th><th>Next-tick W/L</th><th>Win rate</th><th>95% lower bound</th><th>Actual contract W/L</th><th>Actual P/L</th></tr></thead><tbody>
-      {conditions.slice(0, 25).map(group => <tr key={[group.trigger,group.pctBand,group.momentum,group.sequence,group.greenBlue].join("|")}><td>{group.trigger}</td><td>{group.pctBand}</td><td>{group.momentum}</td><td>{group.sequence}</td><td>{group.greenBlue}</td><td>{group.samples}</td><td>{group.simWins} / {group.simLosses}</td><td>{pct(group.simWins, group.simWins + group.simLosses)}</td><td>{(group.lower * 100).toFixed(1)}%</td><td>{group.actualWins} / {group.actualLosses}</td><td>{money(group.pnl)}</td></tr>)}
-      {!conditions.length && <tr><td colSpan={11} className="strategy-empty">Not enough completed samples in these condition combinations yet. Continue collecting normal Run observations.</td></tr>}
+    <div className="strategy-table-wrap"><table className="strategy-table strategy-wide"><thead><tr><th>Trigger</th><th>200T selected-side range</th><th>20T momentum</th><th>200T momentum</th><th>Tick speed</th><th>Sequence after touch</th><th>Green / Blue</th><th>Samples</th><th>Next-tick W/L</th><th>Win rate</th><th>95% lower bound</th><th>Actual contract W/L</th><th>Actual P/L</th></tr></thead><tbody>
+      {conditions.slice(0, 25).map(group => <tr key={[group.trigger,group.pctBand,group.momentum,group.longMomentum,group.tickSpeed,group.sequence,group.greenBlue].join("|")}><td>{group.trigger}</td><td>{group.pctBand}</td><td>{group.momentum}</td><td>{group.longMomentum}</td><td>{group.tickSpeed}</td><td>{group.sequence}</td><td>{group.greenBlue}</td><td>{group.samples}</td><td>{group.simWins} / {group.simLosses}</td><td>{pct(group.simWins, group.simWins + group.simLosses)}</td><td>{(group.lower * 100).toFixed(1)}%</td><td>{group.actualWins} / {group.actualLosses}</td><td>{money(group.pnl)}</td></tr>)}
+      {!conditions.length && <tr><td colSpan={13} className="strategy-empty">Not enough completed samples in these condition combinations yet. Continue collecting normal Run observations.</td></tr>}
     </tbody></table></div>
 
     <div className="strategy-section-head"><div><span>05 · LOSS INVESTIGATION</span><h2>What warning conditions were present in losing purchases?</h2></div><small>Counts may overlap; a factor is not proof of causation</small></div>
