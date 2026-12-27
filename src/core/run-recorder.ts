@@ -128,8 +128,8 @@ export class RunResearchRecorder {
       if (this.rollingDigits.length > 1_000) this.rollingDigits.shift();
       this.totalTickCount += 1;
     }
-    if (this.tickBuffer.length >= 25) this.queueObservation(input);
     if (!this.flushTimer) {
+      const flushDelay = this.tickBuffer.length >= 25 ? 0 : 2_000;
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
         if (this.sessionId) {
