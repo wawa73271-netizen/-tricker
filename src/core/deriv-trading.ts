@@ -6,6 +6,7 @@ export type DigitComparisonSide = "MATCHES" | "DIFFERS";
 export type TradeSide = DigitSide | OverUnderSide | DigitComparisonSide;
 export type EvenOddQuote = {
   operationId?: string;
+  signalId?: string;
   side: DigitSide;
   proposalId: string;
   askPrice: number;
@@ -56,7 +57,7 @@ export function getDigitContractSpec(side: TradeSide, comparisonDigit?: number):
   }
 }
 
-type ExecutionTrace = { source: "AUTO" | "MANUAL" | "SWI"; operationId: string };
+type ExecutionTrace = { source: "AUTO" | "MANUAL" | "SWI"; operationId: string; signalId?: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; telemetry?: ExecutionTrace; sentAt?: number; requestType?: string };
 type Message = { req_id?: number; msg_type?: string; error?: { message?: string; code?: string }; proposal?: { id?: string; ask_price?: number; payout?: number; contract_type?: string; barrier?: string | number }; buy?: { contract_id?: number; buy_price?: number; payout?: number }; balance?: { balance?: number; currency?: string }; subscription?: { id?: string | number }; proposal_open_contract?: Record<string, any> };
 type QueuedRequest = { type: string; payload: Record<string, unknown>; resolve: (value: any) => void; reject: (error: Error) => void; telemetry?: ExecutionTrace; queuedAt: number };
@@ -127,12 +128,12 @@ export class DerivTradingClient {
     this.status("DISCONNECTED");
   }
 
-  async buyEvenOdd(side: DigitSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
-    return this.buyDigitContract(side, stake, symbol, undefined, source);
+  async buyEvenOdd(side: DigitSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO", signalId?: string): Promise<number> {
+    return this.buyDigitContract(side, stake, symbol, undefined, source, signalId);
   }
 
-  async buyOverUnder(side: OverUnderSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
-    return this.buyDigitContract(side, stake, symbol, undefined, source);
+  async buyOverUnder(side: OverUnderSide, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO", signalId?: string): Promise<number> {
+    return this.buyDigitContract(side, stake, symbol, undefined, source, signalId);
   }
 
   async buyDigitComparison(side: DigitComparisonSide, comparisonDigit: number, stake: number, symbol: string, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
@@ -154,6 +155,7 @@ export class DerivTradingClient {
     oppositeStreak: 2 | 3 | 4,
     candidates: readonly DigitSide[],
     source: "AUTO" | "SWI" = "AUTO",
+    signalId?: string,
   ): Promise<EvenOddQuote[]> {
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
     if (values.length !== 1_000 || values.some(value => !Number.isInteger(value) || value < 0 || value > 9)) {
@@ -169,7 +171,7 @@ export class DerivTradingClient {
         proposal: 1, amount: stake, basis: "stake", contract_type: spec.contractType,
         currency: this.account!.currency, duration: 1, duration_unit: "t",
         underlying_symbol: symbol,
-      }, { source, operationId });
+      }, { source, operationId, signalId });
       const proposal = response?.proposal;
       if (!proposal?.id) throw new Error("Deriv did not return a valid " + side + " quote.");
       if (proposal.contract_type && proposal.contract_type !== spec.contractType) throw new Error("Deriv returned a mismatched Even/Odd contract type.");
@@ -181,7 +183,7 @@ export class DerivTradingClient {
       const expectedProfit = estimate.probability * payout - askPrice;
       const conservativeExpectedProfit = estimate.lowerBound95 * payout - askPrice;
       return {
-        operationId, side, proposalId: String(proposal.id), askPrice, payout,
+        operationId, signalId, side, proposalId: String(proposal.id), askPrice, payout,
         estimatedWinProbability: estimate.probability,
         lowerBound95: estimate.lowerBound95,
         expectedProfit, conservativeExpectedProfit, samples: estimate.samples,
@@ -199,7 +201,7 @@ export class DerivTradingClient {
     if (!this.account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     const spec = getDigitContractSpec(quote.side);
     const operationId = quote.operationId ?? crypto.randomUUID();
-    const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice }, { source, operationId });
+    const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice }, { source, operationId, signalId: quote.signalId });
     const contractId = Number(bought?.buy?.contract_id);
     if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the Even/Odd purchase.");
     this.expectedContracts.set(contractId, { contractType: spec.contractType });
@@ -269,13 +271,13 @@ export class DerivTradingClient {
     return contractId;
   }
 
-  private async buyDigitContract(side: TradeSide, stake: number, symbol: string, comparisonDigit?: number, source: "AUTO" | "MANUAL" | "SWI" = "AUTO"): Promise<number> {
+  private async buyDigitContract(side: TradeSide, stake: number, symbol: string, comparisonDigit?: number, source: "AUTO" | "MANUAL" | "SWI" = "AUTO", signalId?: string): Promise<number> {
     const account = this.account;
     if (!account || this.socket?.readyState !== WebSocket.OPEN) throw new Error("Your Deriv trading connection is not ready.");
     if (!Number.isFinite(stake) || stake <= 0) throw new Error("Stake must be greater than zero.");
     const spec = getDigitContractSpec(side, comparisonDigit);
     const operationId = crypto.randomUUID();
-    const trace = { source, operationId } as const;
+    const trace = { source, operationId, signalId } as const;
     const proposalRequest = {
       proposal: 1, amount: stake, basis: "stake",
       contract_type: spec.contractType,
