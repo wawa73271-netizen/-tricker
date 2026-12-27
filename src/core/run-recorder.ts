@@ -31,6 +31,7 @@ export class RunResearchRecorder {
   private observationQueue: Record<string, unknown>[] = [];
   private eventQueue: Record<string, unknown>[] = [];
   private preSessionEvents: Array<{ eventType: string; payload: Record<string, unknown>; eventAt: string }> = [];
+  private operationSessions = new Map<string, { sessionId: string; userId: string }>();
   private tradeWrites = new Map<number, { sessionId: string; userId: string; write: Promise<void> }>();
   private sessionActive = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -243,8 +244,17 @@ export class RunResearchRecorder {
   }
 
   recordEvent(eventType: string, payload: Record<string, unknown>, eventAt = new Date().toISOString()): void {
-    if (!this.userId || this.closed) return;
-    if (!this.sessionId || !this.sessionActive) {
+    if (this.closed) return;
+    const operationId = typeof payload.operation_id === "string" ? payload.operation_id : null;
+    let target = operationId ? this.operationSessions.get(operationId) : undefined;
+    if (!target && this.sessionId && this.userId && this.sessionActive) {
+      target = { sessionId: this.sessionId, userId: this.userId };
+      if (operationId) {
+        this.operationSessions.set(operationId, target);
+        if (this.operationSessions.size > 5_000) this.operationSessions.delete(this.operationSessions.keys().next().value as string);
+      }
+    }
+    if (!target) {
       if (this.starting) {
         this.preSessionEvents.push({ eventType, payload, eventAt });
         if (this.preSessionEvents.length > 2_000) this.preSessionEvents.shift();
@@ -252,8 +262,8 @@ export class RunResearchRecorder {
       return;
     }
     this.eventQueue.push({
-      user_id: this.userId,
-      session_id: this.sessionId,
+      user_id: target.userId,
+      session_id: target.sessionId,
       event_type: eventType.slice(0, 80),
       event_at: eventAt,
       payload,
