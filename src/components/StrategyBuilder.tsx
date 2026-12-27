@@ -196,6 +196,7 @@ export default function StrategyBuilder({ client }: Props) {
           botSignal: null, simulated: "PENDING", outcomeDigit: null, outcomeSequence: null,
           life: [], operations: [], actualBuys: 0, settled: 0, wins: 0, losses: 0, profitByCurrency: {},
           sequenceBefore: String(p.parity_sequence_before_touch ?? ""), sequenceAfter: "", sequenceClass: "INSUFFICIENT",
+          counterfactualQuotes: [],
         });
       }
     }
