@@ -42,7 +42,7 @@ begin
       when e.event_type = 'execution_proposal_request_sent' then
         (coalesce(e.payload, '{}'::jsonb)
           - array[
-            'contract_id', 'request_id', 'request_payload', 'account_id', 'loginid',
+            'contract_id', 'proposal_id', 'request_id', 'request_payload', 'account_id', 'loginid',
             'user_id', 'email', 'token', 'access_token', 'api_token', 'authorization'
           ]::text[])
         || jsonb_build_object(
@@ -50,13 +50,16 @@ begin
           jsonb_strip_nulls(jsonb_build_object(
             'duration', e.payload -> 'request_payload' ->> 'duration',
             'duration_unit', e.payload -> 'request_payload' ->> 'duration_unit',
-            'contract_type', e.payload -> 'request_payload' ->> 'contract_type'
+            'contract_type', e.payload -> 'request_payload' ->> 'contract_type',
+            'stake_amount', e.payload -> 'request_payload' ->> 'amount',
+            'currency', e.payload -> 'request_payload' ->> 'currency',
+            'market_symbol', e.payload -> 'request_payload' ->> 'underlying_symbol'
           ))
         )
       else
         coalesce(e.payload, '{}'::jsonb)
           - array[
-            'contract_id', 'request_id', 'request_payload', 'account_id', 'loginid',
+            'contract_id', 'proposal_id', 'request_id', 'request_payload', 'account_id', 'loginid',
             'user_id', 'email', 'token', 'access_token', 'api_token', 'authorization'
           ]::text[]
     end
