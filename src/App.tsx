@@ -407,6 +407,7 @@ function App() {
     values: readonly number[],
     generation: number,
     source: "AUTO" | "SWI" = "AUTO",
+    signalId?: string,
   ) => {
     const canContinue = () => runningRef.current || swiEnabledRef.current;
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
@@ -416,7 +417,7 @@ function App() {
           !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Even/Odd direction changed or purchases were paused before quote authorization.");
       }
-      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, entryCount, [side], source);
+      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, entryCount, [side], source, signalId);
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current) {
         throw new Error("Market data changed during recovery. Waiting for a fresh signal.");
       }
@@ -836,7 +837,7 @@ function App() {
       }
       evenOddPurchasePendingRef.current = true;
       const signalGeneration = evenOddRunGenerationRef.current;
-      void dispatchEvenOddPurchases(lockedSide as DigitSide, { ...executionSettingsRef.current, entryCount: selectedEntryCount }, client, probabilitySample, signalGeneration, swiEnabledRef.current ? "SWI" : "AUTO")
+      void dispatchEvenOddPurchases(lockedSide as DigitSide, { ...executionSettingsRef.current, entryCount: selectedEntryCount }, client, probabilitySample, signalGeneration, swiEnabledRef.current ? "SWI" : "AUTO", signalId)
         .catch(error => {
           const message = error instanceof Error ? error.message : "Even/Odd edge assessment failed.";
           recordDecision({ title: "Purchase not taken", detail: message, status: "BLOCK" });
@@ -858,8 +859,8 @@ function App() {
     const placePurchase = () => {
       if (!feedHealthyRef.current) throw new Error("Market data is recovering. Waiting for fresh ticks.");
       return isOverUnder
-        ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO")
-        : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO");
+        ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO", signalId)
+        : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO", signalId);
     };
     const runSignalPurchases = async () => {
       if (mode === "FAST") {
