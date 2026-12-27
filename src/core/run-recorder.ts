@@ -81,7 +81,7 @@ export class RunResearchRecorder {
     settingsSnapshot: Record<string, unknown>;
   }): Promise<void> {
     await this.identityPromise;
-    if (!this.client || !this.userId || this.closed) { this.starting = false; return; }
+    if (!this.client || !this.userId || this.closed) { this.starting = false; this.tickBuffer = []; this.lastSnapshot = null; return; }
     this.marketSymbol = input.marketSymbol;
     const { data, error } = await this.client.from("trading_sessions").insert({
       user_id: this.userId,
@@ -92,6 +92,8 @@ export class RunResearchRecorder {
     }).select("id").single();
     if (error || !data?.id) {
       this.starting = false;
+      this.tickBuffer = [];
+      this.lastSnapshot = null;
       this.notice("Research recording failed to start · " + (error?.message ?? "Session ID missing"));
       return;
     }
@@ -260,7 +262,7 @@ export class RunResearchRecorder {
       stopped_at: new Date().toISOString(),
     }).eq("id", sessionId).eq("user_id", this.userId);
     if (error) this.notice("Research session could not be closed · " + error.message);
-    if (this.sessionId === sessionId && this.observationQueue.length === 0 && this.eventQueue.length === 0 && this.tradeWrites.size === 0) this.sessionId = null;
+    if (this.sessionId === sessionId) this.sessionId = null;
     this.starting = false;
     this.startingPromise = null;
   }
@@ -274,7 +276,7 @@ export class RunResearchRecorder {
   }
 
   private async flush(): Promise<void> {
-    if (this.flushing || !this.client || !this.sessionId || this.closed) return;
+    if (this.flushing || !this.client || this.closed) return;
     this.flushing = true;
     try {
       while (this.observationQueue.length) {
