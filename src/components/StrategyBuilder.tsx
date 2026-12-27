@@ -574,8 +574,11 @@ export default function StrategyBuilder({ client }: Props) {
         : { title: "Loss explanation coverage", detail: "No linked actual losses are available for this analysis yet." },
       missedReason
         ? { title: "Most common eligible missed reason", detail: missedReason.reason.replace(/_/g, " ") + " affected " +
-            missedReason.count + " eligible Even/Odd candidates. Their first-next-tick results were " +
-            missedReason.nextTickWins + " wins and " + missedReason.nextTickLosses + " losses. Compare this with proposal/buy latency before relaxing any rejection." }
+            missedReason.count + " eligible Even/Odd candidates. " + missedReason.pricedQuotes +
+            " had recorded quotes, with " + missedReason.quoteWins + " quote-based wins and " + missedReason.quoteLosses +
+            " losses; hypothetical net P/L " + money(missedReason.quotePnl) + ". Unpriced next-tick observations: " +
+            missedReason.unpricedNextTickWins + " wins / " + missedReason.unpricedNextTickLosses +
+            " losses. Compare these results with request latency before relaxing any rejection." }
         : { title: "Missed-entry adjustment", detail: "No eligible missed Even/Odd opportunities are currently classified." },
     ];
   }, [conditions, lossSignals, missed]);
