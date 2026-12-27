@@ -287,18 +287,19 @@ export default function StrategyBuilder({ client }: Props) {
   }, [candidates]);
 
   const lifecycleStats = useMemo(() => {
-    const stageMap = new Map<string, LifecycleSnapshot[]>();
+    const stageMap = new Map<string, { stage: string; direction: string; trigger: number; items: LifecycleSnapshot[] }>();
     for (const row of candidates) for (const snapshot of row.lifecycleSnapshots) {
-      const list = stageMap.get(snapshot.stage) ?? [];
-      list.push(snapshot);
-      stageMap.set(snapshot.stage, list);
+      const key = [row.direction,row.trigger,snapshot.stage].join("|");
+      const group = stageMap.get(key) ?? { stage:snapshot.stage, direction:row.direction, trigger:row.trigger, items:[] };
+      group.items.push(snapshot);
+      stageMap.set(key, group);
     }
     const averageField = (items: LifecycleSnapshot[], key: keyof LifecycleSnapshot) => {
       const values = items.map(item => item[key]).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
       return values.length ? values.reduce((sum,value) => sum+value,0)/values.length : null;
     };
-    const stages = [...stageMap.entries()].map(([stage,items]) => ({
-      stage, samples: items.length,
+    const stages = [...stageMap.values()].map(({stage,direction,trigger,items}) => ({
+      stage, direction, trigger, samples: items.length,
       evenPct: averageField(items,"evenPct20"), oddPct: averageField(items,"oddPct20"),
       evenRate: averageField(items,"evenRate20"), oddRate: averageField(items,"oddRate20"),
       evenChange: averageField(items,"evenChange20"), oddChange: averageField(items,"oddChange20"),
@@ -432,8 +433,8 @@ export default function StrategyBuilder({ client }: Props) {
       <article><span>AVERAGE PROPOSAL LATENCY</span><b>{lifecycleStats.proposalLatency === null ? "—" : num(lifecycleStats.proposalLatency,0)+" ms"}</b><small>Request sent → proposal response</small></article>
       <article><span>AVERAGE BUY ACK LATENCY</span><b>{lifecycleStats.buyLatency === null ? "—" : num(lifecycleStats.buyLatency,0)+" ms"}</b><small>Buy request sent → Deriv acknowledgement</small></article>
     </div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Market stage</th><th>Average Even (20T)</th><th>Average Odd (20T)</th><th>Even momentum (pp/tick)</th><th>Odd momentum (pp/tick)</th><th>Even/Odd pp change vs prior block</th><th>Tick speed / sec</th><th>Sample size</th><th>Green / Blue</th></tr></thead><tbody>
-      {lifecycleStats.stages.map(stage => <tr key={stage.stage}><td>{stage.stage} · {stage.samples} samples</td><td>{num(stage.evenPct,2)}%</td><td>{num(stage.oddPct,2)}%</td><td>{num(stage.evenRate,5)}</td><td>{num(stage.oddRate,5)}</td><td>{num(stage.evenChange,2)} / {num(stage.oddChange,2)} pp</td><td>{num(stage.tickRate,3)}</td><td>{num(stage.sampleSize,0)}</td><td>{stage.greenBlue}</td></tr>)}
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Direction</th><th>Trigger</th><th>Market stage</th><th>Average Even (20T)</th><th>Average Odd (20T)</th><th>Even momentum (pp/tick)</th><th>Odd momentum (pp/tick)</th><th>Even/Odd pp change vs prior block</th><th>Tick speed / sec</th><th>Sample size</th><th>Green / Blue</th></tr></thead><tbody>
+      {lifecycleStats.stages.map(stage => <tr key={[stage.direction,stage.trigger,stage.stage].join("|")}><td>{stage.direction}</td><td>{stage.trigger}</td><td>{stage.stage} · {stage.samples} samples</td><td>{num(stage.evenPct,2)}%</td><td>{num(stage.oddPct,2)}%</td><td>{num(stage.evenRate,5)}</td><td>{num(stage.oddRate,5)}</td><td>{num(stage.evenChange,2)} / {num(stage.oddChange,2)} pp</td><td>{num(stage.tickRate,3)}</td><td>{num(stage.sampleSize,0)}</td><td>{stage.greenBlue}</td></tr>)}
     </tbody></table></div>
     <p className="strategy-footnote">Acknowledgement means Deriv returned a successful buy response; it does not mean the contract has settled. Proposal and buy latency are measured separately. Percentages and momentum are captured from the live 20-tick window at each stage. Contract tick snapshots collected while open: {lifecycleStats.contractTickSnapshots.toLocaleString()}. A dash means this telemetry was not available for an older event.</p>
 
