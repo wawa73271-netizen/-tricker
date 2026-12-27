@@ -7,7 +7,7 @@ type Tick = { digit: number; quote?: string; observedAt?: string; tick_sequence?
 type LifeEvent = ResearchEvent;
 type Operation = { id: string; events: LifeEvent[] };
 type Candidate = {
-  id: string; sessionId: string; time: string; market: string; direction: string; trigger: number; streak: number;
+  id: string; sessionId: string; time: string; market: string; direction: string; trigger: number; streak: number; tickSequence: number;
   snapshot: Record<string, any>; signalContext: Record<string, any> | null; reason: string; reasonCode: string;
   botSignal: boolean | null; simulated: string; outcomeDigit: number | null; outcomeSequence: number | null;
   life: LifeEvent[]; operations: Operation[]; actualBuys: number; settled: number; wins: number; losses: number;
@@ -115,7 +115,7 @@ export default function StrategyBuilder({ client }: Props) {
         byId.set(String(p.candidate_id), {
           id: String(p.candidate_id), sessionId: event.session_id, time: event.event_at,
           market: String(p.market_symbol ?? "—"), direction: String(p.direction ?? "—"),
-          trigger: Number(p.trigger_count ?? 0), streak: Number(p.opposite_streak_length ?? 0),
+          trigger: Number(p.trigger_count ?? 0), streak: Number(p.opposite_streak_length ?? 0), tickSequence: Number(p.tick_sequence ?? 0),
           snapshot: p.feature_snapshot ?? {}, signalContext: null, reason: "Awaiting bot evaluation",
           reasonCode: "pending", botSignal: null, simulated: "PENDING", outcomeDigit: null, outcomeSequence: null,
           life: [], operations: [], actualBuys: 0, settled: 0, wins: 0, losses: 0, profitByCurrency: {},
@@ -195,7 +195,7 @@ export default function StrategyBuilder({ client }: Props) {
         }
       }
       const ticks = tickMap.get(row.sessionId) ?? [];
-      const after = ticks.filter(tick => Number(tick.tick_sequence) > Number(row.snapshot?.tick_sequence ?? 0) &&
+      const after = ticks.filter(tick => Number(tick.tick_sequence) > Number(row.tickSequence) &&
         Number(tick.tick_sequence) <= Number(row.snapshot?.tick_sequence ?? 0) + 10).map(tick => parity(Number(tick.digit))).join("");
       row.sequenceAfter = after || (row.outcomeDigit === null ? "" : parity(row.outcomeDigit));
       row.sequenceClass = sequenceClass(row.sequenceAfter, row.direction);
@@ -312,6 +312,24 @@ export default function StrategyBuilder({ client }: Props) {
     });
   }, [candidates]);
 
+  const sequenceTransitions = useMemo(() => {
+    const groups = new Map<string, { transition: string; candidates: number; simWins: number; simLosses: number; actualWins: number; actualLosses: number }>();
+    for (const row of candidates) {
+      const before = row.sequenceBefore.slice(-6);
+      const after = row.sequenceAfter.slice(0, 6);
+      if (before.length < 6 || after.length < 3) continue;
+      const transition = before + " → " + after;
+      const group = groups.get(transition) ?? { transition, candidates: 0, simWins: 0, simLosses: 0, actualWins: 0, actualLosses: 0 };
+      group.candidates++;
+      if (row.simulated === "WIN") group.simWins++;
+      if (row.simulated === "LOSS") group.simLosses++;
+      group.actualWins += row.wins;
+      group.actualLosses += row.losses;
+      groups.set(transition, group);
+    }
+    return [...groups.values()].sort((a, b) => b.candidates - a.candidates).slice(0, 15);
+  }, [candidates]);
+
   const missed = useMemo(() => {
     const rows = candidates.filter(row => row.actualBuys === 0);
     const byReason = new Map<string, { reason: string; count: number; nextTickWins: number; nextTickLosses: number; continuation: number; alternating: number }>();
@@ -372,6 +390,10 @@ export default function StrategyBuilder({ client }: Props) {
     <div className="strategy-sequence-grid">
       {sequenceGroups.map(group => <article key={group.type}><span>{group.type}</span><b>{group.candidates.toLocaleString()}</b><small>Simulated {group.simulatedWins}W / {group.simulatedLosses}L · Actual {group.wins}W / {group.losses}L from {group.settled} settled</small></article>)}
     </div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Last six parity results at return touch → next recorded results</th><th>Samples</th><th>Simulated W/L</th><th>Actual W/L</th></tr></thead><tbody>
+      {sequenceTransitions.map(group => <tr key={group.transition}><td>{group.transition}</td><td>{group.candidates}</td><td>{group.simWins} / {group.simLosses}</td><td>{group.actualWins} / {group.actualLosses}</td></tr>)}
+      {!sequenceTransitions.length && <tr><td colSpan={4} className="strategy-empty">Sequence transition samples are not available yet.</td></tr>}
+    </tbody></table></div>
     <p className="strategy-footnote">Sequence labels use the first ten recorded market ticks after a return touch: continuation means at least 70% match the selected side; reversal means at least 70% match the opposite side; alternating means at least 70% of adjacent digits switch parity. These are descriptive labels, not entry rules.</p>
 
     <div className="strategy-section-head"><div><span>04 · WINNING RANGES & COMBINATIONS</span><h2>Which conditions appear together in stronger samples?</h2></div><small>Exploratory condition groups · minimum 15 candidates</small></div>
