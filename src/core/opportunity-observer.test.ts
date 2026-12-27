@@ -12,6 +12,21 @@ const step = (observer: OpportunityObserver, digits: number[], sequence: number)
   });
 
 describe("Even/Odd sequence research", () => {
+  it("records a six-tick continuation sequence as OOEEEE", () => {
+    const observer = new OpportunityObserver();
+    step(observer,[1],1);
+    step(observer,[1,3],2);
+    step(observer,[1,3,1],3);
+    step(observer,[1,3,1,3],4);
+    step(observer,[1,3,1,3,2],5);
+    step(observer,[1,3,1,3,2,4],6);
+    step(observer,[1,3,1,3,2,4,6],7);
+    const complete = step(observer,[1,3,1,3,2,4,6,8],8).events
+      .filter(event=>event.payload.sequence_only===true);
+    expect(complete).toHaveLength(3);
+    expect(complete.every(event=>event.payload.sequence_pattern_6==="OOEEEE")).toBe(true);
+    expect(complete.every(event=>event.payload.outcome==="WIN")).toBe(true);
+  });
   it("distinguishes OOEEEE from OOEOEO while retaining the first next-tick result", () => {
     const observer = new OpportunityObserver();
     step(observer,[1],1);
