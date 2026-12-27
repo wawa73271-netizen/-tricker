@@ -144,7 +144,7 @@ function App() {
   const lastResearchTickAtRef = useRef(0);
   const lastResearchTickIntervalRef = useRef<number | null>(null);
   const executionResearchRef = useRef(new Map<string, Record<string, unknown>>());
-  const signalOpportunityRef = useRef(new Map<string, string>());
+  const signalOpportunityRef = useRef(new Map<string, { candidateId: string | null; strategy: "EVEN_ODD" | "OVER_UNDER" }>());
   const contractResearchTimelineRef = useRef(new Map<string, Array<Record<string, unknown>>>());
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
@@ -250,16 +250,19 @@ function App() {
       onExecutionEvent: (eventType, payload, source) => {
         if (source === "AUTO") {
           const operationId = typeof payload.operation_id === "string" ? payload.operation_id : "";
+          const signalId = typeof payload.signal_id === "string" ? payload.signal_id : "";
+          const signalContext = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
+          const isEvenOddResearch = signalContext?.strategy === "EVEN_ODD";
           const prior = operationId ? (executionResearchRef.current.get(operationId) ?? {}) : {};
-          const next = { ...prior };
+          const next = { ...prior, research_strategy: signalContext?.strategy ?? prior.research_strategy };
           next.market_symbol = typeof next.market_symbol === "string" ? next.market_symbol : marketRef.current;
           const researchMarket = String(next.market_symbol || marketRef.current);
-          const stageSnapshot = researchMarketSnapshot(researchMarket);
-          if (eventType === "proposal_request_sent") {
+          const stageSnapshot = isEvenOddResearch ? researchMarketSnapshot(researchMarket) : null;
+          if (isEvenOddResearch && eventType === "proposal_request_sent") {
             next.proposal_sent_at = payload.sent_at ?? null;
             next.proposal_sent_snapshot = stageSnapshot;
           }
-          if (eventType === "proposal_response_received") {
+          if (isEvenOddResearch && eventType === "proposal_response_received") {
             next.proposal_received_at = payload.received_at ?? null;
             next.proposal_latency_ms = payload.latency_ms ?? null;
             next.proposal_received_snapshot = stageSnapshot;
@@ -268,11 +271,11 @@ function App() {
               contract_type: payload.contract_type ?? null, barrier: payload.barrier ?? null,
             };
           }
-          if (eventType === "buy_request_sent") {
+          if (isEvenOddResearch && eventType === "buy_request_sent") {
             next.buy_sent_at = payload.sent_at ?? null;
             next.buy_sent_snapshot = stageSnapshot;
           }
-          if (eventType === "buy_response_received") {
+          if (isEvenOddResearch && eventType === "buy_response_received") {
             next.buy_acknowledged_at = payload.received_at ?? null;
             next.buy_latency_ms = payload.latency_ms ?? null;
             next.buy_acknowledged_snapshot = stageSnapshot;
@@ -287,13 +290,11 @@ function App() {
           }
           const enriched = {
             ...payload, source: "normal_run",
-            lifecycle_timing: next,
-            market_snapshot: stageSnapshot,
+            ...(isEvenOddResearch ? { lifecycle_timing: next, market_snapshot: stageSnapshot } : {}),
           };
           recorderRef.current?.recordEvent("execution_" + eventType, enriched);
-          const signalId = typeof payload.signal_id === "string" ? payload.signal_id : "";
-          const candidateId = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
-          if (eventType === "proposal_response_received" && candidateId) {
+          const candidateId = signalContext?.candidateId ?? undefined;
+          if (isEvenOddResearch && eventType === "proposal_response_received" && candidateId) {
             recorderRef.current?.recordEvent("opportunity_evaluated", {
               candidate_id: candidateId, research_stage: "proposal_response_received",
               signal_id: signalId, operation_id: operationId || null,
@@ -322,8 +323,10 @@ function App() {
           recorderRef.current?.recordEvent("purchase_confirmed", {
             contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType,
             barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, source: "normal_run",
-            lifecycle_timing: operationId ? executionResearchRef.current.get(operationId) ?? {} : {},
-            market_snapshot: researchMarketSnapshot(marketRef.current),
+            ...(operationId && executionResearchRef.current.get(operationId)?.research_strategy === "EVEN_ODD" ? {
+              lifecycle_timing: executionResearchRef.current.get(operationId) ?? {},
+              market_snapshot: researchMarketSnapshot(marketRef.current),
+            } : {}),
           });
         }
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
@@ -334,13 +337,15 @@ function App() {
       },
       onContract: (contract, operationId) => {
         const contractId = Number(contract.contract_id);
-        const operationMarket = operationId && typeof executionResearchRef.current.get(operationId)?.market_symbol === "string"
-          ? String(executionResearchRef.current.get(operationId)?.market_symbol)
+        const operationResearch = operationId ? executionResearchRef.current.get(operationId) : undefined;
+        const isEvenOddResearch = operationResearch?.research_strategy === "EVEN_ODD";
+        const operationMarket = operationId && typeof operationResearch?.market_symbol === "string"
+          ? String(operationResearch.market_symbol)
           : marketRef.current;
         const isManualUpdate = manualContractIdsRef.current.has(contractId);
         const isSwiUpdate = swiContractIdsRef.current.has(contractId);
         if (!contract.is_sold) {
-          if (!isManualUpdate && !isSwiUpdate && operationId) {
+          if (!isManualUpdate && !isSwiUpdate && operationId && isEvenOddResearch) {
             const timeline = contractResearchTimelineRef.current.get(operationId) ?? [];
             timeline.push({
               observed_at: new Date().toISOString(),
@@ -381,9 +386,11 @@ function App() {
             barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout,
             profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null,
             exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null,
-            lifecycle_timing: operationId ? executionResearchRef.current.get(operationId) ?? {} : {},
-            market_snapshot: researchMarketSnapshot(operationMarket),
-            contract_market_timeline: operationId ? contractResearchTimelineRef.current.get(operationId) ?? [] : [],
+            ...(isEvenOddResearch ? {
+              lifecycle_timing: operationResearch ?? {},
+              market_snapshot: researchMarketSnapshot(operationMarket),
+              contract_market_timeline: operationId ? contractResearchTimelineRef.current.get(operationId) ?? [] : [],
+            } : {}),
           });
           if (operationId) {
             executionResearchRef.current.delete(operationId);
@@ -972,11 +979,12 @@ function App() {
     const opportunityCandidate = currentOpportunityCandidatesRef.current.find(candidate =>
       candidate.strategy === (isOverUnder ? "OVER_UNDER" : "EVEN_ODD") &&
       candidate.direction === lockedSide && candidate.trigger_count === selectedEntryCount);
-    if (opportunityCandidate) {
-      detectedOpportunityIdsRef.current.add(opportunityCandidate.candidate_id);
-      signalOpportunityRef.current.set(signalId, opportunityCandidate.candidate_id);
-      if (signalOpportunityRef.current.size > 5_000) signalOpportunityRef.current.delete(signalOpportunityRef.current.keys().next().value as string);
-    }
+    if (opportunityCandidate) detectedOpportunityIdsRef.current.add(opportunityCandidate.candidate_id);
+    signalOpportunityRef.current.set(signalId, {
+      candidateId: opportunityCandidate?.candidate_id ?? null,
+      strategy: isOverUnder ? "OVER_UNDER" : "EVEN_ODD",
+    });
+    if (signalOpportunityRef.current.size > 5_000) signalOpportunityRef.current.delete(signalOpportunityRef.current.keys().next().value as string);
     recorderRef.current?.recordEvent("signal_detected", {
       signal_id: signalId,
       opportunity_candidate_id: opportunityCandidate?.candidate_id ?? null,
