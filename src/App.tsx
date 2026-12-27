@@ -261,6 +261,8 @@ function App() {
             signal_id: signalId || prior.signal_id || null,
             direction: signalContext?.direction ?? prior.direction ?? null,
             trigger_count: signalContext?.triggerCount ?? prior.trigger_count ?? null,
+            selected_contract_type: signalContext?.direction === "EVEN" ? "DIGITEVEN"
+              : signalContext?.direction === "ODD" ? "DIGITODD" : prior.selected_contract_type ?? null,
           };
           next.market_symbol = typeof next.market_symbol === "string" ? next.market_symbol : marketRef.current;
           const researchMarket = String(next.market_symbol || marketRef.current);
@@ -324,9 +326,20 @@ function App() {
         if (source === "MANUAL") manualContractIdsRef.current.add(contractId);
         if (source === "SWI") swiContractIdsRef.current.add(contractId);
         if (source === "AUTO") {
+          const purchaseResearch = operationId ? executionResearchRef.current.get(operationId) : undefined;
+          const purchaseMarket = typeof purchaseResearch?.market_symbol === "string" ? purchaseResearch.market_symbol : marketRef.current;
+          if (operationId && purchaseResearch?.research_strategy === "EVEN_ODD") {
+            executionResearchRef.current.set(operationId, {
+              ...purchaseResearch,
+              contract_id: contractId,
+              contract_type: contractType,
+              purchase_confirmed_at: new Date().toISOString(),
+              purchase_confirmed_snapshot: researchMarketSnapshot(purchaseMarket),
+            });
+          }
           recorderRef.current?.recordTradePurchase({
             contractId,
-            marketSymbol: marketRef.current,
+            marketSymbol: purchaseMarket,
             contractType,
             direction: side,
             stake: Number(buyPrice ?? executionSettingsRef.current.stake),
@@ -336,18 +349,18 @@ function App() {
               operation_id: operationId ?? null,
               signal_id: operationId ? executionResearchRef.current.get(operationId)?.signal_id ?? null : null,
               candidate_id: operationId ? executionResearchRef.current.get(operationId)?.candidate_id ?? null : null,
-              direction: side, contract_type: contractType, market_symbol: marketRef.current,
+              direction: side, contract_type: contractType, market_symbol: purchaseMarket,
             },
           });
           recorderRef.current?.recordEvent("purchase_confirmed", {
             contract_id: contractId, operation_id: operationId ?? null,
             signal_id: operationId ? executionResearchRef.current.get(operationId)?.signal_id ?? null : null,
             candidate_id: operationId ? executionResearchRef.current.get(operationId)?.candidate_id ?? null : null,
-            market_symbol: marketRef.current, direction: side, side, contract_type: contractType,
+            market_symbol: purchaseMarket, direction: side, side, contract_type: contractType,
             barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, source: "normal_run",
             ...(operationId && executionResearchRef.current.get(operationId)?.research_strategy === "EVEN_ODD" ? {
               lifecycle_timing: executionResearchRef.current.get(operationId) ?? {},
-              market_snapshot: researchMarketSnapshot(marketRef.current),
+              market_snapshot: researchMarketSnapshot(purchaseMarket),
             } : {}),
           });
         }
