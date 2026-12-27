@@ -35,6 +35,82 @@ const contextOf = (event?: LifeEvent) => event?.payload?.market_context && typeo
 const liveEligible = (row: Candidate) => row.liveBranch.toLowerCase() === "even / odd" &&
   (row.liveSide.toLowerCase() === "both" || row.liveSide.toUpperCase() === row.direction);
 const avg = (values: number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+const contextFromTicks = (ticks: Tick[], at: string): Record<string, any> | null => {
+  if (!ticks.length) return null;
+  const target = Date.parse(at);
+  if (!Number.isFinite(target)) return null;
+  let low = 0, high = ticks.length - 1, index = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const tickAt = Date.parse(String(ticks[mid].observedAt ?? ""));
+    if (Number.isFinite(tickAt) && tickAt <= target) { index = mid; low = mid + 1; }
+    else high = mid - 1;
+  }
+  if (index < 0) return null;
+  const pctAt = (end: number, size: number) => {
+    if (end < 0) return null;
+    const sample = ticks.slice(Math.max(0, end - size + 1), end + 1);
+    return sample.length ? sample.filter(tick => Number(tick.digit) % 2 === 0).length / sample.length * 100 : null;
+  };
+  const windows: Record<string, Record<string, number | null>> = {};
+  for (const size of [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000]) {
+    const evenPct = pctAt(index, size);
+    const previousPct = pctAt(index - 1, size);
+    const priorPct = pctAt(index - 2, size);
+    const rate = evenPct !== null && previousPct !== null ? evenPct - previousPct : null;
+    const previousRate = previousPct !== null && priorPct !== null ? previousPct - priorPct : null;
+    const acceleration = rate !== null && previousRate !== null ? rate - previousRate : null;
+    const sampleSize = Math.min(size, index + 1);
+    windows[String(size)] = {
+      sample_size: sampleSize,
+      even_pct: evenPct === null ? null : Number(evenPct.toFixed(3)),
+      odd_pct: evenPct === null ? null : Number((100 - evenPct).toFixed(3)),
+      even_change_pp: rate === null ? null : Number(rate.toFixed(5)),
+      odd_change_pp: rate === null ? null : Number((-rate).toFixed(5)),
+      even_rate_pp_per_tick: rate === null ? null : Number(rate.toFixed(5)),
+      odd_rate_pp_per_tick: rate === null ? null : Number((-rate).toFixed(5)),
+      even_acceleration_pp_per_tick2: acceleration === null ? null : Number(acceleration.toFixed(5)),
+      odd_acceleration_pp_per_tick2: acceleration === null ? null : Number((-acceleration).toFixed(5)),
+    };
+  }
+  const sample = ticks.slice(Math.max(0, index - 999), index + 1);
+  const counts = Array(10).fill(0) as number[];
+  sample.forEach(tick => { const digit = Number(tick.digit); if (Number.isInteger(digit) && digit >= 0 && digit <= 9) counts[digit]++; });
+  const ranked = counts.map((count, digit) => ({ digit, count })).sort((a, b) => b.count - a.count || a.digit - b.digit);
+  const previous50 = ticks.slice(Math.max(0, index - 99), Math.max(0, index - 49));
+  const latest50 = ticks.slice(Math.max(0, index - 49), index + 1);
+  const greenBlue = ranked.slice(0, 2).map((item, rank) => {
+    const before = previous50.length ? previous50.filter(tick => Number(tick.digit) === item.digit).length / previous50.length * 100 : null;
+    const now = latest50.length ? latest50.filter(tick => Number(tick.digit) === item.digit).length / latest50.length * 100 : null;
+    return { rank: rank + 1, digit: item.digit, side: item.digit % 2 === 0 ? "EVEN" : "ODD", count_1000: item.count,
+      previous_50_pct: before === null ? null : Number(before.toFixed(3)), latest_50_pct: now === null ? null : Number(now.toFixed(3)),
+      change_pp: before === null || now === null ? null : Number((now - before).toFixed(3)),
+      trend: before === null || now === null ? "COLLECTING" : now > before ? "GAINING" : now < before ? "LOSING" : "STABLE" };
+  });
+  const sameSide = greenBlue.length === 2 && greenBlue[0].side === greenBlue[1].side;
+  const bothGaining = greenBlue.length === 2 && greenBlue.every(item => item.trend === "GAINING");
+  const current = ticks[index];
+  const previousAt = index > 0 ? Date.parse(String(ticks[index - 1].observedAt ?? "")) : NaN;
+  const currentAt = Date.parse(String(current.observedAt ?? ""));
+  const interval = Number.isFinite(previousAt) && Number.isFinite(currentAt) ? currentAt - previousAt : null;
+  return {
+    strategy: "EVEN_ODD",
+    observed_at: current.observedAt ?? at,
+    tick_sequence: current.tick_sequence ?? null,
+    latest_digit: current.digit,
+    latest_quote: current.quote ?? null,
+    parity_sequence: ticks.slice(Math.max(0, index - 49), index + 1).map(tick => parity(Number(tick.digit))).join(""),
+    windows,
+    digit_counts_1000: Object.fromEntries(counts.map((count, digit) => [String(digit), count])),
+    green_blue: { green: greenBlue[0] ?? null, blue: greenBlue[1] ?? null,
+      status: bothGaining && sameSide ? "STRONG_SAME_SIDE" : bothGaining ? "CONFLICT" : "MIXED" },
+    top_two_digit_share_pct: sample.length ? Number((greenBlue.reduce((sum, item) => sum + item.count_1000, 0) / sample.length * 100).toFixed(3)) : null,
+    tick_interval_ms: interval,
+    tick_rate_per_second: interval && interval > 0 ? Number((1_000 / interval).toFixed(4)) : null,
+    reconstructed_from_tick_batches: true,
+  };
+};
+
 const trendLabel = (value: number | null) => value === null ? "UNAVAILABLE" : value > 0 ? "RISING" : value < 0 ? "FALLING" : "FLAT";
 const sequenceClass = (sequence: string, direction: string) => {
   if (sequence.length < 5) return "INSUFFICIENT";
@@ -196,6 +272,13 @@ export default function StrategyBuilder({ client }: Props) {
         }
       }
       const ticks = tickMap.get(row.sessionId) ?? [];
+      row.life = row.life.map(event => {
+        if (contextOf(event)) return event;
+        const reconstructed = contextFromTicks(ticks, event.event_at);
+        return reconstructed ? { ...event, payload: { ...event.payload, market_context: reconstructed } } : event;
+      });
+      row.signalContext = contextOf(row.life.find(event => event.event_type === "signal_detected")) ??
+        contextFromTicks(ticks, row.time);
       const after = ticks.filter(tick => Number(tick.tick_sequence) > Number(row.tickSequence) &&
         Number(tick.tick_sequence) <= Number(row.tickSequence) + 10).map(tick => parity(Number(tick.digit))).join("");
       row.sequenceAfter = after || (row.outcomeDigit === null ? "" : parity(row.outcomeDigit));
