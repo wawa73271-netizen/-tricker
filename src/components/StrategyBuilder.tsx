@@ -12,6 +12,7 @@ type Candidate = {
   botSignal: boolean | null; simulated: string; outcomeDigit: number | null; outcomeSequence: number | null;
   life: LifeEvent[]; operations: Operation[]; actualBuys: number; settled: number; wins: number; losses: number;
   profitByCurrency: Record<string, number>; sequenceBefore: string; sequenceAfter: string; sequenceClass: string;
+  counterfactualQuotes: Array<{ outcome: string; pnl: number; currency: string; digit: number; askPrice: number; payout: number }>;
 };
 type Props = { client: SupabaseClient | null };
 
@@ -286,6 +287,36 @@ export default function StrategyBuilder({ client }: Props) {
       });
       row.signalContext = contextOf(row.life.find(event => event.event_type === "signal_detected")) ??
         contextFromTicks(ticks, row.time);
+      if (row.actualBuys === 0 && liveEligible(row)) {
+        for (const operation of row.operations) {
+          const quoteEvent = operation.events.find(event => event.event_type === "execution_proposal_response_received");
+          const proposalEvent = operation.events.find(event => event.event_type === "execution_proposal_request_sent");
+          const terms = proposalEvent?.payload?.contract_terms ?? {};
+          const duration = Number(terms.duration);
+          const unit = String(terms.duration_unit ?? "");
+          const askPrice = Number(quoteEvent?.payload?.ask_price);
+          const payout = Number(quoteEvent?.payload?.payout);
+          if (!quoteEvent || !Number.isFinite(askPrice) || askPrice <= 0 || !Number.isFinite(payout) || payout <= 0 || unit !== "t" || !Number.isInteger(duration) || duration < 1) continue;
+          const intentEvent = operation.events.find(event => event.event_type === "execution_buy_request_sent") ?? quoteEvent;
+          const intentAt = Date.parse(intentEvent.event_at);
+          const entryTick = ticks.find(tick => Date.parse(String(tick.observedAt ?? "")) > intentAt);
+          if (!entryTick || typeof entryTick.tick_sequence !== "number") continue;
+          const settlementSequence = Number(entryTick.tick_sequence) + duration - 1;
+          const settlementTick = ticks.find(tick => Number(tick.tick_sequence) >= settlementSequence);
+          if (!settlementTick) continue;
+          const digit = Number(settlementTick.digit);
+          const outcome = parity(digit) === (row.direction === "EVEN" ? "E" : "O") ? "WIN" : "LOSS";
+          const currency = String(terms.currency ?? quoteEvent.payload?.currency ?? "UNKNOWN");
+          row.counterfactualQuotes.push({
+            outcome,
+            pnl: outcome === "WIN" ? payout - askPrice : -askPrice,
+            currency,
+            digit,
+            askPrice,
+            payout,
+          });
+        }
+      }
       const after = ticks.filter(tick => Number(tick.tick_sequence) > Number(row.tickSequence) &&
         Number(tick.tick_sequence) <= Number(row.tickSequence) + 10).map(tick => parity(Number(tick.digit))).join("");
       row.sequenceAfter = after || (row.outcomeDigit === null ? "" : parity(row.outcomeDigit));
@@ -480,13 +511,22 @@ export default function StrategyBuilder({ client }: Props) {
 
   const missed = useMemo(() => {
     const rows = candidates.filter(row => row.actualBuys === 0 && liveEligible(row));
-    const byReason = new Map<string, { reason: string; count: number; nextTickWins: number; nextTickLosses: number; continuation: number; alternating: number }>();
+    const byReason = new Map<string, { reason: string; count: number; pricedQuotes: number; quoteWins: number; quoteLosses: number; quotePnl: Record<string, number>; unpricedNextTickWins: number; unpricedNextTickLosses: number; continuation: number; alternating: number }>();
     for (const row of rows) {
       const key = row.reasonCode || "unknown";
-      const item = byReason.get(key) ?? { reason: key, count: 0, nextTickWins: 0, nextTickLosses: 0, continuation: 0, alternating: 0 };
+      const item = byReason.get(key) ?? { reason: key, count: 0, pricedQuotes: 0, quoteWins: 0, quoteLosses: 0, quotePnl: {}, unpricedNextTickWins: 0, unpricedNextTickLosses: 0, continuation: 0, alternating: 0 };
       item.count++;
-      if (row.simulated === "WIN") item.nextTickWins++;
-      if (row.simulated === "LOSS") item.nextTickLosses++;
+      if (row.counterfactualQuotes.length) {
+        item.pricedQuotes += row.counterfactualQuotes.length;
+        row.counterfactualQuotes.forEach(quote => {
+          if (quote.outcome === "WIN") item.quoteWins++;
+          if (quote.outcome === "LOSS") item.quoteLosses++;
+          item.quotePnl[quote.currency] = (item.quotePnl[quote.currency] ?? 0) + quote.pnl;
+        });
+      } else {
+        if (row.simulated === "WIN") item.unpricedNextTickWins++;
+        if (row.simulated === "LOSS") item.unpricedNextTickLosses++;
+      }
       if (row.sequenceClass === "CONTINUATION") item.continuation++;
       if (row.sequenceClass === "ALTERNATING") item.alternating++;
       byReason.set(key, item);
@@ -603,11 +643,11 @@ export default function StrategyBuilder({ client }: Props) {
     </div>
 
     <div className="strategy-section-head"><div><span>07 · MISSED OPPORTUNITIES</span><h2>What happened when the bot did not buy?</h2></div><small>Counterfactual next-tick evidence only</small></div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Bot decision reason</th><th>Missed candidates</th><th>Next-tick wins</th><th>Next-tick losses</th><th>Continuation</th><th>Alternating</th></tr></thead><tbody>
-      {missed.map(item => <tr key={item.reason}><td>{item.reason.replace(/_/g," ")}</td><td>{item.count}</td><td className="positive">{item.nextTickWins}</td><td className="negative">{item.nextTickLosses}</td><td>{item.continuation}</td><td>{item.alternating}</td></tr>)}
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Bot decision reason</th><th>Missed candidates</th><th>Priced quote contracts</th><th>Quote-based W/L</th><th>Hypothetical net P/L</th><th>Unpriced next-tick W/L</th><th>Continuation</th><th>Alternating</th></tr></thead><tbody>
+      {missed.map(item => <tr key={item.reason}><td>{item.reason.replace(/_/g," ")}</td><td>{item.count}</td><td>{item.pricedQuotes}</td><td>{item.quoteWins} / {item.quoteLosses}</td><td>{money(item.quotePnl)}</td><td>{item.unpricedNextTickWins} / {item.unpricedNextTickLosses}</td><td>{item.continuation}</td><td>{item.alternating}</td></tr>)}
       {!missed.length && <tr><td colSpan={6} className="strategy-empty">No missed candidates recorded.</td></tr>}
     </tbody></table></div>
-    <p className="strategy-footnote">Recorded Even/Odd proposal requests in the audited dataset use a 1-tick contract (duration 1, unit t). Missed candidates are compared against the first market tick after the return touch, which is a useful one-tick proxy but does not reproduce proposal/buy latency or an executable fill. It is therefore not labelled a hypothetical contract win or profit. Proposal duration and contract type are retained as safe terms for future comparisons; payout/price assumptions must be grounded in an actual quote.</p>
+    <p className="strategy-footnote">Recorded Even/Odd proposal requests in the audited dataset use a 1-tick contract (duration 1, unit t). When an eligible missed candidate has a real proposal quote, the research uses its recorded ask price, payout, duration, and the first recorded tick after the intended buy-request time (or proposal response if no buy request was sent) to calculate a quote-based one-tick counterfactual. This is not an executed fill and does not include slippage or guarantee the request would have been accepted. Candidates without a quote are shown separately as unpriced next-tick observations; they are not assigned hypothetical profit.</p>
 
     <div className="strategy-section-head"><div><span>08 · RESEARCH COVERAGE</span><h2>How much evidence supports these explanations?</h2></div></div>
     <div className="strategy-coverage-grid">
