@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type SessionMode = "analysis" | "demo_trading" | "real_trading";
 type SessionStatus = "running" | "paused" | "stopped" | "completed";
-type TickSample = { digit: number; quote: string; observedAt: string; tickSequence?: number };
+type TickSample = { digit: number; quote: string; observedAt: string; tick_sequence?: number };
 type RecorderSnapshot = {
   marketSymbol: string;
   ticks: TickSample[];
