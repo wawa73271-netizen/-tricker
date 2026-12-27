@@ -6,7 +6,7 @@ type CandidateRow = {
   id: string; time: string; market: string; strategy: string; direction: string; trigger: number;
   streak: number; simulated: string; actualBuys: number; actualSettled: number; actualWins: number; actualLosses: number;
   actualProfit: number; reason: string; botSignal: boolean | null; momentum: string; momentumRate: number | null;
-  acceleration: number | null; trend: string; greenBlue: string; sampleReady: boolean;
+  acceleration: number | null; tickIntervalMs: number | null; trend: string; greenBlue: string; sampleReady: boolean;
 };
 type Props = { client: SupabaseClient | null };
 
@@ -94,6 +94,7 @@ export default function StrategyBuilder({ client }: Props) {
           actualWins: 0, actualLosses: 0, actualProfit: 0, reason: "Awaiting bot evaluation", botSignal: null,
           momentum, momentumRate: typeof w20.rate_pp_per_tick === "number" ? w20.rate_pp_per_tick : null,
           acceleration: typeof w20.acceleration_pp_per_tick2 === "number" ? w20.acceleration_pp_per_tick2 : null,
+          tickIntervalMs: typeof snapshot.tick_interval_ms === "number" ? snapshot.tick_interval_ms : null,
           trend: Number.isFinite(trend) ? trend >= 50 ? "200T TARGET LEADING" : "200T TARGET TRAILING" : "200T COLLECTING",
           greenBlue: String(snapshot.green_blue?.status ?? "—"), sampleReady: Boolean(snapshot.sample_ready_1000),
         });
@@ -152,13 +153,17 @@ export default function StrategyBuilder({ client }: Props) {
   }, [candidates]);
 
   const conditions = useMemo(() => {
-    const groups = new Map<string, { strategy: string; trigger: number; momentum: string; trend: string; greenBlue: string; total: number; wins: number }>();
+    const groups = new Map<string, { strategy: string; trigger: number; momentum: string; trend: string; greenBlue: string; total: number; wins: number; actualSettled: number; actualWins: number; actualLosses: number; actualProfit: number }>();
     for (const row of candidates) {
       if (row.simulated !== "WIN" && row.simulated !== "LOSS") continue;
       const key = [row.strategy, row.trigger, row.momentum, row.trend, row.greenBlue].join("|");
-      const group = groups.get(key) ?? { strategy: row.strategy, trigger: row.trigger, momentum: row.momentum, trend: row.trend, greenBlue: row.greenBlue, total: 0, wins: 0 };
+      const group = groups.get(key) ?? { strategy: row.strategy, trigger: row.trigger, momentum: row.momentum, trend: row.trend, greenBlue: row.greenBlue, total: 0, wins: 0, actualSettled: 0, actualWins: 0, actualLosses: 0, actualProfit: 0 };
       group.total += 1;
       if (row.simulated === "WIN") group.wins += 1;
+      group.actualSettled += row.actualSettled;
+      group.actualWins += row.actualWins;
+      group.actualLosses += row.actualLosses;
+      group.actualProfit += row.actualProfit;
       groups.set(key, group);
     }
     return [...groups.values()].filter(group => group.total >= 30).map(group => ({ ...group, winRate: group.wins / group.total, lower: wilsonLower(group.wins, group.total) }))
@@ -200,15 +205,15 @@ export default function StrategyBuilder({ client }: Props) {
       {!grouped.length && <tr><td colSpan={8} className="strategy-empty">{loading ? "Loading recorded opportunities…" : "No opportunity observations yet. Start a normal Run to begin collecting them."}</td></tr>}
     </tbody></table></div>
     <div className="strategy-section-head"><div><span>CONDITION DISCOVERY</span><h2>Conditions associated with better outcomes</h2></div><small>Sorted by 95% Wilson lower confidence bound</small></div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Branch</th><th>Trigger</th><th>20-tick momentum</th><th>200-tick context</th><th>Green / Blue</th><th>Samples</th><th>Win rate</th><th>95% lower bound</th></tr></thead><tbody>
-      {conditions.slice(0, 15).map(row => <tr key={row.strategy + row.trigger + row.momentum + row.trend + row.greenBlue}><td>{row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under"}</td><td>{row.trigger}</td><td>{row.momentum}</td><td>{row.trend}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{(row.winRate * 100).toFixed(1)}%</td><td>{(row.lower * 100).toFixed(1)}%</td></tr>)}
-      {!conditions.length && <tr><td colSpan={8} className="strategy-empty">No condition group has 30 completed samples yet. More normal Run observations are needed before ranking conditions.</td></tr>}
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Branch</th><th>Trigger</th><th>20-tick momentum</th><th>200-tick context</th><th>Green / Blue</th><th>Samples</th><th>Simulated win rate</th><th>95% lower bound</th><th>Actual settled</th><th>Actual W/L</th><th>Actual net P/L</th></tr></thead><tbody>
+      {conditions.slice(0, 15).map(row => <tr key={row.strategy + row.trigger + row.momentum + row.trend + row.greenBlue}><td>{row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under"}</td><td>{row.trigger}</td><td>{row.momentum}</td><td>{row.trend}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{(row.winRate * 100).toFixed(1)}%</td><td>{(row.lower * 100).toFixed(1)}%</td><td>{row.actualSettled}</td><td>{row.actualWins} / {row.actualLosses}</td><td className={row.actualProfit >= 0 ? "positive" : "negative"}>{(row.actualProfit >= 0 ? "+" : "") + num(row.actualProfit)}</td></tr>)}
+      {!conditions.length && <tr><td colSpan={11} className="strategy-empty">No condition group has 30 completed samples yet. More normal Run observations are needed before ranking conditions.</td></tr>}
     </tbody></table></div>
     <div className="strategy-section-head"><div><span>OPPORTUNITY AUDIT</span><h2>Actual buys, skipped entries and outcomes</h2></div><label className="strategy-filter">BRANCH<select value={filter} onChange={event => setFilter(event.target.value)}><option value="ALL">All branches</option><option value="EVEN_ODD">Even / Odd</option><option value="OVER_UNDER">Over / Under</option></select></label></div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Time</th><th>Branch / side</th><th>Trigger</th><th>Market streak</th><th>20T momentum</th><th>20T rate (pp/tick)</th><th>20T acceleration</th><th>Bot decision</th><th>Missed result</th><th>Actual W/L</th><th>Actual P/L</th></tr></thead><tbody>
-      {filtered.slice(0, 100).map(row => <tr key={row.id}><td>{new Date(row.time).toLocaleString()}</td><td>{row.strategy.replace("_", " ")} · {row.direction}</td><td>{row.trigger}</td><td>{row.streak}</td><td>{row.momentum}</td><td>{num(row.momentumRate, 4)}</td><td>{num(row.acceleration, 4)}</td><td title={row.reason} className={row.actualBuys ? "positive" : row.botSignal ? "muted" : "negative"}>{row.actualBuys ? "BOUGHT" : row.botSignal ? "SIGNAL · NO BUY" : "MISSED / SKIPPED"}</td><td className={row.simulated === "WIN" ? "positive" : row.simulated === "LOSS" ? "negative" : "muted"}>{row.simulated}</td><td>{row.actualWins} / {row.actualLosses} ({row.actualSettled} settled)</td><td className={row.actualProfit >= 0 ? "positive" : "negative"}>{(row.actualProfit >= 0 ? "+" : "") + num(row.actualProfit)}</td></tr>)}
-      {!filtered.length && <tr><td colSpan={11} className="strategy-empty">{loading ? "Loading opportunities…" : "No matching opportunities yet."}</td></tr>}
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Time</th><th>Market</th><th>Branch / side</th><th>Trigger</th><th>Market streak</th><th>1K baseline</th><th>Tick interval</th><th>20T momentum</th><th>20T rate (pp/tick)</th><th>20T acceleration</th><th>Bot decision</th><th>Missed result</th><th>Actual W/L</th><th>Actual P/L</th></tr></thead><tbody>
+      {filtered.slice(0, 100).map(row => <tr key={row.id}><td>{new Date(row.time).toLocaleString()}</td><td>{row.market}</td><td>{row.strategy.replace("_", " ")} · {row.direction}</td><td>{row.trigger}</td><td>{row.streak}</td><td>{row.sampleReady ? "READY" : "COLLECTING"}</td><td>{row.tickIntervalMs === null ? "—" : num(row.tickIntervalMs, 0) + " ms"}</td><td>{row.momentum}</td><td>{num(row.momentumRate, 4)}</td><td>{num(row.acceleration, 4)}</td><td title={row.reason} className={row.actualBuys ? "positive" : row.botSignal ? "muted" : "negative"}>{row.actualBuys ? "BOUGHT" : row.botSignal ? "SIGNAL · NO BUY" : "MISSED / SKIPPED"}</td><td className={row.simulated === "WIN" ? "positive" : row.simulated === "LOSS" ? "negative" : "muted"}>{row.simulated}</td><td>{row.actualWins} / {row.actualLosses} ({row.actualSettled} settled)</td><td className={row.actualProfit >= 0 ? "positive" : "negative"}>{(row.actualProfit >= 0 ? "+" : "") + num(row.actualProfit)}</td></tr>)}
+      {!filtered.length && <tr><td colSpan={14} className="strategy-empty">{loading ? "Loading opportunities…" : "No matching opportunities yet."}</td></tr>}
     </tbody></table></div>
-    <p className="strategy-footnote">The simulated result is the first market tick after the return touch, not a Deriv contract fill or guaranteed payout. Actual P/L only includes confirmed and settled contracts linked to a signal. Old sessions recorded before the opportunity observer are not retroactively counted. Condition groups are shown only after 30 completed simulated outcomes and ranked by the 95% Wilson lower bound; they remain exploratory, not a proven strategy.</p>
+    <p className="strategy-footnote">The simulated result is the first market tick after the return touch, not a Deriv contract fill or guaranteed payout. 2/3/4 trigger samples can overlap when one opposite streak reaches several trigger lengths, so they are not independent samples. Actual P/L only includes confirmed and settled contracts linked to a signal. Old sessions recorded before the opportunity observer are not retroactively counted. Condition groups are shown only after 30 completed simulated outcomes and ranked by the 95% Wilson lower bound; they remain exploratory, not a proven strategy.</p>
   </section>;
 }
