@@ -92,8 +92,10 @@ export default function StrategyBuilder({ client }: Props) {
 
     const priority: Record<string, number> = {
       opportunity_detected: 0, opportunity_evaluated: 1, opportunity_outcome: 2,
-      signal_detected: 3, execution_buy_response_received: 4,
-      execution_proposal_request_failed: 5, execution_buy_request_failed: 6, contract_settled: 7,
+      signal_detected: 3, execution_proposal_request_sent: 4, execution_proposal_response_received: 5,
+      execution_buy_request_sent: 6, execution_buy_response_received: 7,
+      execution_proposal_request_failed: 8, execution_buy_request_failed: 9,
+      contract_active: 10, contract_settled: 11,
     };
     const orderedEvents = [...events].sort((a, b) => a.event_at.localeCompare(b.event_at) ||
       (priority[a.event_type] ?? 99) - (priority[b.event_type] ?? 99));
@@ -173,7 +175,7 @@ export default function StrategyBuilder({ client }: Props) {
       } else if (event.event_type === "signal_detected" && p.signal_id && p.opportunity_candidate_id) {
         signalToCandidate.set(String(p.signal_id), String(p.opportunity_candidate_id));
       } else if (event.event_type === "execution_buy_response_received" && p.signal_id && p.operation_id) {
-        const candidateId = signalToCandidate.get(String(p.signal_id));
+        const candidateId = p.candidate_id ? String(p.candidate_id) : signalToCandidate.get(String(p.signal_id));
         if (candidateId) {
           operationToCandidate.set(String(p.operation_id), candidateId);
           const row = byId.get(candidateId);
@@ -236,8 +238,24 @@ export default function StrategyBuilder({ client }: Props) {
             });
           }
         }
+      } else if (event.event_type === "contract_active" && p.operation_id) {
+        const candidateId = p.candidate_id ? String(p.candidate_id) : operationToCandidate.get(String(p.operation_id));
+        const row = candidateId ? byId.get(candidateId) : undefined;
+        const activeW20 = p.market_snapshot?.windows?.["20"] ?? {};
+        if (row) row.lifecycleSnapshots.push({
+          stage: "Contract active",
+          evenPct20: typeof activeW20.even_pct === "number" ? activeW20.even_pct : null,
+          oddPct20: typeof activeW20.odd_pct === "number" ? activeW20.odd_pct : null,
+          evenRate20: typeof activeW20.even_rate_pp_per_tick === "number" ? activeW20.even_rate_pp_per_tick : null,
+          oddRate20: typeof activeW20.odd_rate_pp_per_tick === "number" ? activeW20.odd_rate_pp_per_tick : null,
+          evenChange20: typeof activeW20.even_change_pp === "number" ? activeW20.even_change_pp : null,
+          oddChange20: typeof activeW20.odd_change_pp === "number" ? activeW20.odd_change_pp : null,
+          tickRatePerSecond: typeof p.market_snapshot?.tick_rate_per_second === "number" ? p.market_snapshot.tick_rate_per_second : null,
+          tickSampleSize: typeof p.market_snapshot?.sample_size === "number" ? p.market_snapshot.sample_size : null,
+          greenBlueStatus: String(p.market_snapshot?.green_blue?.status ?? "—"),
+        });
       } else if (event.event_type === "contract_settled" && p.operation_id) {
-        const candidateId = operationToCandidate.get(String(p.operation_id));
+        const candidateId = p.candidate_id ? String(p.candidate_id) : operationToCandidate.get(String(p.operation_id));
         const row = candidateId ? byId.get(candidateId) : undefined;
         if (row) {
           row.actualSettled += 1;

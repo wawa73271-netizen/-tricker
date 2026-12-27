@@ -144,7 +144,7 @@ function App() {
   const lastResearchTickAtRef = useRef(0);
   const lastResearchTickIntervalRef = useRef<number | null>(null);
   const executionResearchRef = useRef(new Map<string, Record<string, unknown>>());
-  const signalOpportunityRef = useRef(new Map<string, { candidateId: string | null; strategy: "EVEN_ODD" | "OVER_UNDER" | null }>());
+  const signalOpportunityRef = useRef(new Map<string, { candidateId: string | null; strategy: "EVEN_ODD" | "OVER_UNDER" | null; direction: string | null; triggerCount: number | null }>());
   const contractResearchTimelineRef = useRef(new Map<string, Array<Record<string, unknown>>>());
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
@@ -214,8 +214,13 @@ function App() {
       return { rank:index+1, digit:item.digit, side:item.side, count_1000:item.count,
         previous_50_pct:before === null ? null : Number(before.toFixed(3)),
         latest_50_pct:now === null ? null : Number(now.toFixed(3)),
-        change_pp:before === null || now === null ? null : Number((now-before).toFixed(3)) };
+        change_pp:before === null || now === null ? null : Number((now-before).toFixed(3)),
+        trend:before === null || now === null ? "COLLECTING" : now > before ? "GAINING" : now < before ? "LOSING" : "STABLE" };
     });
+    const greenBlueSameSide = greenBlue.length === 2 && greenBlue[0].side === greenBlue[1].side;
+    const greenBlueBothGaining = greenBlue.length === 2 && greenBlue.every(item => item.trend === "GAINING");
+    const greenBlueStatus = greenBlueBothGaining && greenBlueSameSide ? "STRONG_SAME_SIDE"
+      : greenBlueBothGaining ? "CONFLICT" : "MIXED";
     return {
       market_symbol: symbol, observed_at: new Date().toISOString(),
       tick_sequence: runTickSequenceRef.current, latest_digit: values.length ? values[values.length-1] : null,
@@ -225,7 +230,7 @@ function App() {
         ? Number((1_000 / lastResearchTickIntervalRef.current).toFixed(4)) : null,
       sample_size: values.length, sample_ready_1000: values.length >= 1_000,
       parity_sequence_last_64: parity(values.slice(-64)), windows,
-      green_blue: { green:greenBlue[0] ?? null, blue:greenBlue[1] ?? null },
+      green_blue: { green:greenBlue[0] ?? null, blue:greenBlue[1] ?? null, status:greenBlueStatus },
       strong_digit_counts_1000: ranked.slice(0,2),
     };
   };
@@ -254,7 +259,16 @@ function App() {
           const signalContext = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
           const isEvenOddResearch = signalContext?.strategy === "EVEN_ODD";
           const prior = operationId ? (executionResearchRef.current.get(operationId) ?? {}) : {};
-          const next: Record<string, unknown> = { ...prior, research_strategy: signalContext?.strategy ?? prior.research_strategy };
+          const next: Record<string, unknown> = {
+            ...prior,
+            research_strategy: signalContext?.strategy ?? prior.research_strategy,
+            candidate_id: signalContext?.candidateId ?? prior.candidate_id ?? null,
+            signal_id: signalId || prior.signal_id || null,
+            direction: signalContext?.direction ?? prior.direction ?? null,
+            trigger_count: signalContext?.triggerCount ?? prior.trigger_count ?? null,
+            selected_contract_type: signalContext?.direction === "EVEN" ? "DIGITEVEN"
+              : signalContext?.direction === "ODD" ? "DIGITODD" : prior.selected_contract_type ?? null,
+          };
           next.market_symbol = typeof next.market_symbol === "string" ? next.market_symbol : marketRef.current;
           const researchMarket = String(next.market_symbol || marketRef.current);
           const stageSnapshot = isEvenOddResearch ? researchMarketSnapshot(researchMarket) : null;
@@ -268,7 +282,7 @@ function App() {
             next.proposal_received_snapshot = stageSnapshot;
             next.proposal_quote = {
               ask_price: payload.ask_price ?? null, payout: payload.payout ?? null,
-              contract_type: payload.contract_type ?? null, barrier: payload.barrier ?? null,
+              contract_type: payload.contract_type ?? (signalContext?.direction === "EVEN" ? "DIGITEVEN" : signalContext?.direction === "ODD" ? "DIGITODD" : null), barrier: payload.barrier ?? null,
             };
           }
           if (isEvenOddResearch && eventType === "buy_request_sent") {
@@ -290,7 +304,13 @@ function App() {
           }
           const enriched = {
             ...payload, source: "normal_run",
-            ...(isEvenOddResearch ? { lifecycle_timing: next, market_snapshot: stageSnapshot } : {}),
+            ...(isEvenOddResearch ? {
+              candidate_id: signalContext?.candidateId ?? null,
+              signal_id: signalId || null,
+              direction: signalContext?.direction ?? null,
+              trigger_count: signalContext?.triggerCount ?? null,
+              lifecycle_timing: next, market_snapshot: stageSnapshot,
+            } : {}),
           };
           recorderRef.current?.recordEvent("execution_" + eventType, enriched);
           const candidateId = signalContext?.candidateId ?? undefined;
@@ -311,21 +331,41 @@ function App() {
         if (source === "MANUAL") manualContractIdsRef.current.add(contractId);
         if (source === "SWI") swiContractIdsRef.current.add(contractId);
         if (source === "AUTO") {
+          const purchaseResearch = operationId ? executionResearchRef.current.get(operationId) : undefined;
+          const purchaseMarket = typeof purchaseResearch?.market_symbol === "string" ? purchaseResearch.market_symbol : marketRef.current;
+          if (operationId && purchaseResearch?.research_strategy === "EVEN_ODD") {
+            executionResearchRef.current.set(operationId, {
+              ...purchaseResearch,
+              contract_id: contractId,
+              contract_type: contractType,
+              purchase_confirmed_at: new Date().toISOString(),
+              purchase_confirmed_snapshot: researchMarketSnapshot(purchaseMarket),
+            });
+          }
           recorderRef.current?.recordTradePurchase({
             contractId,
-            marketSymbol: marketRef.current,
+            marketSymbol: purchaseMarket,
             contractType,
             direction: side,
             stake: Number(buyPrice ?? executionSettingsRef.current.stake),
             currency: currency ?? null,
-            details: { barrier: barrier ?? null, source: "normal_run", execution_mode: executionModeRef.current, operation_id: operationId ?? null },
+            details: {
+              barrier: barrier ?? null, source: "normal_run", execution_mode: executionModeRef.current,
+              operation_id: operationId ?? null,
+              signal_id: operationId ? executionResearchRef.current.get(operationId)?.signal_id ?? null : null,
+              candidate_id: operationId ? executionResearchRef.current.get(operationId)?.candidate_id ?? null : null,
+              direction: side, contract_type: contractType, market_symbol: purchaseMarket,
+            },
           });
           recorderRef.current?.recordEvent("purchase_confirmed", {
-            contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType,
+            contract_id: contractId, operation_id: operationId ?? null,
+            signal_id: operationId ? executionResearchRef.current.get(operationId)?.signal_id ?? null : null,
+            candidate_id: operationId ? executionResearchRef.current.get(operationId)?.candidate_id ?? null : null,
+            market_symbol: purchaseMarket, direction: side, side, contract_type: contractType,
             barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, source: "normal_run",
             ...(operationId && executionResearchRef.current.get(operationId)?.research_strategy === "EVEN_ODD" ? {
               lifecycle_timing: executionResearchRef.current.get(operationId) ?? {},
-              market_snapshot: researchMarketSnapshot(marketRef.current),
+              market_snapshot: researchMarketSnapshot(purchaseMarket),
             } : {}),
           });
         }
@@ -346,7 +386,30 @@ function App() {
         const isSwiUpdate = swiContractIdsRef.current.has(contractId);
         if (!contract.is_sold) {
           if (!isManualUpdate && !isSwiUpdate && operationId && isEvenOddResearch) {
+            const activeAt = new Date().toISOString();
             const timeline = contractResearchTimelineRef.current.get(operationId) ?? [];
+            if (timeline.length === 0) {
+              const activeSnapshot = researchMarketSnapshot(operationMarket);
+              const activeResearch: Record<string, unknown> = {
+                ...(operationResearch ?? {}),
+                contract_active_at: activeAt,
+                contract_active_snapshot: activeSnapshot,
+                contract_id: contractId,
+              };
+              executionResearchRef.current.set(operationId, activeResearch);
+              recorderRef.current?.recordEvent("contract_active", {
+                contract_id: contractId,
+                operation_id: operationId,
+                signal_id: activeResearch.signal_id ?? null,
+                candidate_id: activeResearch.candidate_id ?? null,
+                market_symbol: operationMarket,
+                direction: activeResearch.direction ?? null,
+                contract_type: contract.contract_type ?? activeResearch.selected_contract_type ?? null,
+                observed_at: activeAt,
+                market_snapshot: activeSnapshot,
+                lifecycle_timing: activeResearch,
+              }, activeAt);
+            }
             timeline.push({
               observed_at: new Date().toISOString(),
               contract_status: contract.status ?? null,
@@ -372,23 +435,50 @@ function App() {
         if (isManualContract) manualContractIdsRef.current.delete(contractId);
         if (isSwiContract) swiContractIdsRef.current.delete(contractId);
         if (!isManualContract && !isSwiContract) {
+          const settlementAt = new Date().toISOString();
+          const settlementSnapshot = isEvenOddResearch ? researchMarketSnapshot(operationMarket) : null;
+          const settledResearch = isEvenOddResearch ? {
+            ...(operationResearch ?? {}),
+            settlement_at: settlementAt,
+            settlement_snapshot: settlementSnapshot,
+            settled_contract_id: contractId,
+            settled_contract_type: contract.contract_type ?? operationResearch?.selected_contract_type ?? null,
+            settled_direction: operationResearch?.direction ?? null,
+          } : operationResearch;
+          if (operationId && settledResearch) executionResearchRef.current.set(operationId, settledResearch);
           void recorderRef.current?.recordTradeSettlement({
             contractId,
             status: won ? "won" : (profit < 0 ? "lost" : "sold"),
             payout: Number.isFinite(payout) ? payout : 0,
             profitLoss: Number.isFinite(profit) ? profit : 0,
-            details: { contract_id: contractId, operation_id: operationId ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, status: contract.status ?? null, profit, payout, currency: contract.currency ?? null, buy_price: contract.buy_price ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null },
+            details: {
+              contract_id: contractId, operation_id: operationId ?? null,
+              signal_id: operationResearch?.signal_id ?? null, candidate_id: operationResearch?.candidate_id ?? null,
+              market_symbol: operationMarket, direction: operationResearch?.direction ?? null,
+              contract_type: contract.contract_type ?? operationResearch?.selected_contract_type ?? null,
+              barrier: contract.barrier ?? null, status: contract.status ?? null, profit, payout,
+              currency: contract.currency ?? null, buy_price: contract.buy_price ?? null,
+              entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null,
+              entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null,
+              ...(isEvenOddResearch ? { lifecycle_timing: settledResearch, settlement_snapshot: settlementSnapshot } : {}),
+            },
           });
           recorderRef.current?.recordEvent("contract_settled", {
             contract_id: contractId, operation_id: operationId ?? null,
+            signal_id: operationResearch?.signal_id ?? null,
+            candidate_id: operationResearch?.candidate_id ?? null,
+            market_symbol: operationMarket,
+            direction: operationResearch?.direction ?? null,
+            settled_at: settlementAt,
             status: won ? "won" : (profit < 0 ? "lost" : "sold"),
             deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null,
             barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout,
             profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null,
             exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null,
             ...(isEvenOddResearch ? {
-              lifecycle_timing: operationResearch ?? {},
-              market_snapshot: researchMarketSnapshot(operationMarket),
+              lifecycle_timing: settledResearch ?? operationResearch ?? {},
+              market_snapshot: settlementSnapshot,
+              settlement_snapshot: settlementSnapshot,
               contract_market_timeline: operationId ? contractResearchTimelineRef.current.get(operationId) ?? [] : [],
             } : {}),
           });
@@ -984,6 +1074,8 @@ function App() {
       candidateId: opportunityCandidate?.candidate_id ?? null,
       strategy: executionSettingsRef.current.digitContract === "Even / Odd" ? "EVEN_ODD"
         : executionSettingsRef.current.digitContract === "Over / Under" ? "OVER_UNDER" : null,
+      direction: lockedSide,
+      triggerCount: selectedEntryCount,
     });
     if (signalOpportunityRef.current.size > 5_000) signalOpportunityRef.current.delete(signalOpportunityRef.current.keys().next().value as string);
     recorderRef.current?.recordEvent("signal_detected", {
