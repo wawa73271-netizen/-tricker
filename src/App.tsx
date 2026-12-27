@@ -962,7 +962,7 @@ function App() {
           ? "SWI keeps this initially selected direction fixed for the entire session."
           : "The automatic direction changed after the opposite side showed confirmed momentum.",
         status: "INFO",
-        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["40/50/100/200-tick windows are not direction-switch gates; the separate Even/Odd 40% and Over/Under 42% purchase floors still checks all six windows", "1,000-tick baseline retained"],
+        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["40/50/100/200-tick windows are not direction-switch gates; the separate Even/Odd 40% and Over/Under 42% purchase floors still check all six windows", "1,000-tick baseline retained"],
       });
       if (decision.streak.count > 0 && decision.streak.count !== previousStreak.count) recordDecision({
         title: "Opposite streak progressing",
@@ -1046,7 +1046,7 @@ function App() {
           ? "SWI keeps this initially selected direction fixed for the entire session."
           : "Automatic direction changed to " + decision.lockedSide + " after the adaptive reversal check.",
         status: "INFO",
-        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["Opposite side above 50% in 20 and 30 ticks + non-negative newest-20 change", "40/50/100/200 windows are not direction-switch gates; the separate Even/Odd 40% and Over/Under 42% purchase floors checks all six windows", "1,000-tick context retained"],
+        metrics: swiEnabledRef.current ? ["No automatic direction switching during SWI"] : ["Opposite side above 50% in 20 and 30 ticks + non-negative newest-20 change", "40/50/100/200 windows are not direction-switch gates; the separate Even/Odd 40% and Over/Under 42% purchase floors check all six windows", "1,000-tick context retained"],
       });
       if (decision.streak.count > 0 && decision.streak.count <= (settings.entryMode === "AUTO" ? 4 : selectedEntryCount) && decision.streak.count !== previousStreakCount) recordDecision({ title: decision.shouldBuy ? "Entry pattern qualified" : "Opposite streak progressing", detail: decision.streak.count + " consecutive " + (decision.streak.side ?? "—") + " digits observed.", status: decision.shouldBuy ? "PASS" : "INFO", metrics: ["Entry configured: " + settings.entryMode, "Latest digit: " + digit] });
       const returnedToLockedSide = previousDirection && previousStreak.side !== null &&
@@ -1528,7 +1528,7 @@ function App() {
             const reasonCode = signalDetected ? "signal_detected"
               : pausedRef.current ? "run_paused"
               : !appliesToCandidate ? "not_selected_by_live_entry_evaluator"
-              : decision?.title.startsWith("Entry blocked · below minimum momentum floor") ? "below_42_percent_floor"
+              : decision?.title.startsWith("Entry blocked · below minimum momentum floor") ? "below_minimum_momentum_floor"
               : decision?.title.startsWith("Entry blocked · momentum windows not ready") ? "momentum_windows_not_ready"
               : decision?.title.startsWith("Return touch skipped · momentum not confirmed") ? "momentum_not_confirmed"
               : decision ? decision.status.toLowerCase()
