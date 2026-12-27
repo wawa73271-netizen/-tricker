@@ -9,7 +9,7 @@ type LifecycleSnapshot = {
   tickRatePerSecond: number | null; tickSampleSize: number | null; greenBlueStatus: string;
 };
 type CandidateRow = {
-  id: string; time: string; market: string; strategy: string; direction: string; trigger: number;
+  id: string; time: string; market: string; strategy: string; direction: string; trigger: number; clusterId: string;
   streak: number; simulated: string; actualBuys: number; actualSettled: number; actualWins: number; actualLosses: number;
   actualProfit: number; actualProfitByCurrency: Record<string, number>; reason: string; reasonCode: string; botSignal: boolean | null; liveBranch: string; momentum: string; momentumRate: number | null; selectedPct20: number | null; selectedPct200: number | null;
   acceleration: number | null; tickIntervalMs: number | null; trend: string; greenBlue: string; sampleReady: boolean;
@@ -109,6 +109,7 @@ export default function StrategyBuilder({ client }: Props) {
         byId.set(String(p.candidate_id), {
           id: String(p.candidate_id), time: event.event_at, market: String(p.market_symbol ?? "—"),
           strategy: String(p.strategy ?? "—"), direction: String(p.direction ?? "—"), trigger: Number(p.trigger_count ?? 0),
+          clusterId: [event.session_id,String(p.tick_sequence ?? "—"),String(p.direction ?? "—")].join(":"),
           streak: Number(p.opposite_streak_length ?? 0), simulated: "PENDING", actualBuys: 0, actualSettled: 0,
           actualWins: 0, actualLosses: 0, actualProfit: 0, actualProfitByCurrency: {}, reason: "Awaiting bot evaluation", reasonCode: "pending", botSignal: null, liveBranch: String(p.live_settings?.digit_contract ?? "—"),
           momentum, momentumRate: typeof w20.rate_pp_per_tick === "number" ? w20.rate_pp_per_tick : null,
@@ -362,20 +363,35 @@ export default function StrategyBuilder({ client }: Props) {
   const conditionRanges = useMemo(() => {
     const band = (value: number | null) => value === null ? "COLLECTING" : value < 45 ? "<45%" : value < 50 ? "45–49.9%" : value < 55 ? "50–54.9%" : "55%+";
     const momentumBand = (value: number | null) => value === null ? "UNAVAILABLE" : value > 0.00001 ? "RISING" : value < -0.00001 ? "FALLING" : "FLAT";
-    const groups = new Map<string, { trigger: number; pct20: string; pct200: string; momentum: string; greenBlue: string; total: number; wins: number }>();
+    const clusterTimes = new Map<string,string>();
+    for (const row of candidates) if (row.simulated === "WIN" || row.simulated === "LOSS") clusterTimes.set(row.clusterId,row.time);
+    const orderedClusters = [...clusterTimes.entries()].sort((a,b)=>a[1].localeCompare(b[1]));
+    const holdoutStart = Math.floor(orderedClusters.length * 0.7);
+    const holdoutClusters = new Set(orderedClusters.slice(holdoutStart).map(([id])=>id));
+    const groups = new Map<string, { trigger: number; pct20: string; pct200: string; momentum: string; greenBlue: string; total: number; wins: number; trainTotal: number; trainWins: number; holdoutTotal: number; holdoutWins: number }>();
     for (const row of candidates) {
       if (row.simulated !== "WIN" && row.simulated !== "LOSS") continue;
       const pct20 = band(row.selectedPct20);
       const pct200 = band(row.selectedPct200);
       const momentum = momentumBand(row.momentumRate);
       const key = [row.trigger,pct20,pct200,momentum,row.greenBlue].join("|");
-      const group = groups.get(key) ?? { trigger:row.trigger,pct20,pct200,momentum,greenBlue:row.greenBlue,total:0,wins:0 };
+      const group = groups.get(key) ?? { trigger:row.trigger,pct20,pct200,momentum,greenBlue:row.greenBlue,total:0,wins:0,trainTotal:0,trainWins:0,holdoutTotal:0,holdoutWins:0 };
       group.total += 1;
-      if (row.simulated === "WIN") group.wins += 1;
+      const won = row.simulated === "WIN";
+      if (won) group.wins += 1;
+      if (holdoutClusters.has(row.clusterId)) {
+        group.holdoutTotal += 1;
+        if (won) group.holdoutWins += 1;
+      } else {
+        group.trainTotal += 1;
+        if (won) group.trainWins += 1;
+      }
       groups.set(key,group);
     }
     return [...groups.values()].filter(group=>group.total>=30)
-      .map(group=>({...group,winRate:group.wins/group.total,lower:wilsonLower(group.wins,group.total)}))
+      .map(group=>({...group,winRate:group.wins/group.total,lower:wilsonLower(group.wins,group.total),
+        trainWinRate:group.trainTotal?group.trainWins/group.trainTotal:null,
+        holdoutWinRate:group.holdoutTotal?group.holdoutWins/group.holdoutTotal:null}))
       .sort((a,b)=>b.lower-a.lower || b.total-a.total).slice(0,15);
   },[candidates]);
 
@@ -454,9 +470,9 @@ export default function StrategyBuilder({ client }: Props) {
       {!filtered.length && <tr><td colSpan={14} className="strategy-empty">{loading ? "Loading opportunities…" : "No matching opportunities yet."}</td></tr>}
     </tbody></table></div>
     <div className="strategy-section-head"><div><span>NUMERIC RANGE + INTERACTION DISCOVERY</span><h2>Which combinations are associated with better outcomes?</h2></div><small>30 completed samples minimum · exploratory only</small></div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Trigger</th><th>20T selected-side share</th><th>200T selected-side share</th><th>20T momentum</th><th>Green / Blue</th><th>Samples</th><th>Next-tick wins</th><th>Win rate</th><th>95% Wilson lower bound</th></tr></thead><tbody>
-      {conditionRanges.map(row=><tr key={[row.trigger,row.pct20,row.pct200,row.momentum,row.greenBlue].join("|")}><td>{row.trigger}</td><td>{row.pct20}</td><td>{row.pct200}</td><td>{row.momentum}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{row.wins}</td><td>{pct(row.wins,row.total)}</td><td>{(row.lower*100).toFixed(1)}%</td></tr>)}
-      {!conditionRanges.length && <tr><td colSpan={9} className="strategy-empty">No combined range has 30 completed outcomes yet. More evidence is needed before ranking a condition.</td></tr>}
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Trigger</th><th>20T selected-side share</th><th>200T selected-side share</th><th>20T momentum</th><th>Green / Blue</th><th>Samples</th><th>Train win rate</th><th>Holdout samples</th><th>Holdout win rate</th><th>Overall wins</th><th>Overall win rate</th><th>95% Wilson lower bound</th></tr></thead><tbody>
+      {conditionRanges.map(row=><tr key={[row.trigger,row.pct20,row.pct200,row.momentum,row.greenBlue].join("|")}><td>{row.trigger}</td><td>{row.pct20}</td><td>{row.pct200}</td><td>{row.momentum}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{row.trainWinRate===null?"—":(row.trainWinRate*100).toFixed(1)+"%"}</td><td>{row.holdoutTotal}</td><td>{row.holdoutWinRate===null?"—":(row.holdoutWinRate*100).toFixed(1)+"%"}</td><td>{row.wins}</td><td>{pct(row.wins,row.total)}</td><td>{(row.lower*100).toFixed(1)}%</td></tr>)}
+      {!conditionRanges.length && <tr><td colSpan={12} className="strategy-empty">No combined range has 30 completed outcomes yet. More evidence is needed before ranking a condition.</td></tr>}
     </tbody></table></div>
 
     <div className="strategy-section-head"><div><span>LOSS INVESTIGATION</span><h2>Which observed combinations are associated with weaker outcomes?</h2></div><small>Only combinations with 30+ completed samples</small></div>
