@@ -269,7 +269,8 @@ export default function StrategyBuilder({ client }: Props) {
         const opEvents = operation.events;
         const ack = opEvents.find(event => event.event_type === "execution_buy_response_received" && !event.payload?.error);
         const confirmed = opEvents.find(event => event.event_type === "purchase_confirmed");
-        const settled = opEvents.filter(event => event.event_type === "contract_settled");
+        const settledEvents = opEvents.filter(event => event.event_type === "contract_settled");
+        const settled = settledEvents.length ? [settledEvents[settledEvents.length - 1]] : [];
         if (ack || confirmed) row.actualBuys += 1;
         for (const event of settled) {
           row.settled += 1;
@@ -359,7 +360,10 @@ export default function StrategyBuilder({ client }: Props) {
       ["Acknowledged to settled", "ack_to_settle"],
     ] as const;
     return stages.map(([label, type]) => {
-      const matching = operations.flatMap(op => op.events.filter(event => event.event_type === type));
+      const matching = operations.flatMap(op => {
+        const matches = op.events.filter(event => event.event_type === type);
+        return type === "purchase_confirmed" || type === "contract_settled" ? (matches.length ? [matches[matches.length - 1]] : []) : matches;
+      });
       let latencies: number[] = [];
       if (type === "ack_to_settle") {
         latencies = operations.flatMap(op => {
@@ -390,7 +394,8 @@ export default function StrategyBuilder({ client }: Props) {
         if (phase === "Signal") context = candidate.signalContext;
         else {
           const type = phase === "Buy sent" ? "execution_buy_request_sent" : phase === "Buy acknowledged" ? "execution_buy_response_received" : phase === "Purchase confirmed" ? "purchase_confirmed" : "contract_settled";
-          const event = events.find(item => item.event_type === type);
+          const matches = events.filter(item => item.event_type === type);
+          const event = type === "contract_settled" || type === "purchase_confirmed" ? matches[matches.length - 1] : matches[0];
           context = contextOf(event);
         }
         const w = contextWindow(context, size);
@@ -425,7 +430,8 @@ export default function StrategyBuilder({ client }: Props) {
     return phases.map(phase => {
       const contexts = operations.flatMap(op => {
         const eventType = phase === "Buy sent" ? "execution_buy_request_sent" : phase === "Buy acknowledged" ? "execution_buy_response_received" : phase === "Purchase confirmed" ? "purchase_confirmed" : phase === "Settlement" ? "contract_settled" : "signal_detected";
-        const event = phase === "Signal" ? op.candidate.life.find(item => item.event_type === eventType) : op.events.find(item => item.event_type === eventType);
+        const phaseEvents = phase === "Signal" ? op.candidate.life.filter(item => item.event_type === eventType) : op.events.filter(item => item.event_type === eventType);
+        const event = phase === "Signal" ? phaseEvents[0] : phaseEvents[phaseEvents.length - 1];
         const context = contextOf(event);
         return context ? [context] : [];
       });
