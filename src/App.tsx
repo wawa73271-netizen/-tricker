@@ -1132,7 +1132,8 @@ function App() {
     void recorderRef.current?.startSession({
       marketSymbol: market,
       sessionMode,
-      settingsSnapshot: { ...settings, executionMode: executionModeRef.current, startedAt: new Date().toISOString() },
+      settingsSnapshot: { ...settings, executionMode: executionModeRef.current, derivAccountType: accountTypeRef.current, tradingConnected: tradingStatusRef.current === "CONNECTED", startedAt: new Date().toISOString() },
+      initialDigits: [...runtime.window.values],
     });
     if (settings.tradeType === "Digits" && settings.digitContract === "Over / Under") {
       if (settings.contractSide === "Over 4") overUnderDirectionLockRef.current = "OVER_4";
