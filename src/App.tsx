@@ -705,6 +705,17 @@ function App() {
       }
       let quote = ranked[0];
       if (!quote) {
+        const signalContext = signalOpportunityRef.current.get(signalId);
+        recorderRef.current?.recordEvent("opportunity_evaluated", {
+          candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
+          research_stage: "quote_assessment", decision_status: "BLOCK",
+          reason_code: "insufficient_historical_sample",
+          reason_title: "Quote assessment blocked · insufficient historical sample",
+          reason_detail: "No usable quote estimate was returned for this trigger length; the live purchase was not sent.",
+          trigger_count: entryCount, direction: side,
+          quote_assessment: { minimum_samples_required: 30, estimate_available: false },
+          market_snapshot: researchMarketSnapshot(marketRef.current),
+        });
         recordDecision({ title: "Opportunity rejected", detail: "Insufficient historical examples for this exact " + entryCount + "-tick opposite-streak pattern. At least 30 examples are currently required by the quote estimator.", status: "BLOCK", metrics: ["Historical sample: insufficient", "Purchase: not sent"] });
         throw new Error("Insufficient historical examples for this exact opposite-streak pattern. No purchase was placed.");
       }
@@ -721,6 +732,29 @@ function App() {
         "Expected net: " + (quote.expectedProfit >= 0 ? "+" : "") + quote.expectedProfit.toFixed(3),
         "Allowed negative net: -" + negativeEvLimit.toFixed(3),
       ];
+      const signalContext = signalOpportunityRef.current.get(signalId);
+      const quoteBlocked = quote.expectedProfit < -negativeEvLimit;
+      recorderRef.current?.recordEvent("opportunity_evaluated", {
+        candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
+        research_stage: "quote_assessment",
+        decision_status: quoteBlocked ? "BLOCK" : "PASS",
+        reason_code: quoteBlocked ? "negative_expected_value_outside_tolerance"
+          : quote.expectedProfit < 0 ? "negative_expected_value_within_tolerance" : "positive_expected_value",
+        reason_title: quoteBlocked ? "Quote blocked · outside configured negative-EV tolerance"
+          : quote.expectedProfit < 0 ? "Quote allowed · negative estimate within configured tolerance" : "Quote allowed · positive expected value",
+        reason_detail: "Historical pattern estimate compared with the live Deriv quote break-even probability and configured stake-relative tolerance.",
+        direction: side, trigger_count: entryCount,
+        quote_assessment: {
+          estimated_win_probability: quote.estimatedWinProbability,
+          lower_bound_95: quote.lowerBound95,
+          break_even_probability: breakEvenProbability,
+          samples: quote.samples, ask_price: quote.askPrice, payout: quote.payout,
+          expected_profit: quote.expectedProfit, stake: settings.stake,
+          negative_ev_tolerance_percent: settings.negativeEvTolerancePercent,
+          negative_ev_limit: negativeEvLimit, blocked: quoteBlocked,
+        },
+        market_snapshot: researchMarketSnapshot(marketRef.current),
+      });
       if (quote.expectedProfit < -negativeEvLimit) {
         recordDecision({ title: "Opportunity rejected · outside configured tolerance", detail: "The estimated loss exceeds the configured negative-EV allowance. This is a payout assessment, not an account-connection problem.", status: "BLOCK", metrics: quoteMetrics });
         throw new Error("Estimated payout is outside your configured tolerance. " + quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) + "% observed · break-even " + (breakEvenProbability * 100).toFixed(1) + "% · " + quote.samples + " examples · " + quote.expectedProfit.toFixed(3) + " expected net. No purchase.");
@@ -1175,6 +1209,15 @@ function App() {
       void dispatchEvenOddPurchases(lockedSide as DigitSide, { ...executionSettingsRef.current, entryCount: selectedEntryCount }, client, probabilitySample, signalGeneration, swiEnabledRef.current ? "SWI" : "AUTO", signalId)
         .catch(error => {
           const message = error instanceof Error ? error.message : "Even/Odd edge assessment failed.";
+          const signalContext = signalOpportunityRef.current.get(signalId);
+          recorderRef.current?.recordEvent("opportunity_evaluated", {
+            candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
+            research_stage: "purchase_assessment_failed",
+            decision_status: "BLOCK", reason_code: "purchase_assessment_failed",
+            reason_title: "Purchase assessment failed",
+            reason_detail: message, direction: lockedSide, trigger_count: selectedEntryCount,
+            market_snapshot: researchMarketSnapshot(marketRef.current),
+          });
           recordDecision({ title: "Purchase not taken", detail: message, status: "BLOCK" });
           setAccountNotice(message);
         })
