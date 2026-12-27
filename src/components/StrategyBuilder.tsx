@@ -23,6 +23,12 @@ type CandidateRow = {
 };
 type Props = { client: SupabaseClient | null; initialError?: string };
 
+// Keep the shared research history across Strategy Builder unmounts/tab switches.
+// It is refreshed only on the user's explicit Refresh data action.
+let sharedResearchEvents: ResearchEvent[] | null = null;
+let sharedResearchLastUpdated: string | null = null;
+let sharedResearchLoad: Promise<ResearchEvent[]> | null = null;
+
 const pct = (wins: number, total: number) => total ? (wins / total * 100).toFixed(1) + "%" : "—";
 const num = (value: unknown, digits = 2) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "—";
 const moneySummary = (values: Record<string, number>) => Object.entries(values)
@@ -47,20 +53,45 @@ const wilsonLower = (wins: number, total: number) => {
 };
 
 export default function StrategyBuilder({ client, initialError = "" }: Props) {
-  const [events, setEvents] = useState<ResearchEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [events, setEvents] = useState<ResearchEvent[]>(() => sharedResearchEvents ?? []);
+  const [loading, setLoading] = useState(() => sharedResearchEvents === null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(initialError);
-  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
-  const requestInFlight = useRef(false);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(() => sharedResearchLastUpdated);
 
-  const load = useCallback(async (quiet = false) => {
-    if (requestInFlight.current) return;
-    requestInFlight.current = true;
-    if (quiet) setRefreshing(true); else setLoading(true);
+  const load = useCallback(async (force = false) => {
+    if (!force && sharedResearchEvents) {
+      setEvents(sharedResearchEvents);
+      setLastUpdated(sharedResearchLastUpdated);
+      setError("");
+      setLoading(false);
+      return;
+    }
+    if (sharedResearchLoad) {
+      if (force) setRefreshing(true); else setLoading(true);
+      try {
+        const loaded = await sharedResearchLoad;
+        setEvents(loaded);
+        setLastUpdated(sharedResearchLastUpdated);
+        setError("");
+      } catch (caught) {
+        setError(researchErrorMessage(caught));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+      return;
+    }
+
+    if (!client) {
+      setError(initialError || "Research database is not configured.");
+      setLoading(false);
+      return;
+    }
+
+    if (force) setRefreshing(true); else setLoading(true);
     setError("");
-    try {
-      if (!client) throw new Error(initialError || "Research database is not configured.");
+    const request = (async () => {
       const collected: ResearchEvent[] = [];
       const pageSize = 1_000;
       for (let offset = 0; ; offset += pageSize) {
@@ -73,27 +104,29 @@ export default function StrategyBuilder({ client, initialError = "" }: Props) {
         collected.push(...page);
         if (page.length < pageSize) break;
       }
-      setEvents(collected.reverse());
-      setLastUpdated(new Date().toISOString());
+      return collected.reverse();
+    })();
+    sharedResearchLoad = request;
+    try {
+      const loaded = await request;
+      sharedResearchEvents = loaded;
+      sharedResearchLastUpdated = new Date().toISOString();
+      setEvents(loaded);
+      setLastUpdated(sharedResearchLastUpdated);
     } catch (caught) {
       setError(researchErrorMessage(caught));
     } finally {
+      if (sharedResearchLoad === request) sharedResearchLoad = null;
       setLoading(false);
       setRefreshing(false);
-      requestInFlight.current = false;
     }
   }, [client, initialError]);
 
   useEffect(() => {
-    // Load the stored research history when this workspace opens.
-    // New observations continue to be recorded independently by normal Run.
-    void load();
-    if (!client) return;
-    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
-      if (session) void load(true);
-    });
-    return () => subscription.unsubscribe();
-  }, [client, load]);
+    // The shared history is cached for this app session. Switching tabs does not
+    // download it again; the explicit Refresh data button is the only reload.
+    void load(false);
+  }, [load]);
 
   const candidates = useMemo(() => {
     const byId = new Map<string, CandidateRow>();
