@@ -6,6 +6,7 @@ type LifecycleSnapshot = {
   stage: string; evenPct20: number | null; oddPct20: number | null;
   evenRate20: number | null; oddRate20: number | null;
   evenChange20: number | null; oddChange20: number | null;
+  tickRatePerSecond: number | null; tickSampleSize: number | null; greenBlueStatus: string;
 };
 type CandidateRow = {
   id: string; time: string; market: string; strategy: string; direction: string; trigger: number;
@@ -129,6 +130,9 @@ export default function StrategyBuilder({ client }: Props) {
             evenRate20: p.direction === "EVEN" && typeof w20.rate_pp_per_tick === "number" ? w20.rate_pp_per_tick : p.direction === "ODD" && typeof w20.rate_pp_per_tick === "number" ? -w20.rate_pp_per_tick : null,
             oddRate20: p.direction === "ODD" && typeof w20.rate_pp_per_tick === "number" ? w20.rate_pp_per_tick : p.direction === "EVEN" && typeof w20.rate_pp_per_tick === "number" ? -w20.rate_pp_per_tick : null,
             evenChange20: null, oddChange20: null,
+            tickRatePerSecond: typeof snapshot.tick_rate_per_second === "number" ? snapshot.tick_rate_per_second : null,
+            tickSampleSize: Number(p.feature_snapshot?.captured_tick_count ?? 0),
+            greenBlueStatus: String(snapshot.green_blue?.status ?? "—"),
           }],
         });
       } else if (event.event_type === "opportunity_evaluated" && p.candidate_id) {
@@ -172,6 +176,9 @@ export default function StrategyBuilder({ client }: Props) {
                 oddRate20: typeof stageW20.odd_rate_pp_per_tick === "number" ? stageW20.odd_rate_pp_per_tick : null,
                 evenChange20: typeof stageW20.even_change_pp === "number" ? stageW20.even_change_pp : null,
                 oddChange20: typeof stageW20.odd_change_pp === "number" ? stageW20.odd_change_pp : null,
+                tickRatePerSecond: typeof (snapshot as any).tick_rate_per_second === "number" ? (snapshot as any).tick_rate_per_second : null,
+                tickSampleSize: typeof (snapshot as any).sample_size === "number" ? (snapshot as any).sample_size : null,
+                greenBlueStatus: String((snapshot as any).green_blue?.status ?? "—"),
               });
             }
             const w20 = p.market_snapshot?.windows?.["20"] ?? {};
@@ -203,6 +210,9 @@ export default function StrategyBuilder({ client }: Props) {
               oddRate20: typeof stageW20.odd_rate_pp_per_tick === "number" ? stageW20.odd_rate_pp_per_tick : null,
               evenChange20: typeof stageW20.even_change_pp === "number" ? stageW20.even_change_pp : null,
               oddChange20: typeof stageW20.odd_change_pp === "number" ? stageW20.odd_change_pp : null,
+              tickRatePerSecond: typeof (stageSnapshot as any).tick_rate_per_second === "number" ? (stageSnapshot as any).tick_rate_per_second : null,
+              tickSampleSize: typeof (stageSnapshot as any).sample_size === "number" ? (stageSnapshot as any).sample_size : null,
+              greenBlueStatus: String((stageSnapshot as any).green_blue?.status ?? "—"),
             });
           }
         }
@@ -220,6 +230,9 @@ export default function StrategyBuilder({ client }: Props) {
             oddRate20: typeof settlementW20.odd_rate_pp_per_tick === "number" ? settlementW20.odd_rate_pp_per_tick : null,
             evenChange20: typeof settlementW20.even_change_pp === "number" ? settlementW20.even_change_pp : null,
             oddChange20: typeof settlementW20.odd_change_pp === "number" ? settlementW20.odd_change_pp : null,
+            tickRatePerSecond: typeof p.market_snapshot?.tick_rate_per_second === "number" ? p.market_snapshot.tick_rate_per_second : null,
+            tickSampleSize: typeof p.market_snapshot?.sample_size === "number" ? p.market_snapshot.sample_size : null,
+            greenBlueStatus: String(p.market_snapshot?.green_blue?.status ?? "—"),
           });
           if (Array.isArray(p.contract_market_timeline)) {
             for (const item of p.contract_market_timeline) {
@@ -232,6 +245,9 @@ export default function StrategyBuilder({ client }: Props) {
                 oddRate20: typeof tickW20.odd_rate_pp_per_tick === "number" ? tickW20.odd_rate_pp_per_tick : null,
                 evenChange20: typeof tickW20.even_change_pp === "number" ? tickW20.even_change_pp : null,
                 oddChange20: typeof tickW20.odd_change_pp === "number" ? tickW20.odd_change_pp : null,
+                tickRatePerSecond: typeof item?.market_snapshot?.tick_rate_per_second === "number" ? item.market_snapshot.tick_rate_per_second : null,
+                tickSampleSize: typeof item?.market_snapshot?.sample_size === "number" ? item.market_snapshot.sample_size : null,
+                greenBlueStatus: String(item?.market_snapshot?.green_blue?.status ?? "—"),
               });
             }
           }
@@ -286,6 +302,8 @@ export default function StrategyBuilder({ client }: Props) {
       evenPct: averageField(items,"evenPct20"), oddPct: averageField(items,"oddPct20"),
       evenRate: averageField(items,"evenRate20"), oddRate: averageField(items,"oddRate20"),
       evenChange: averageField(items,"evenChange20"), oddChange: averageField(items,"oddChange20"),
+      tickRate: averageField(items,"tickRatePerSecond"), sampleSize: averageField(items,"tickSampleSize"),
+      greenBlue: [...items.reduce((map,item)=>map.set(item.greenBlueStatus,(map.get(item.greenBlueStatus)??0)+1),new Map<string,number>()).entries()].sort((a,b)=>b[1]-a[1])[0]?.[0] ?? "—",
     }));
     const flatten = (key: "proposalLatencyMs" | "buyLatencyMs" | "ackEvenPct20" | "ackOddPct20" | "ackEvenRate20" | "ackOddRate20" | "settlementEvenPct20" | "settlementOddPct20" | "settlementEvenChange20" | "settlementOddChange20") =>
       candidates.flatMap(row => row[key]);
@@ -414,8 +432,8 @@ export default function StrategyBuilder({ client }: Props) {
       <article><span>AVERAGE PROPOSAL LATENCY</span><b>{lifecycleStats.proposalLatency === null ? "—" : num(lifecycleStats.proposalLatency,0)+" ms"}</b><small>Request sent → proposal response</small></article>
       <article><span>AVERAGE BUY ACK LATENCY</span><b>{lifecycleStats.buyLatency === null ? "—" : num(lifecycleStats.buyLatency,0)+" ms"}</b><small>Buy request sent → Deriv acknowledgement</small></article>
     </div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Market stage</th><th>Average Even (20T)</th><th>Average Odd (20T)</th><th>Even momentum (pp/tick)</th><th>Odd momentum (pp/tick)</th><th>Even/Odd pp change vs prior block</th></tr></thead><tbody>
-      {lifecycleStats.stages.map(stage => <tr key={stage.stage}><td>{stage.stage} · {stage.samples} samples</td><td>{num(stage.evenPct,2)}%</td><td>{num(stage.oddPct,2)}%</td><td>{num(stage.evenRate,5)}</td><td>{num(stage.oddRate,5)}</td><td>{num(stage.evenChange,2)} / {num(stage.oddChange,2)} pp</td></tr>)}
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Market stage</th><th>Average Even (20T)</th><th>Average Odd (20T)</th><th>Even momentum (pp/tick)</th><th>Odd momentum (pp/tick)</th><th>Even/Odd pp change vs prior block</th><th>Tick speed / sec</th><th>Sample size</th><th>Green / Blue</th></tr></thead><tbody>
+      {lifecycleStats.stages.map(stage => <tr key={stage.stage}><td>{stage.stage} · {stage.samples} samples</td><td>{num(stage.evenPct,2)}%</td><td>{num(stage.oddPct,2)}%</td><td>{num(stage.evenRate,5)}</td><td>{num(stage.oddRate,5)}</td><td>{num(stage.evenChange,2)} / {num(stage.oddChange,2)} pp</td><td>{num(stage.tickRate,3)}</td><td>{num(stage.sampleSize,0)}</td><td>{stage.greenBlue}</td></tr>)}
     </tbody></table></div>
     <p className="strategy-footnote">Acknowledgement means Deriv returned a successful buy response; it does not mean the contract has settled. Proposal and buy latency are measured separately. Percentages and momentum are captured from the live 20-tick window at each stage. Contract tick snapshots collected while open: {lifecycleStats.contractTickSnapshots.toLocaleString()}. A dash means this telemetry was not available for an older event.</p>
 
