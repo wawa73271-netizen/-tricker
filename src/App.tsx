@@ -140,6 +140,10 @@ function App() {
   const feedWantedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const runTickSequenceRef = useRef(0);
+  // Passive Even/Odd market context used only to annotate research lifecycle events.
+  const evenOddMarketContextRef = useRef<Record<string, unknown> | null>(null);
+  const evenOddWindowHistoryRef = useRef<Record<string, { evenPct: number; rate: number | null }>>({});
+  const evenOddLastContextAtRef = useRef<number | null>(null);
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
@@ -190,7 +194,11 @@ function App() {
       onBalance: (value, currency) => { balanceRef.current = value; setAccountBalance({ value, currency }); },
       onExecutionEvent: (eventType, payload, source) => {
         if (source === "AUTO") {
-          recorderRef.current?.recordEvent("execution_" + eventType, { ...payload, source: "normal_run" });
+          recorderRef.current?.recordEvent("execution_" + eventType, {
+            ...payload,
+            market_context: evenOddMarketContextRef.current,
+            source: "normal_run",
+          });
         }
       },
       onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source, operationId, currency }) => {
@@ -206,7 +214,7 @@ function App() {
             currency: currency ?? null,
             details: { barrier: barrier ?? null, source: "normal_run", execution_mode: executionModeRef.current, operation_id: operationId ?? null },
           });
-          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, source: "normal_run" });
+          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, market_context: evenOddMarketContextRef.current, source: "normal_run" });
         }
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
@@ -234,7 +242,7 @@ function App() {
             profitLoss: Number.isFinite(profit) ? profit : 0,
             details: { contract_id: contractId, operation_id: operationId ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, status: contract.status ?? null, profit, payout, currency: contract.currency ?? null, buy_price: contract.buy_price ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null },
           });
-          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, operation_id: operationId ?? null, status: won ? "won" : (profit < 0 ? "lost" : "sold"), deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout, profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null });
+          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, operation_id: operationId ?? null, status: won ? "won" : (profit < 0 ? "lost" : "sold"), deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout, profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null, market_context: evenOddMarketContextRef.current });
         }
         if (!isManualContract && !isSwiContract) runProfitRef.current += Number.isFinite(profit) ? profit : 0;
         const settings = executionSettingsRef.current;
@@ -829,6 +837,7 @@ function App() {
       entry_mode: executionSettingsRef.current.entryMode,
       latest_digit: digit,
       tick_sequence: runTickSequenceRef.current,
+      market_context: evenOddMarketContextRef.current,
       window_sample_size: runtime.window.size,
       execution_mode: executionModeRef.current,
       purchases_per_signal: executionSettingsRef.current.purchasesPerSignal,
@@ -1095,6 +1104,46 @@ function App() {
         if (runningRef.current && !swiEnabledRef.current) {
           runTickSequenceRef.current += 1;
           const tickSequence = runTickSequenceRef.current;
+          // Capture the two parity sides, their percentage-point movement and
+          // their per-tick momentum at the exact time each lifecycle event fires.
+          const paritySizes = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000];
+          const parityWindows: Record<string, Record<string, number | null>> = {};
+          for (const size of paritySizes) {
+            const sample = runtime.window.values.slice(-size);
+            if (!sample.length) continue;
+            const evenPct = sample.filter(value => value % 2 === 0).length / sample.length * 100;
+            const prior = evenOddWindowHistoryRef.current[String(size)];
+            const rate = prior ? evenPct - prior.evenPct : null;
+            const acceleration = rate !== null && prior?.rate !== null && prior?.rate !== undefined ? rate - prior.rate : null;
+            parityWindows[String(size)] = {
+              sample_size: sample.length,
+              even_pct: Number(evenPct.toFixed(3)),
+              odd_pct: Number((100 - evenPct).toFixed(3)),
+              even_change_pp: rate === null ? null : Number(rate.toFixed(5)),
+              odd_change_pp: rate === null ? null : Number((-rate).toFixed(5)),
+              even_rate_pp_per_tick: rate === null ? null : Number(rate.toFixed(5)),
+              odd_rate_pp_per_tick: rate === null ? null : Number((-rate).toFixed(5)),
+              even_acceleration_pp_per_tick2: acceleration === null ? null : Number(acceleration.toFixed(5)),
+              odd_acceleration_pp_per_tick2: acceleration === null ? null : Number((-acceleration).toFixed(5)),
+            };
+            evenOddWindowHistoryRef.current[String(size)] = { evenPct, rate };
+          }
+          const nowMs = Date.parse(observedAt);
+          const tickIntervalMs = evenOddLastContextAtRef.current && nowMs > evenOddLastContextAtRef.current
+            ? nowMs - evenOddLastContextAtRef.current : null;
+          if (nowMs) evenOddLastContextAtRef.current = nowMs;
+          const paritySequence = runtime.window.values.slice(-50).map(value => value % 2 === 0 ? "E" : "O").join("");
+          evenOddMarketContextRef.current = {
+            strategy: "EVEN_ODD",
+            observed_at: observedAt,
+            tick_sequence: tickSequence,
+            latest_digit: digit,
+            latest_quote: String(tick.quote),
+            parity_sequence: paritySequence,
+            windows: parityWindows,
+            tick_interval_ms: tickIntervalMs,
+            tick_rate_per_second: tickIntervalMs && tickIntervalMs > 0 ? Number((1_000 / tickIntervalMs).toFixed(4)) : null,
+          };
           recorderRef.current?.recordTick({
             marketSymbol: marketRef.current,
             ticks: [{ digit, quote: String(tick.quote), observedAt, tick_sequence: tickSequence }],
