@@ -21,7 +21,7 @@ type CandidateRow = {
   settlementEvenPct20: number[]; settlementOddPct20: number[]; settlementEvenChange20: number[]; settlementOddChange20: number[];
   contractTickSnapshots: number; lifecycleSnapshots: LifecycleSnapshot[];
 };
-type Props = { client: SupabaseClient | null };
+type Props = { client: SupabaseClient | null; initialError?: string };
 
 const pct = (wins: number, total: number) => total ? (wins / total * 100).toFixed(1) + "%" : "—";
 const num = (value: unknown, digits = 2) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "—";
@@ -38,11 +38,11 @@ const wilsonLower = (wins: number, total: number) => {
   return (p + z2 / (2 * total) - z * Math.sqrt((p * (1 - p) + z2 / (4 * total)) / total)) / (1 + z2 / total);
 };
 
-export default function StrategyBuilder({ client }: Props) {
+export default function StrategyBuilder({ client, initialError = "" }: Props) {
   const [events, setEvents] = useState<ResearchEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const requestInFlight = useRef(false);
 
@@ -52,7 +52,7 @@ export default function StrategyBuilder({ client }: Props) {
     if (quiet) setRefreshing(true); else setLoading(true);
     setError("");
     try {
-      if (!client) throw new Error("Research database is not configured.");
+      if (!client) throw new Error(initialError || "Research database is not configured.");
       const collected: ResearchEvent[] = [];
       const pageSize = 1_000;
       for (let offset = 0; ; offset += pageSize) {
@@ -74,7 +74,7 @@ export default function StrategyBuilder({ client }: Props) {
       setRefreshing(false);
       requestInFlight.current = false;
     }
-  }, [client]);
+  }, [client, initialError]);
 
   useEffect(() => {
     // Load the stored research history when this workspace opens.
