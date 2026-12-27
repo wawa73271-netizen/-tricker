@@ -54,42 +54,52 @@ export class OpportunityObserver {
         pending.firstOutcomeTickSequence = tickSequence;
       }
       pending.followupDigits.push(digit);
-      if (pending.followupDigits.length < 3) {
-        stillPending.push(pending);
-        continue;
-      }
       const firstOutcomeDigit = pending.firstOutcomeDigit!;
       const result = isSelected(pending.strategy, pending.direction, firstOutcomeDigit) ? "WIN" : "LOSS";
-      const sequencePattern6 = paritySequence([
-        ...pending.digitsAtTouch.slice(-3),
-        ...pending.followupDigits.slice(0, 3),
-      ]);
-      events.push({
-        eventType: "opportunity_outcome",
-        eventAt: pending.firstOutcomeAt!,
-        payload: {
-          candidate_id: pending.candidate_id,
-          strategy: pending.strategy,
-          direction: pending.direction,
-          trigger_count: pending.trigger_count,
-          outcome_type: "SIMULATED_NEXT_TICK",
-          outcome: result,
-          candidate_tick_sequence: pending.tick_sequence,
-          outcome_tick_sequence: pending.firstOutcomeTickSequence!,
-          outcome_digit: firstOutcomeDigit,
-          outcome_quote: pending.firstOutcomeQuote,
-          ticks_to_outcome: pending.firstOutcomeTickSequence! - pending.tick_sequence,
-          model: "first_market_tick_after_return_touch",
-          sequence_before_touch: pending.sequenceBeforeTouch,
-          sequence_at_touch: pending.sequenceAtTouch,
-          sequence_after_outcome: paritySequence([...pending.digitsAtTouch, ...pending.followupDigits]),
-          sequence_pattern_6: sequencePattern6,
-          sequence_followup_3: paritySequence(pending.followupDigits.slice(0, 3)),
-          sequence_completed_at: observedAt,
-          sequence_completion_tick_sequence: tickSequence,
-          parity_transition: result === "WIN" ? "SELECTED_SIDE_CONTINUED" : "OPPOSITE_SIDE_CONTINUED",
-        },
-      });
+      const baseOutcome = {
+        candidate_id: pending.candidate_id,
+        strategy: pending.strategy,
+        direction: pending.direction,
+        trigger_count: pending.trigger_count,
+        outcome_type: "SIMULATED_NEXT_TICK",
+        outcome: result,
+        candidate_tick_sequence: pending.tick_sequence,
+        outcome_tick_sequence: pending.firstOutcomeTickSequence!,
+        outcome_digit: firstOutcomeDigit,
+        outcome_quote: pending.firstOutcomeQuote,
+        ticks_to_outcome: pending.firstOutcomeTickSequence! - pending.tick_sequence,
+        model: "first_market_tick_after_return_touch",
+        sequence_before_touch: pending.sequenceBeforeTouch,
+        sequence_at_touch: pending.sequenceAtTouch,
+        parity_transition: result === "WIN" ? "SELECTED_SIDE_CONTINUED" : "OPPOSITE_SIDE_CONTINUED",
+      };
+      if (pending.followupDigits.length === 1) {
+        events.push({
+          eventType: "opportunity_outcome",
+          eventAt: pending.firstOutcomeAt!,
+          payload: { ...baseOutcome, sequence_after_outcome: paritySequence(values.slice(-64)) },
+        });
+      }
+      if (pending.followupDigits.length >= 3) {
+        const sequencePattern6 = paritySequence([
+          ...pending.digitsAtTouch.slice(-3),
+          ...pending.followupDigits.slice(0, 3),
+        ]);
+        events.push({
+          eventType: "opportunity_outcome",
+          eventAt: observedAt,
+          payload: {
+            ...baseOutcome, sequence_only: true,
+            sequence_after_3_ticks: paritySequence([...pending.digitsAtTouch, ...pending.followupDigits.slice(0, 3)]),
+            sequence_pattern_6: sequencePattern6,
+            sequence_followup_3: paritySequence(pending.followupDigits.slice(0, 3)),
+            sequence_completed_at: observedAt,
+            sequence_completion_tick_sequence: tickSequence,
+          },
+        });
+      } else {
+        stillPending.push(pending);
+      }
     }
     this.pending = stillPending;
 
