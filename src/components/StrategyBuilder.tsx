@@ -190,7 +190,7 @@ export default function StrategyBuilder({ client }: Props) {
       }
       const ticks = tickMap.get(row.sessionId) ?? [];
       const after = ticks.filter(tick => Number(tick.tick_sequence) > Number(row.tickSequence) &&
-        Number(tick.tick_sequence) <= Number(row.snapshot?.tick_sequence ?? 0) + 10).map(tick => parity(Number(tick.digit))).join("");
+        Number(tick.tick_sequence) <= Number(row.tickSequence) + 10).map(tick => parity(Number(tick.digit))).join("");
       row.sequenceAfter = after || (row.outcomeDigit === null ? "" : parity(row.outcomeDigit));
       row.sequenceClass = sequenceClass(row.sequenceAfter, row.direction);
     }
@@ -439,7 +439,7 @@ export default function StrategyBuilder({ client }: Props) {
 
     <div className="strategy-section-head"><div><span>06 · MISSED OPPORTUNITIES</span><h2>What happened when the bot did not buy?</h2></div><small>Counterfactual next-tick evidence only</small></div>
     <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Bot decision reason</th><th>Missed candidates</th><th>Next-tick wins</th><th>Next-tick losses</th><th>Continuation</th><th>Alternating</th></tr></thead><tbody>
-      {missed.map(item => <tr key={item.reason}><td>{item.reason.replaceAll("_"," ")}</td><td>{item.count}</td><td className="positive">{item.nextTickWins}</td><td className="negative">{item.nextTickLosses}</td><td>{item.continuation}</td><td>{item.alternating}</td></tr>)}
+      {missed.map(item => <tr key={item.reason}><td>{item.reason.replace(/_/g," ")}</td><td>{item.count}</td><td className="positive">{item.nextTickWins}</td><td className="negative">{item.nextTickLosses}</td><td>{item.continuation}</td><td>{item.alternating}</td></tr>)}
       {!missed.length && <tr><td colSpan={6} className="strategy-empty">No missed candidates recorded.</td></tr>}
     </tbody></table></div>
     <p className="strategy-footnote">Recorded Even/Odd proposal requests in the audited dataset use a 1-tick contract (duration 1, unit t). Missed candidates are compared against the first market tick after the return touch, which is a useful one-tick proxy but does not reproduce proposal/buy latency or an executable fill. It is therefore not labelled a hypothetical contract win or profit. Proposal duration and contract type are retained as safe terms for future comparisons; payout/price assumptions must be grounded in an actual quote.</p>
