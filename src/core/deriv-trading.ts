@@ -342,6 +342,7 @@ export class DerivTradingClient {
     const contractId = Number(contract.contract_id);
     if (!Number.isFinite(contractId)) return;
     this.settledContracts.add(contractId);
+    this.contractOperationIds.delete(contractId);
     const waiters = this.settlementWaiters.get(contractId) ?? [];
     this.settlementWaiters.delete(contractId);
     waiters.forEach(waiter => { clearTimeout(waiter.timer); waiter.resolve(); });
@@ -381,7 +382,7 @@ export class DerivTradingClient {
             const receivedAt = Date.now();
             const responsePayload = message.proposal ? { proposal_id: message.proposal.id ?? null, ask_price: message.proposal.ask_price ?? null, payout: message.proposal.payout ?? null, contract_type: message.proposal.contract_type ?? null, barrier: message.proposal.barrier ?? null } : message.buy ? { contract_id: message.buy.contract_id ?? null, buy_price: message.buy.buy_price ?? null, payout: message.buy.payout ?? null } : {};
             this.onExecutionEvent(message.error ? pending.requestType + "_request_failed" : pending.requestType + "_response_received", {
-              operation_id: pending.telemetry.operationId, request_id: message.req_id, request_type: pending.requestType,
+              operation_id: pending.telemetry.operationId, signal_id: pending.telemetry.signalId ?? null, request_id: message.req_id, request_type: pending.requestType,
               sent_at: pending.sentAt ? new Date(pending.sentAt).toISOString() : null, received_at: new Date(receivedAt).toISOString(),
               latency_ms: pending.sentAt ? receivedAt - pending.sentAt : null, ...responsePayload,
               ...(message.error ? { error_code: message.error.code ?? null, error: message.error.message ?? "Deriv rejected the request." } : {}),
@@ -435,12 +436,12 @@ export class DerivTradingClient {
   private request(type: string, payload: Record<string, unknown>, telemetry?: ExecutionTrace): Promise<any> {
     return new Promise((resolve, reject) => {
       if (this.socket?.readyState !== WebSocket.OPEN) {
-        if (telemetry) this.onExecutionEvent(type + "_request_failed", { operation_id: telemetry.operationId, request_type: type, failed_at: new Date().toISOString(), error: "Deriv trading connection is not open." }, telemetry.source);
+        if (telemetry) this.onExecutionEvent(type + "_request_failed", { operation_id: telemetry.operationId, signal_id: telemetry.signalId ?? null, request_type: type, failed_at: new Date().toISOString(), error: "Deriv trading connection is not open." }, telemetry.source);
         reject(new Error("Deriv trading connection is not open."));
         return;
       }
       const queuedAt = Date.now();
-      if (telemetry) this.onExecutionEvent(type + "_request_queued", { operation_id: telemetry.operationId, request_type: type, request_payload: payload, queued_at: new Date(queuedAt).toISOString() }, telemetry.source);
+      if (telemetry) this.onExecutionEvent(type + "_request_queued", { operation_id: telemetry.operationId, signal_id: telemetry.signalId ?? null, request_type: type, request_payload: payload, queued_at: new Date(queuedAt).toISOString() }, telemetry.source);
       this.requestQueue.push({ type, payload, resolve, reject, telemetry, queuedAt });
       this.flushRequestQueue();
     });
@@ -481,7 +482,7 @@ export class DerivTradingClient {
           const pending = this.pending.get(req_id);
           this.pending.delete(req_id);
           if (pending?.telemetry) this.onExecutionEvent(pending.requestType + "_request_failed", {
-            operation_id: pending.telemetry.operationId, request_id: req_id, sent_at: pending.sentAt ? new Date(pending.sentAt).toISOString() : null,
+            operation_id: pending.telemetry.operationId, signal_id: pending.telemetry.signalId ?? null, request_id: req_id, sent_at: pending.sentAt ? new Date(pending.sentAt).toISOString() : null,
             failed_at: new Date().toISOString(), error: "Request timed out",
           }, pending.telemetry.source);
           item.reject(new Error(`Deriv ${item.type} request timed out.`));
