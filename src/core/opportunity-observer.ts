@@ -56,6 +56,7 @@ export class OpportunityObserver {
           outcome_tick_sequence: tickSequence,
           outcome_digit: digit,
           outcome_quote: quote,
+          parity_sequence_through_outcome: values.slice(-21).map(value => value % 2 === 0 ? "E" : "O").join(""),
           ticks_to_outcome: tickSequence - pending.tick_sequence,
           model: "first_market_tick_after_return_touch",
         },
@@ -120,7 +121,7 @@ export class OpportunityObserver {
     // Update every side's rolling rates on every captured tick, not only when
     // an opportunity appears. This keeps rate and acceleration truly per-tick.
     const featureSnapshots = new Map<string, ReturnType<typeof featureFor>>();
-    for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
+    for (const strategy of ["EVEN_ODD"] as const) {
       const directions = strategy === "EVEN_ODD" ? ["EVEN", "ODD"] as const : ["OVER_4", "UNDER_5"] as const;
       for (const direction of directions) {
         featureSnapshots.set(strategy + ":" + direction, featureFor(strategy, direction));
@@ -128,7 +129,7 @@ export class OpportunityObserver {
     }
 
     const candidates: OpportunityCandidate[] = [];
-    for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
+    for (const strategy of ["EVEN_ODD"] as const) {
       const direction = sideFor(strategy, digit);
       const oppositeDirection = opposite(direction);
       let oppositeStreak = 0;
@@ -160,6 +161,7 @@ export class OpportunityObserver {
             market_quote: quote,
             opposite_streak_length: oppositeStreak,
             opposite_side: oppositeDirection,
+            parity_sequence_before_touch: values.slice(-21).map(value => value % 2 === 0 ? "E" : "O").join(""),
             feature_snapshot: {
               ...features,
               tick_interval_ms: tickIntervalMs,
@@ -167,7 +169,7 @@ export class OpportunityObserver {
               sample_ready_1000: values.length >= 1_000,
               captured_tick_count: values.length,
             },
-            observer_version: 1,
+            observer_version: 2,
           },
         });
       }

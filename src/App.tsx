@@ -140,6 +140,13 @@ function App() {
   const feedWantedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const runTickSequenceRef = useRef(0);
+  // Passive Even/Odd market context used only to annotate research lifecycle events.
+  const evenOddMarketContextRef = useRef<Record<string, unknown> | null>(null);
+  const evenOddMarketContextsRef = useRef<Record<string, Record<string, unknown>>>({});
+  const evenOddOperationMarketsRef = useRef(new Map<string, string>());
+  const evenOddSignalIdsRef = useRef(new Set<string>());
+  const evenOddWindowHistoryRef = useRef<Record<string, { evenPct: number; rate: number | null }>>({});
+  const evenOddLastContextAtRef = useRef<Record<string, number>>({});
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
@@ -162,6 +169,18 @@ function App() {
   };
   const clientRef = useRef<DerivTickClient | null>(null);
   const runtimesRef = useRef(new Map<string, Runtime>());
+
+  const marketContextForOperation = (operationId?: string) => {
+    const symbol = operationId ? evenOddOperationMarketsRef.current.get(operationId) : marketRef.current;
+    const context = symbol ? evenOddMarketContextsRef.current[symbol] : evenOddMarketContextRef.current;
+    if (!context) return null;
+    const observedAt = typeof context.observed_at === "string" ? Date.parse(context.observed_at) : NaN;
+    return {
+      ...context,
+      market_symbol: symbol ?? marketRef.current,
+      snapshot_age_ms: Number.isFinite(observedAt) ? Math.max(0, Date.now() - observedAt) : null,
+    };
+  };
 
   const runtimeFor = (symbol: string) => {
     let runtime = runtimesRef.current.get(symbol);
@@ -190,7 +209,20 @@ function App() {
       onBalance: (value, currency) => { balanceRef.current = value; setAccountBalance({ value, currency }); },
       onExecutionEvent: (eventType, payload, source) => {
         if (source === "AUTO") {
-          recorderRef.current?.recordEvent("execution_" + eventType, { ...payload, source: "normal_run" });
+          const signalId = typeof payload.signal_id === "string" ? payload.signal_id : "";
+          const operationId = typeof payload.operation_id === "string" ? payload.operation_id : "";
+          const requestPayload = payload.request_payload && typeof payload.request_payload === "object"
+            ? payload.request_payload as Record<string, unknown> : null;
+          const requestMarket = typeof requestPayload?.underlying_symbol === "string" ? requestPayload.underlying_symbol : "";
+          if (operationId && requestMarket) evenOddOperationMarketsRef.current.set(operationId, requestMarket);
+          const marketContext = marketContextForOperation(operationId);
+          recorderRef.current?.recordEvent("execution_" + eventType, {
+            ...payload,
+            ...(signalId && evenOddSignalIdsRef.current.has(signalId) && marketContext
+              ? { market_context: marketContext }
+              : {}),
+            source: "normal_run",
+          });
         }
       },
       onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source, operationId, currency }) => {
@@ -206,7 +238,7 @@ function App() {
             currency: currency ?? null,
             details: { barrier: barrier ?? null, source: "normal_run", execution_mode: executionModeRef.current, operation_id: operationId ?? null },
           });
-          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, source: "normal_run" });
+          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, ...(contractType === "DIGITEVEN" || contractType === "DIGITODD" ? { market_context: marketContextForOperation(operationId) } : {}), source: "normal_run" });
         }
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
@@ -234,7 +266,7 @@ function App() {
             profitLoss: Number.isFinite(profit) ? profit : 0,
             details: { contract_id: contractId, operation_id: operationId ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, status: contract.status ?? null, profit, payout, currency: contract.currency ?? null, buy_price: contract.buy_price ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null },
           });
-          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, operation_id: operationId ?? null, status: won ? "won" : (profit < 0 ? "lost" : "sold"), deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout, profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null });
+          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, operation_id: operationId ?? null, status: won ? "won" : (profit < 0 ? "lost" : "sold"), deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout, profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null, ...(contract.contract_type === "DIGITEVEN" || contract.contract_type === "DIGITODD" ? { market_context: marketContextForOperation(operationId) } : {}) });
         }
         if (!isManualContract && !isSwiContract) runProfitRef.current += Number.isFinite(profit) ? profit : 0;
         const settings = executionSettingsRef.current;
@@ -815,6 +847,13 @@ function App() {
       return;
     }
     const signalId = crypto.randomUUID();
+    if (!isOverUnder) {
+      evenOddSignalIdsRef.current.add(signalId);
+      if (evenOddSignalIdsRef.current.size > 5_000) {
+        const oldest = evenOddSignalIdsRef.current.values().next().value;
+        if (oldest) evenOddSignalIdsRef.current.delete(oldest);
+      }
+    }
     const opportunityCandidate = currentOpportunityCandidatesRef.current.find(candidate =>
       candidate.strategy === (isOverUnder ? "OVER_UNDER" : "EVEN_ODD") &&
       candidate.direction === lockedSide && candidate.trigger_count === selectedEntryCount);
@@ -829,6 +868,7 @@ function App() {
       entry_mode: executionSettingsRef.current.entryMode,
       latest_digit: digit,
       tick_sequence: runTickSequenceRef.current,
+      ...(!isOverUnder ? { market_context: marketContextForOperation() } : {}),
       window_sample_size: runtime.window.size,
       execution_mode: executionModeRef.current,
       purchases_per_signal: executionSettingsRef.current.purchasesPerSignal,
@@ -1095,6 +1135,82 @@ function App() {
         if (runningRef.current && !swiEnabledRef.current) {
           runTickSequenceRef.current += 1;
           const tickSequence = runTickSequenceRef.current;
+          // Capture the two parity sides, their percentage-point movement and
+          // their per-tick momentum at the exact time each lifecycle event fires.
+          const paritySizes = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000];
+          const parityWindows: Record<string, Record<string, number | null>> = {};
+          for (const size of paritySizes) {
+            const sample = runtime.window.values.slice(-size);
+            if (!sample.length) continue;
+            const evenPct = sample.filter(value => value % 2 === 0).length / sample.length * 100;
+            const historyKey = marketRef.current + ":" + String(size);
+            const prior = evenOddWindowHistoryRef.current[historyKey];
+            const rate = prior ? evenPct - prior.evenPct : null;
+            const acceleration = rate !== null && prior?.rate !== null && prior?.rate !== undefined ? rate - prior.rate : null;
+            parityWindows[String(size)] = {
+              sample_size: sample.length,
+              even_pct: Number(evenPct.toFixed(3)),
+              odd_pct: Number((100 - evenPct).toFixed(3)),
+              even_change_pp: rate === null ? null : Number(rate.toFixed(5)),
+              odd_change_pp: rate === null ? null : Number((-rate).toFixed(5)),
+              even_rate_pp_per_tick: rate === null ? null : Number(rate.toFixed(5)),
+              odd_rate_pp_per_tick: rate === null ? null : Number((-rate).toFixed(5)),
+              even_acceleration_pp_per_tick2: acceleration === null ? null : Number(acceleration.toFixed(5)),
+              odd_acceleration_pp_per_tick2: acceleration === null ? null : Number((-acceleration).toFixed(5)),
+            };
+            evenOddWindowHistoryRef.current[historyKey] = { evenPct, rate };
+          }
+          const nowMs = Date.parse(observedAt);
+          const previousMarketContextAt = evenOddLastContextAtRef.current[marketRef.current];
+          const tickIntervalMs = previousMarketContextAt && nowMs > previousMarketContextAt
+            ? nowMs - previousMarketContextAt : null;
+          if (nowMs) evenOddLastContextAtRef.current[marketRef.current] = nowMs;
+          const parityValues = runtime.window.values.slice(-1_000);
+          const paritySequence = parityValues.slice(-50).map(value => value % 2 === 0 ? "E" : "O").join("");
+          const digitCounts = Array(10).fill(0) as number[];
+          parityValues.forEach(value => { if (Number.isInteger(value) && value >= 0 && value <= 9) digitCounts[value] += 1; });
+          const rankedDigits = digitCounts.map((count, value) => ({ digit: value, count }))
+            .sort((a, b) => b.count - a.count || a.digit - b.digit);
+          const previous50 = parityValues.slice(-100, -50);
+          const latest50 = parityValues.slice(-50);
+          const greenBlue = rankedDigits.slice(0, 2).map((item, index) => {
+            const before = previous50.length ? previous50.filter(value => value === item.digit).length / previous50.length * 100 : null;
+            const now = latest50.length ? latest50.filter(value => value === item.digit).length / latest50.length * 100 : null;
+            return {
+              rank: index + 1,
+              digit: item.digit,
+              side: item.digit % 2 === 0 ? "EVEN" : "ODD",
+              count_1000: item.count,
+              previous_50_pct: before === null ? null : Number(before.toFixed(3)),
+              latest_50_pct: now === null ? null : Number(now.toFixed(3)),
+              change_pp: before === null || now === null ? null : Number((now - before).toFixed(3)),
+              trend: before === null || now === null ? "COLLECTING" : now > before ? "GAINING" : now < before ? "LOSING" : "STABLE",
+            };
+          });
+          const sameParity = greenBlue.length === 2 && greenBlue[0].side === greenBlue[1].side;
+          const bothGaining = greenBlue.length === 2 && greenBlue.every(item => item.trend === "GAINING");
+          evenOddMarketContextRef.current = {
+            strategy: "EVEN_ODD",
+            market_symbol: marketRef.current,
+            observed_at: observedAt,
+            tick_sequence: tickSequence,
+            latest_digit: digit,
+            latest_quote: String(tick.quote),
+            parity_sequence: paritySequence,
+            windows: parityWindows,
+            digit_counts_1000: Object.fromEntries(digitCounts.map((count, value) => [String(value), count])),
+            green_blue: {
+              green: greenBlue[0] ?? null,
+              blue: greenBlue[1] ?? null,
+              status: bothGaining && sameParity ? "STRONG_SAME_SIDE" : bothGaining ? "CONFLICT" : "MIXED",
+            },
+            top_two_digit_share_pct: parityValues.length
+              ? Number((greenBlue.reduce((sum, item) => sum + item.count_1000, 0) / parityValues.length * 100).toFixed(3))
+              : null,
+            tick_interval_ms: tickIntervalMs,
+            tick_rate_per_second: tickIntervalMs && tickIntervalMs > 0 ? Number((1_000 / tickIntervalMs).toFixed(4)) : null,
+          };
+          evenOddMarketContextsRef.current[marketRef.current] = evenOddMarketContextRef.current;
           recorderRef.current?.recordTick({
             marketSymbol: marketRef.current,
             ticks: [{ digit, quote: String(tick.quote), observedAt, tick_sequence: tickSequence }],
