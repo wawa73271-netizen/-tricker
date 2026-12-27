@@ -190,6 +190,10 @@ export default function StrategyBuilder({ client }: Props) {
           else if (event.event_type === "execution_proposal_request_failed") row.proposalFailures += 1;
           else if (event.event_type === "execution_buy_request_sent") row.buyRequests += 1;
           else if (event.event_type === "execution_buy_request_failed") row.buyFailures += 1;
+          if (event.event_type === "execution_proposal_request_failed" || event.event_type === "execution_buy_request_failed") {
+            row.reasonCode = event.event_type;
+            row.reason = String(p.error ?? "Deriv request failed");
+          }
         }
       } else if (event.event_type === "execution_buy_response_received" && p.signal_id && p.operation_id) {
         const candidateId = p.candidate_id ? String(p.candidate_id) : signalToCandidate.get(String(p.signal_id));
