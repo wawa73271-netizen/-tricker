@@ -8,6 +8,7 @@ type RecorderSnapshot = {
   ticks: TickSample[];
   windowDigits: number[];
   windowSnapshot: Record<string, unknown>;
+  baseline?: boolean;
 };
 
 type RecorderNotice = (message: string) => void;
@@ -69,11 +70,12 @@ export class RunResearchRecorder {
     marketSymbol: string;
     sessionMode: SessionMode;
     settingsSnapshot: Record<string, unknown>;
+    initialDigits?: number[];
   }): Promise<void> {
     if (this.sessionId) await this.finishSession("stopped");
     this.tickBuffer = [];
-    this.rollingDigits = [];
-    this.totalTickCount = 0;
+    this.rollingDigits = (input.initialDigits ?? []).slice(-1_000);
+    this.totalTickCount = this.rollingDigits.length;
     this.lastSnapshotTickCount = 0;
     this.previousWindowStats = {};
     this.previousTickAt = 0;
@@ -87,6 +89,7 @@ export class RunResearchRecorder {
     marketSymbol: string;
     sessionMode: SessionMode;
     settingsSnapshot: Record<string, unknown>;
+    initialDigits?: number[];
   }): Promise<void> {
     await this.identityPromise;
     if (!this.client || !this.userId || this.closed) { this.starting = false; this.tickBuffer = []; this.rollingDigits = []; return; }
@@ -114,7 +117,9 @@ export class RunResearchRecorder {
       settings: input.settingsSnapshot,
     });
     this.notice("Research recording active · Run session saved.");
-    const batchInput: RecorderSnapshot = { marketSymbol: this.marketSymbol, ticks: [], windowDigits: [], windowSnapshot: {} };
+    const batchInput: RecorderSnapshot = { marketSymbol: this.marketSymbol, ticks: [], windowDigits: [], windowSnapshot: {}, baseline: true };
+    if (this.rollingDigits.length) this.queueObservation(batchInput, true);
+    batchInput.baseline = false;
     while (this.tickBuffer.length >= 25) this.queueObservation(batchInput);
     if (this.tickBuffer.length) this.scheduleFlush();
   }
@@ -142,8 +147,8 @@ export class RunResearchRecorder {
     }
   }
 
-  private queueObservation(input: RecorderSnapshot): void {
-    if (!this.sessionId || !this.userId || !this.tickBuffer.length) return;
+  private queueObservation(input: RecorderSnapshot, allowEmpty = false): void {
+    if (!this.sessionId || !this.userId || (!this.tickBuffer.length && !allowEmpty)) return;
     const ticks = this.tickBuffer.splice(0, 25);
     const digits = this.rollingDigits.slice(-1_000);
     const counts = Array(10).fill(0) as number[];
@@ -217,6 +222,7 @@ export class RunResearchRecorder {
       extra: {
         recorder_version: 2,
         tick_batch: ticks,
+        ...(input.baseline ? { initial_baseline: true, baseline_digits: digits } : {}),
         total_ticks_seen: this.totalTickCount,
         intelligence_windows: intelligenceWindows,
         momentum,
