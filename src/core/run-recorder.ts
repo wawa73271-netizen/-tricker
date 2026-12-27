@@ -114,8 +114,8 @@ export class RunResearchRecorder {
       settings: input.settingsSnapshot,
     });
     this.notice("Research recording active · Run session saved.");
-    const snapshot = this.lastSnapshot;
-    while (this.tickBuffer.length >= 25 && snapshot) this.queueObservation(snapshot);
+    const batchInput: RecorderSnapshot = { marketSymbol: this.marketSymbol, ticks: [], windowDigits: [], windowSnapshot: {} };
+    while (this.tickBuffer.length >= 25) this.queueObservation(batchInput);
     if (this.tickBuffer.length) this.scheduleFlush();
   }
 
