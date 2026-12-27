@@ -10,7 +10,7 @@ import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-market
 import { RunResearchRecorder } from "./core/run-recorder";
 import { OpportunityObserver, type OpportunityCandidate } from "./core/opportunity-observer";
 import StrategyBuilder from "./components/StrategyBuilder";
-import { supabase } from "./lib/supabase";
+import { supabase, supabaseReady, supabaseInitializationError } from "./lib/supabase";
 
 const LIVE_EXECUTION_VERIFIED = true;
 
@@ -257,7 +257,7 @@ function App() {
   };
 
   useEffect(() => {
-    const recorder = new RunResearchRecorder(supabase, message => setAccountNotice(message));
+    const recorder = new RunResearchRecorder(supabaseReady ? supabase : null, message => setAccountNotice(message));
     recorderRef.current = recorder;
     return () => {
       void recorder.finishSession("stopped").finally(() => { void recorder.close(); });
@@ -1773,7 +1773,7 @@ function App() {
       )}
       </div>
       <div className={`app-sticky-header-spacer ${activeTab === "analyzer" ? "has-analyzer-toolbar" : ""}`} aria-hidden="true" />
-      {activeTab === "strategy" ? <StrategyBuilder client={supabase} /> : activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
+      {activeTab === "strategy" ? <StrategyBuilder client={supabaseReady ? supabase : null} initialError={supabaseInitializationError} /> : activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
         evenOddRunGenerationRef.current += 1;
         evenOddPurchasePendingRef.current = false;
         setExecutionSettings(settings);
