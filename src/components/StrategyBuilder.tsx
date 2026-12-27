@@ -334,7 +334,7 @@ export default function StrategyBuilder({ client }: Props) {
       Object.entries(row.profitByCurrency).forEach(([currency, value]) => { group.pnl[currency] = (group.pnl[currency] ?? 0) + value; });
       groups.set(key, group);
     }
-    return [...groups.values()].filter(group => group.samples >= 15)
+    return [...groups.values()].filter(group => group.simWins + group.simLosses >= 15)
       .map(group => ({ ...group, rate: group.simWins + group.simLosses ? group.simWins / (group.simWins + group.simLosses) : 0,
         lower: wilsonLower(group.simWins, group.simWins + group.simLosses) }))
       .sort((a, b) => b.lower - a.lower || b.samples - a.samples);
@@ -399,6 +399,40 @@ export default function StrategyBuilder({ client }: Props) {
     return checks.map(check => ({ label: check.label, count: losing.filter(check.test).length, total: losing.length }));
   }, [candidates]);
 
+  const researchActions = useMemo(() => {
+    const validatedSize = conditions.filter(group => group.simWins + group.simLosses >= 30);
+    const strongest = validatedSize[0];
+    const weakest = [...validatedSize].sort((a, b) => a.lower - b.lower)[0];
+    const commonLossWarning = [...lossSignals].filter(item => item.count > 0).sort((a, b) => b.count - a.count)[0];
+    const missedReason = missed[0];
+    const describe = (group: typeof conditions[number]) => "Trigger " + group.trigger + " · 200T " + group.pctBand +
+      " · 20T " + group.momentum + " · 200T " + group.longMomentum + " · " + group.tickSpeed +
+      " · " + group.sequence + " · Green/Blue " + group.greenBlue;
+    return [
+      strongest
+        ? { title: "Strongest observed combination · forward-test candidate", detail: describe(strongest) + ". " +
+            (strongest.simWins + strongest.simLosses) + " completed next-tick samples; " +
+            pct(strongest.simWins, strongest.simWins + strongest.simLosses) + " hit rate; actual contracts " +
+            strongest.actualWins + "W / " + strongest.actualLosses + "L; P/L " + money(strongest.pnl) +
+            ". Validate on later unseen sessions before considering a strategy adjustment." }
+        : { title: "No reliable winning range established yet", detail: "No condition combination has 30 completed next-tick samples. Collect more Even/Odd observations before selecting a preferred range." },
+      weakest
+        ? { title: "Weakest adequately sampled combination · investigate", detail: describe(weakest) + ". " +
+            (weakest.simWins + weakest.simLosses) + " completed samples; " +
+            pct(weakest.simWins, weakest.simWins + weakest.simLosses) + " next-tick hit rate. Check whether its market conditions or sequence behaviour explain the weakness; do not automatically block it." }
+        : { title: "Losing range not established", detail: "More completed samples are needed before identifying a consistently weak condition combination." },
+      commonLossWarning
+        ? { title: "Most frequent warning associated with losses", detail: commonLossWarning.label + " appeared in " +
+            commonLossWarning.count + " of " + commonLossWarning.total + " candidates with actual losses. This is an association to investigate, not proof of causation." }
+        : { title: "Loss explanation coverage", detail: "No linked actual losses are available for this analysis yet." },
+      missedReason
+        ? { title: "Most common eligible missed reason", detail: missedReason.reason.replace(/_/g, " ") + " affected " +
+            missedReason.count + " eligible Even/Odd candidates. Their first-next-tick results were " +
+            missedReason.nextTickWins + " wins and " + missedReason.nextTickLosses + " losses. Compare this with proposal/buy latency before relaxing any rejection." }
+        : { title: "Missed-entry adjustment", detail: "No eligible missed Even/Odd opportunities are currently classified." },
+    ];
+  }, [conditions, lossSignals, missed]);
+
   return <section className="strategy-lab">
     <div className="strategy-hero">
       <div><span className="strategy-eyebrow">TRICKER / EVEN–ODD RESEARCH</span><h1>Strategy Builder</h1><p>Investigate every Even/Odd opportunity, purchase acknowledgement, market change and settlement using pooled research.</p></div>
@@ -451,19 +485,24 @@ export default function StrategyBuilder({ client }: Props) {
       {!conditions.length && <tr><td colSpan={13} className="strategy-empty">Not enough completed samples in these condition combinations yet. Continue collecting normal Run observations.</td></tr>}
     </tbody></table></div>
 
-    <div className="strategy-section-head"><div><span>05 · LOSS INVESTIGATION</span><h2>What warning conditions were present in losing purchases?</h2></div><small>Counts may overlap; a factor is not proof of causation</small></div>
+    <div className="strategy-section-head"><div><span>05 · RESEARCH CONCLUSIONS</span><h2>What should be tested, investigated or left unchanged?</h2></div><small>Research recommendations only · no automatic live changes</small></div>
+    <div className="strategy-recommendation-grid">
+      {researchActions.map(item => <article key={item.title}><b>{item.title}</b><span>{item.detail}</span></article>)}
+    </div>
+
+    <div className="strategy-section-head"><div><span>06 · LOSS INVESTIGATION</span><h2>What warning conditions were present in losing purchases?</h2></div><small>Counts may overlap; a factor is not proof of causation</small></div>
     <div className="strategy-insight-grid">
       {lossSignals.map(item => <article key={item.label}><b>{item.count} / {item.total}</b><span>{item.label}</span></article>)}
     </div>
 
-    <div className="strategy-section-head"><div><span>06 · MISSED OPPORTUNITIES</span><h2>What happened when the bot did not buy?</h2></div><small>Counterfactual next-tick evidence only</small></div>
+    <div className="strategy-section-head"><div><span>07 · MISSED OPPORTUNITIES</span><h2>What happened when the bot did not buy?</h2></div><small>Counterfactual next-tick evidence only</small></div>
     <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Bot decision reason</th><th>Missed candidates</th><th>Next-tick wins</th><th>Next-tick losses</th><th>Continuation</th><th>Alternating</th></tr></thead><tbody>
       {missed.map(item => <tr key={item.reason}><td>{item.reason.replace(/_/g," ")}</td><td>{item.count}</td><td className="positive">{item.nextTickWins}</td><td className="negative">{item.nextTickLosses}</td><td>{item.continuation}</td><td>{item.alternating}</td></tr>)}
       {!missed.length && <tr><td colSpan={6} className="strategy-empty">No missed candidates recorded.</td></tr>}
     </tbody></table></div>
     <p className="strategy-footnote">Recorded Even/Odd proposal requests in the audited dataset use a 1-tick contract (duration 1, unit t). Missed candidates are compared against the first market tick after the return touch, which is a useful one-tick proxy but does not reproduce proposal/buy latency or an executable fill. It is therefore not labelled a hypothetical contract win or profit. Proposal duration and contract type are retained as safe terms for future comparisons; payout/price assumptions must be grounded in an actual quote.</p>
 
-    <div className="strategy-section-head"><div><span>07 · RESEARCH COVERAGE</span><h2>How much evidence supports these explanations?</h2></div></div>
+    <div className="strategy-section-head"><div><span>08 · RESEARCH COVERAGE</span><h2>How much evidence supports these explanations?</h2></div></div>
     <div className="strategy-coverage-grid">
       <article><span>Relevant tick batches loaded</span><b>{observations.length.toLocaleString()}</b></article>
       <article><span>Candidate sequences available</span><b>{stats.sequenceReady.toLocaleString()} / {stats.opportunities.toLocaleString()}</b></article>

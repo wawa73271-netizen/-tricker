@@ -1303,3 +1303,9 @@ html, body, #root, .app-layout, .workspace-main {
 .strategy-wide { min-width:1050px; }
 @media (max-width:900px) { .strategy-lifecycle-grid,.strategy-sequence-grid,.strategy-delta-strip,.strategy-coverage-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .strategy-insight-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:560px) { .strategy-lifecycle-grid,.strategy-sequence-grid,.strategy-delta-strip,.strategy-coverage-grid,.strategy-insight-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; } .strategy-lifecycle-grid article,.strategy-sequence-grid article,.strategy-delta-strip article,.strategy-coverage-grid article,.strategy-insight-grid article { padding:10px; } .strategy-lifecycle-grid article b,.strategy-sequence-grid article b,.strategy-coverage-grid article b,.strategy-insight-grid article b { font-size:18px; } }
+
+.strategy-recommendation-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.strategy-recommendation-grid article { min-width:0; border:1px solid #293a50; border-radius:10px; padding:13px; background:#101b2b; }
+.strategy-recommendation-grid article b { display:block; color:#e7edf6; font-size:12px; margin-bottom:6px; }
+.strategy-recommendation-grid article span { display:block; color:#a5b4c8; font-size:11px; line-height:1.55; }
+@media (max-width:700px) { .strategy-recommendation-grid { grid-template-columns:1fr; } }
