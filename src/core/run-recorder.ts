@@ -248,7 +248,10 @@ export class RunResearchRecorder {
     if (this.closed) return;
     const operationId = typeof payload.operation_id === "string" ? payload.operation_id : null;
     const suppliedSignalId = typeof payload.signal_id === "string" ? payload.signal_id : null;
-    if (operationId && suppliedSignalId) this.operationSignals.set(operationId, suppliedSignalId);
+    if (operationId && suppliedSignalId) {
+      this.operationSignals.set(operationId, suppliedSignalId);
+      if (this.operationSignals.size > 5_000) this.operationSignals.delete(this.operationSignals.keys().next().value as string);
+    }
     const linkedSignalId = suppliedSignalId ?? (operationId ? this.operationSignals.get(operationId) ?? null : null);
     const linkedPayload = linkedSignalId && !suppliedSignalId ? { ...payload, signal_id: linkedSignalId } : payload;
     let target = operationId ? this.operationSessions.get(operationId) : undefined;
