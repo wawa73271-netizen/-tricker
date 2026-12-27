@@ -8,7 +8,7 @@ type LifeEvent = ResearchEvent;
 type Operation = { id: string; events: LifeEvent[] };
 type Candidate = {
   id: string; sessionId: string; time: string; market: string; direction: string; trigger: number; streak: number; tickSequence: number;
-  snapshot: Record<string, any>; signalContext: Record<string, any> | null; reason: string; reasonCode: string;
+  snapshot: Record<string, any>; signalContext: Record<string, any> | null; reason: string; reasonCode: string; liveBranch: string; liveSide: string;
   botSignal: boolean | null; simulated: string; outcomeDigit: number | null; outcomeSequence: number | null;
   life: LifeEvent[]; operations: Operation[]; actualBuys: number; settled: number; wins: number; losses: number;
   profitByCurrency: Record<string, number>; sequenceBefore: string; sequenceAfter: string; sequenceClass: string;
@@ -32,6 +32,8 @@ const selectedRate = (context: Record<string, any> | null, direction: string, si
   return typeof value === "number" ? value : null;
 };
 const contextOf = (event?: LifeEvent) => event?.payload?.market_context && typeof event.payload.market_context === "object" ? event.payload.market_context as Record<string, any> : null;
+const liveEligible = (row: Candidate) => row.liveBranch.toLowerCase() === "even / odd" &&
+  (row.liveSide.toLowerCase() === "both" || row.liveSide.toUpperCase() === row.direction);
 const avg = (values: number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
 const sequenceClass = (sequence: string, direction: string) => {
   if (sequence.length < 5) return "INSUFFICIENT";
@@ -111,7 +113,9 @@ export default function StrategyBuilder({ client }: Props) {
           market: String(p.market_symbol ?? "—"), direction: String(p.direction ?? "—"),
           trigger: Number(p.trigger_count ?? 0), streak: Number(p.opposite_streak_length ?? 0), tickSequence: Number(p.tick_sequence ?? 0),
           snapshot: p.feature_snapshot ?? {}, signalContext: null, reason: "Awaiting bot evaluation",
-          reasonCode: "pending", botSignal: null, simulated: "PENDING", outcomeDigit: null, outcomeSequence: null,
+          reasonCode: "pending", liveBranch: String(p.live_settings?.digit_contract ?? "UNKNOWN"),
+          liveSide: String(p.live_settings?.contract_side ?? "UNKNOWN"),
+          botSignal: null, simulated: "PENDING", outcomeDigit: null, outcomeSequence: null,
           life: [], operations: [], actualBuys: 0, settled: 0, wins: 0, losses: 0, profitByCurrency: {},
           sequenceBefore: String(p.parity_sequence_before_touch ?? ""), sequenceAfter: "", sequenceClass: "INSUFFICIENT",
         });
@@ -136,6 +140,8 @@ export default function StrategyBuilder({ client }: Props) {
           row.botSignal = Boolean(p.bot_signal_detected);
           row.reason = String(p.reason_detail ?? p.reason_title ?? p.reason_code ?? "No buy signal");
           row.reasonCode = String(p.reason_code ?? "unknown");
+          row.liveBranch = String(p.live_digit_contract ?? row.liveBranch);
+          row.liveSide = String(p.live_contract_side ?? row.liveSide);
         } else {
           row.simulated = String(p.outcome ?? "UNKNOWN");
           row.outcomeDigit = typeof p.outcome_digit === "number" ? p.outcome_digit : null;
@@ -208,7 +214,8 @@ export default function StrategyBuilder({ client }: Props) {
     candidates.forEach(row => Object.entries(row.profitByCurrency).forEach(([currency, value]) => { pnl[currency] = (pnl[currency] ?? 0) + value; }));
     return { opportunities: candidates.length, simulated: simulated.length, simulatedWins: simulated.filter(row => row.simulated === "WIN").length,
       actualBuys, settled, wins, losses, boughtCandidates: bought.length, pnl,
-      missed: candidates.filter(row => row.actualBuys === 0).length,
+      missed: candidates.filter(row => row.actualBuys === 0 && liveEligible(row)).length,
+      inactive: candidates.filter(row => row.actualBuys === 0 && !liveEligible(row)).length,
       sequenceReady: candidates.filter(row => row.sequenceClass !== "INSUFFICIENT").length };
   }, [candidates]);
 
@@ -358,7 +365,7 @@ export default function StrategyBuilder({ client }: Props) {
   }, [candidates]);
 
   const missed = useMemo(() => {
-    const rows = candidates.filter(row => row.actualBuys === 0);
+    const rows = candidates.filter(row => row.actualBuys === 0 && liveEligible(row));
     const byReason = new Map<string, { reason: string; count: number; nextTickWins: number; nextTickLosses: number; continuation: number; alternating: number }>();
     for (const row of rows) {
       const key = row.reasonCode || "unknown";
@@ -448,7 +455,8 @@ export default function StrategyBuilder({ client }: Props) {
     <div className="strategy-coverage-grid">
       <article><span>Relevant tick batches loaded</span><b>{observations.length.toLocaleString()}</b></article>
       <article><span>Candidate sequences available</span><b>{stats.sequenceReady.toLocaleString()} / {stats.opportunities.toLocaleString()}</b></article>
-      <article><span>Missed opportunities</span><b>{stats.missed.toLocaleString()}</b></article>
+      <article><span>Eligible missed opportunities</span><b>{stats.missed.toLocaleString()}</b></article>
+      <article><span>Inactive branch / side</span><b>{stats.inactive.toLocaleString()}</b></article>
       <article><span>Lifecycle operations linked</span><b>{operations.length.toLocaleString()}</b></article>
     </div>
     <p className="strategy-footnote">Research is pooled and de-identified across users. Trigger-2/3/4 candidates can overlap at the same return touch, so their samples are not independent. Wilson bounds are descriptive only; condition groups are exploratory and must be validated on later unseen sessions before any live strategy adjustment. Actual profit/loss is separate from one-next-tick simulated outcomes and grouped by currency. Missing historical lifecycle snapshots are not reconstructed as if they had been recorded.</p>
