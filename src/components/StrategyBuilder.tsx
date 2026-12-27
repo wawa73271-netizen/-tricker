@@ -239,7 +239,14 @@ export default function StrategyBuilder({ client }: Props) {
     for (const observation of observations) {
       const batch = Array.isArray(observation.extra?.tick_batch) ? observation.extra.tick_batch as Tick[] : [];
       if (!tickMap.has(observation.session_id)) tickMap.set(observation.session_id, []);
-      tickMap.get(observation.session_id)!.push(...batch);
+      const sessionTicks = tickMap.get(observation.session_id)!;
+      if (observation.extra?.initial_baseline === true && Array.isArray(observation.extra?.baseline_digits)) {
+        const baseline = (observation.extra.baseline_digits as number[]).map((digit, index) => ({
+          digit, observedAt: observation.observed_at, tick_sequence: index,
+        }));
+        sessionTicks.push(...baseline);
+      }
+      sessionTicks.push(...batch);
     }
     for (const [sessionId, ticks] of tickMap) {
       const unique = new Map<number, Tick>();
