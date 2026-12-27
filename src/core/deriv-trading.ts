@@ -479,7 +479,7 @@ export class DerivTradingClient {
         const sentAt = Date.now();
         this.requestTimes.push(sentAt);
         if (item.telemetry) this.onExecutionEvent(item.type + "_request_sent", {
-          operation_id: item.telemetry.operationId, request_id: req_id, request_type: item.type,
+          operation_id: item.telemetry.operationId, signal_id: item.telemetry.signalId ?? null, purchase_index: item.telemetry.purchaseIndex ?? null, purchase_count: item.telemetry.purchaseCount ?? null, request_id: req_id, request_type: item.type,
           request_payload: item.payload, queued_at: new Date(item.queuedAt).toISOString(), sent_at: new Date(sentAt).toISOString(), queue_wait_ms: sentAt - item.queuedAt,
         }, item.telemetry.source);
         const timer = setTimeout(() => {
@@ -493,7 +493,7 @@ export class DerivTradingClient {
         }, 12_000);
         this.pending.set(req_id, { resolve: item.resolve, reject: item.reject, timer, telemetry: item.telemetry, sentAt, requestType: item.type });
       } catch (error) {
-        if (item.telemetry) this.onExecutionEvent(item.type + "_request_failed", { operation_id: item.telemetry.operationId, request_type: item.type, queued_at: new Date(item.queuedAt).toISOString(), failed_at: new Date().toISOString(), error: error instanceof Error ? error.message : "Could not send Deriv request." }, item.telemetry.source);
+        if (item.telemetry) this.onExecutionEvent(item.type + "_request_failed", { operation_id: item.telemetry.operationId, signal_id: item.telemetry.signalId ?? null, purchase_index: item.telemetry.purchaseIndex ?? null, purchase_count: item.telemetry.purchaseCount ?? null, request_type: item.type, queued_at: new Date(item.queuedAt).toISOString(), failed_at: new Date().toISOString(), error: error instanceof Error ? error.message : "Could not send Deriv request." }, item.telemetry.source);
         item.reject(error instanceof Error ? error : new Error("Could not send Deriv request."));
       }
       now = Date.now();
@@ -517,7 +517,7 @@ export class DerivTradingClient {
     const queued = this.requestQueue;
     this.requestQueue = [];
     queued.forEach(item => {
-      if (item.telemetry) this.onExecutionEvent(item.type + "_request_failed", { operation_id: item.telemetry.operationId, request_type: item.type, queued_at: new Date(item.queuedAt).toISOString(), failed_at: new Date().toISOString(), error: error.message }, item.telemetry.source);
+      if (item.telemetry) this.onExecutionEvent(item.type + "_request_failed", { operation_id: item.telemetry.operationId, signal_id: item.telemetry.signalId ?? null, purchase_index: item.telemetry.purchaseIndex ?? null, purchase_count: item.telemetry.purchaseCount ?? null, request_type: item.type, queued_at: new Date(item.queuedAt).toISOString(), failed_at: new Date().toISOString(), error: error.message }, item.telemetry.source);
       item.reject(error);
     });
   }
