@@ -61,18 +61,14 @@ export default function StrategyBuilder({ client }: Props) {
   }, [client]);
 
   useEffect(() => {
+    // Load the stored research history when this workspace opens.
+    // New observations continue to be recorded independently by normal Run.
     void load();
     if (!client) return;
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
       if (session) void load(true);
     });
-    // Keep the research workspace in sync while it is open; this is read-only
-    // and does not interact with Run, Pause, Stop, or the tick feed.
-    const refreshTimer = window.setInterval(() => { void load(true); }, 10_000);
-    return () => {
-      window.clearInterval(refreshTimer);
-      subscription.unsubscribe();
-    };
+    return () => subscription.unsubscribe();
   }, [client, load]);
 
   const candidates = useMemo(() => {
@@ -202,7 +198,7 @@ export default function StrategyBuilder({ client }: Props) {
       <div><span className="strategy-eyebrow">TRICKER / RESEARCH WORKSPACE</span><h1>Strategy Builder</h1><p>Discover the market conditions behind good entries — including opportunities the live bot skipped.</p></div>
       <button className="strategy-refresh" onClick={() => void load(true)} disabled={loading || refreshing}>{refreshing ? "Refreshing…" : "↻ Refresh data"}</button>
     </div>
-    <div className="strategy-data-note"><strong>Research only</strong><span>Actual contracts and simulated missed-opportunity outcomes are kept separate. This tab never changes Bot Builder settings or places trades.</span><small>{error ? "Database error · " + error : lastUpdated ? "Database connected · updated " + new Date(lastUpdated).toLocaleTimeString() + " · auto-refresh 10s" : "Connecting to research database…"}</small></div>
+    <div className="strategy-data-note"><strong>Research only</strong><span>Actual contracts and simulated missed-opportunity outcomes are kept separate. This tab never changes Bot Builder settings or places trades.</span><small>{error ? "Database error · " + error : lastUpdated ? "Research records loaded · " + new Date(lastUpdated).toLocaleTimeString() : "Loading stored research records…"}</small></div>
     {error && <div className="strategy-error">Research data could not be loaded: {error}</div>}
     <div className="strategy-kpis">
       <article><span>RETURN-TOUCH OPPORTUNITIES</span><b>{loading ? "—" : stats.opportunities.toLocaleString()}</b><small>All observed 2 / 3 / 4 triggers</small></article>
