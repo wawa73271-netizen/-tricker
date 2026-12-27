@@ -28,17 +28,36 @@ begin
       and e.payload ->> 'strategy' = 'EVEN_ODD'
   ),
   even_odd_signals as (
-    select e.payload ->> 'signal_id' as signal_id
+    select distinct e.payload ->> 'signal_id' as signal_id
     from public.run_events e
     where e.event_type = 'signal_detected'
       and e.payload ->> 'strategy' = 'EVEN_ODD'
       and e.payload ->> 'signal_id' is not null
+  ),
+  even_odd_operations as (
+    select distinct e.payload ->> 'operation_id' as operation_id,
+      e.payload ->> 'signal_id' as signal_id
+    from public.run_events e
+    where e.event_type in ('execution_buy_request_sent', 'execution_buy_response_received')
+      and e.payload ->> 'operation_id' is not null
+      and e.payload ->> 'signal_id' in (select signal_id from even_odd_signals)
   )
   select
     e.event_type,
     e.event_at,
     e.session_id,
     case
+      when e.event_type in ('purchase_confirmed', 'contract_settled') and eo.signal_id is not null then
+        jsonb_set(
+          coalesce(e.payload, '{}'::jsonb)
+            - array[
+              'contract_id', 'proposal_id', 'request_id', 'request_payload', 'account_id', 'loginid',
+              'user_id', 'email', 'token', 'access_token', 'api_token', 'authorization'
+            ]::text[],
+          '{signal_id}',
+          to_jsonb(eo.signal_id),
+          true
+        )
       when e.event_type = 'execution_proposal_request_sent' then
         (coalesce(e.payload, '{}'::jsonb)
           - array[
@@ -64,6 +83,7 @@ begin
           ]::text[]
     end
   from public.run_events e
+  left join even_odd_operations eo on eo.operation_id = e.payload ->> 'operation_id'
   where
     (e.event_type = 'opportunity_detected' and e.payload ->> 'strategy' = 'EVEN_ODD')
     or (e.event_type in ('opportunity_evaluated', 'opportunity_outcome')
@@ -77,10 +97,9 @@ begin
       'execution_buy_request_queued',
       'execution_buy_request_sent',
       'execution_buy_response_received',
-      'execution_buy_request_failed',
-      'purchase_confirmed',
-      'contract_settled'
+      'execution_buy_request_failed'
     ]::text[]) and e.payload ->> 'signal_id' in (select signal_id from even_odd_signals))
+    or (e.event_type in ('purchase_confirmed', 'contract_settled') and eo.operation_id is not null)
   order by e.event_at desc, e.id desc
   offset greatest(coalesce(p_offset, 0), 0)
   limit least(greatest(coalesce(p_limit, 1000), 1), 1000);
