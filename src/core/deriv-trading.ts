@@ -59,7 +59,7 @@ export function getDigitContractSpec(side: TradeSide, comparisonDigit?: number):
 type ExecutionTrace = { source: "AUTO" | "MANUAL" | "SWI"; operationId: string };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; telemetry?: ExecutionTrace; sentAt?: number; requestType?: string };
 type Message = { req_id?: number; msg_type?: string; error?: { message?: string; code?: string }; proposal?: { id?: string; ask_price?: number; payout?: number; contract_type?: string; barrier?: string | number }; buy?: { contract_id?: number; buy_price?: number; payout?: number }; balance?: { balance?: number; currency?: string }; subscription?: { id?: string | number }; proposal_open_contract?: Record<string, any> };
-type QueuedRequest = { type: string; payload: Record<string, unknown>; resolve: (value: any) => void; reject: (error: Error) => void; telemetry?: ExecutionTrace };
+type QueuedRequest = { type: string; payload: Record<string, unknown>; resolve: (value: any) => void; reject: (error: Error) => void; telemetry?: ExecutionTrace; queuedAt: number };
 
 export class DerivTradingClient {
   private socket: WebSocket | null = null;
@@ -432,10 +432,13 @@ export class DerivTradingClient {
   private request(type: string, payload: Record<string, unknown>, telemetry?: ExecutionTrace): Promise<any> {
     return new Promise((resolve, reject) => {
       if (this.socket?.readyState !== WebSocket.OPEN) {
+        if (telemetry) this.onExecutionEvent(type + "_request_failed", { operation_id: telemetry.operationId, request_type: type, failed_at: new Date().toISOString(), error: "Deriv trading connection is not open." }, telemetry.source);
         reject(new Error("Deriv trading connection is not open."));
         return;
       }
-      this.requestQueue.push({ type, payload, resolve, reject, telemetry });
+      const queuedAt = Date.now();
+      if (telemetry) this.onExecutionEvent(type + "_request_queued", { operation_id: telemetry.operationId, request_type: type, request_payload: payload, queued_at: new Date(queuedAt).toISOString() }, telemetry.source);
+      this.requestQueue.push({ type, payload, resolve, reject, telemetry, queuedAt });
       this.flushRequestQueue();
     });
   }
@@ -469,7 +472,7 @@ export class DerivTradingClient {
         this.requestTimes.push(sentAt);
         if (item.telemetry) this.onExecutionEvent(item.type + "_request_sent", {
           operation_id: item.telemetry.operationId, request_id: req_id, request_type: item.type,
-          request_payload: item.payload, sent_at: new Date(sentAt).toISOString(),
+          request_payload: item.payload, queued_at: new Date(item.queuedAt).toISOString(), sent_at: new Date(sentAt).toISOString(), queue_wait_ms: sentAt - item.queuedAt,
         }, item.telemetry.source);
         const timer = setTimeout(() => {
           const pending = this.pending.get(req_id);
@@ -482,6 +485,7 @@ export class DerivTradingClient {
         }, 12_000);
         this.pending.set(req_id, { resolve: item.resolve, reject: item.reject, timer, telemetry: item.telemetry, sentAt, requestType: item.type });
       } catch (error) {
+        if (item.telemetry) this.onExecutionEvent(item.type + "_request_failed", { operation_id: item.telemetry.operationId, request_type: item.type, queued_at: new Date(item.queuedAt).toISOString(), failed_at: new Date().toISOString(), error: error instanceof Error ? error.message : "Could not send Deriv request." }, item.telemetry.source);
         item.reject(error instanceof Error ? error : new Error("Could not send Deriv request."));
       }
       now = Date.now();
@@ -504,7 +508,10 @@ export class DerivTradingClient {
     this.requestQueueTimer = null;
     const queued = this.requestQueue;
     this.requestQueue = [];
-    queued.forEach(item => item.reject(error));
+    queued.forEach(item => {
+      if (item.telemetry) this.onExecutionEvent(item.type + "_request_failed", { operation_id: item.telemetry.operationId, request_type: item.type, queued_at: new Date(item.queuedAt).toISOString(), failed_at: new Date().toISOString(), error: error.message }, item.telemetry.source);
+      item.reject(error);
+    });
   }
 
   private rejectPendingRequests(error: Error): void {
