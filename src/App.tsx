@@ -151,6 +151,7 @@ function App() {
   const currentOpportunityCandidatesRef = useRef<OpportunityCandidate[]>([]);
   const currentOpportunityDecisionsRef = useRef<Array<{ title: string; detail: string; status: string }>>([]);
   const detectedOpportunityIdsRef = useRef(new Set<string>());
+  const currentOpportunityTriggerRef = useRef<number | null>(null);
   const recordDecision = (event: Omit<DecisionEvent, "id" | "time">) => {
     const item: DecisionEvent = { ...event, id: ++decisionEventIdRef.current, time: Date.now() };
     setDecisionEvents(previous => [item, ...previous].slice(0, 150));
@@ -628,6 +629,7 @@ function App() {
       const chosen = qualified ?? evaluated[0];
       const decision = chosen.decision;
       selectedEntryCount = chosen.entryCount;
+      currentOpportunityTriggerRef.current = selectedEntryCount;
       overUnderDirectionLockRef.current = decision.lockedSide;
       overUnderStreakRef.current = decision.streak;
       setDisplayDirection(decision.lockedSide);
@@ -709,6 +711,7 @@ function App() {
       const chosen = qualified ?? evaluated[0];
       const decision = chosen.decision;
       selectedEntryCount = chosen.entryCount;
+      currentOpportunityTriggerRef.current = selectedEntryCount;
       evenOddDirectionLockRef.current = decision.lockedSide;
       evenOddStreakRef.current = decision.streak;
       setDisplayDirection(decision.lockedSide);
@@ -1103,6 +1106,7 @@ function App() {
           currentOpportunityCandidatesRef.current = observed.candidates;
           currentOpportunityDecisionsRef.current = [];
           detectedOpportunityIdsRef.current.clear();
+          currentOpportunityTriggerRef.current = null;
         }
         digitComparisonHistoryRef.current.push(digit);
         if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
@@ -1110,9 +1114,10 @@ function App() {
         considerEntry(digit, runtime);
         if (currentOpportunityCandidatesRef.current.length && runningRef.current && !swiEnabledRef.current) {
           for (const candidate of currentOpportunityCandidatesRef.current) {
-            const decision = currentOpportunityDecisionsRef.current[currentOpportunityDecisionsRef.current.length - 1];
+            const appliesToCandidate = currentOpportunityTriggerRef.current === candidate.trigger_count;
+            const decision = appliesToCandidate ? currentOpportunityDecisionsRef.current[currentOpportunityDecisionsRef.current.length - 1] : undefined;
             const signalDetected = detectedOpportunityIdsRef.current.has(candidate.candidate_id);
-            const reasonCode = signalDetected ? "signal_detected" : pausedRef.current ? "run_paused" : decision ? decision.status.toLowerCase() : !feedHealthyRef.current ? "feed_not_ready" : "not_selected_by_live_entry_evaluator";
+            const reasonCode = signalDetected ? "signal_detected" : pausedRef.current ? "run_paused" : !appliesToCandidate ? "not_selected_by_live_entry_evaluator" : decision ? decision.status.toLowerCase() : !feedHealthyRef.current ? "feed_not_ready" : "no_live_signal";
             recorderRef.current?.recordEvent("opportunity_evaluated", {
               candidate_id: candidate.candidate_id,
               bot_signal_detected: signalDetected,
@@ -1125,6 +1130,7 @@ function App() {
           currentOpportunityCandidatesRef.current = [];
           currentOpportunityDecisionsRef.current = [];
           detectedOpportunityIdsRef.current.clear();
+          currentOpportunityTriggerRef.current = null;
         }
         setLastDigit(digit);
         showRuntime(runtime);
@@ -1197,6 +1203,7 @@ function App() {
     currentOpportunityCandidatesRef.current = [];
     currentOpportunityDecisionsRef.current = [];
     detectedOpportunityIdsRef.current.clear();
+    currentOpportunityTriggerRef.current = null;
     runTickSequenceRef.current = runtime.window.values.length;
     const settings = executionSettingsRef.current;
     const sessionMode = tradingStatusRef.current !== "CONNECTED" ? "analysis" : (accountTypeRef.current ?? "").toLowerCase().includes("real") ? "real_trading" : "demo_trading";
@@ -1273,6 +1280,7 @@ function App() {
     currentOpportunityCandidatesRef.current = [];
     currentOpportunityDecisionsRef.current = [];
     detectedOpportunityIdsRef.current.clear();
+    currentOpportunityTriggerRef.current = null;
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
