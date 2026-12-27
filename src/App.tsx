@@ -1200,6 +1200,18 @@ function App() {
       }
       const probabilitySample = runtime.window.values.slice(-1_000);
       if (probabilitySample.length !== 1_000) {
+        recorderRef.current?.recordEvent("opportunity_evaluated", {
+          candidate_id: opportunityCandidate?.candidate_id ?? null,
+          signal_id: signalId,
+          research_stage: "pre_purchase_gate",
+          decision_status: "BLOCK",
+          reason_code: "probability_sample_incomplete",
+          reason_title: "Signal qualified · 1,000-tick sample incomplete",
+          reason_detail: "The signal was observed, but the purchase estimator did not receive a complete 1,000-tick sample.",
+          sample_size: probabilitySample.length,
+          required_sample_size: 1_000,
+          market_snapshot: researchMarketSnapshot(marketRef.current),
+        });
         setAccountNotice("Even/Odd purchase is waiting for a complete 1,000-tick probability sample.");
         return;
       }
@@ -1525,6 +1537,9 @@ function App() {
               decision_metrics: decisionMetrics,
               blocking_window_readings: parsedWindowReadings,
               blocking_threshold_pct: thresholdMatch ? Number(thresholdMatch[1]) : null,
+              blocking_failed_windows: thresholdMatch
+                ? parsedWindowReadings.filter(reading => reading.selected_pct < Number(thresholdMatch[1]))
+                : [],
               live_entry_mode: executionSettingsRef.current.entryMode,
               live_digit_contract: executionSettingsRef.current.digitContract,
               live_contract_side: executionSettingsRef.current.contractSide,
