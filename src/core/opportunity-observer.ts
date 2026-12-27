@@ -117,6 +117,16 @@ export class OpportunityObserver {
       };
     };
 
+    // Update every side's rolling rates on every captured tick, not only when
+    // an opportunity appears. This keeps rate and acceleration truly per-tick.
+    const featureSnapshots = new Map<string, ReturnType<typeof featureFor>>();
+    for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
+      const directions = strategy === "EVEN_ODD" ? ["EVEN", "ODD"] as const : ["OVER_4", "UNDER_5"] as const;
+      for (const direction of directions) {
+        featureSnapshots.set(strategy + ":" + direction, featureFor(strategy, direction));
+      }
+    }
+
     const candidates: OpportunityCandidate[] = [];
     for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
       const direction = sideFor(strategy, digit);
@@ -127,7 +137,7 @@ export class OpportunityObserver {
         oppositeStreak += 1;
       }
       if (oppositeStreak < 2) continue;
-      const features = featureFor(strategy, direction);
+      const features = featureSnapshots.get(strategy + ":" + direction)!;
       for (const triggerCount of [2, 3, 4] as const) {
         if (oppositeStreak < triggerCount) continue;
         const candidate: OpportunityCandidate = {
