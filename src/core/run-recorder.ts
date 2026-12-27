@@ -353,8 +353,11 @@ export class RunResearchRecorder {
       status: "pending",
       purchased_at: input.purchasedAt ?? new Date().toISOString(),
       details: tradeDetails,
-    })).then(({ error }) => {
-      if (error) this.notice("Research trade recording failed · #" + input.contractId + " · " + error.message);
+    }).select("id").single()).then(({ data, error }) => {
+      if (error || !data?.id) {
+        this.databaseWriteErrors += 1;
+        this.notice("Research trade recording failed · #" + input.contractId + " · " + (error?.message ?? "Trade row ID missing"));
+      }
     }).catch((error: unknown) => {
       this.notice("Research trade recording failed · #" + input.contractId + " · " + this.message(error));
     });
@@ -380,8 +383,9 @@ export class RunResearchRecorder {
       details: { ...pending.details, ...(input.details ?? {}), ...(pending.signalId ? { signal_id: pending.signalId } : {}) },
     }).eq("user_id", pending.userId)
       .eq("session_id", pending.sessionId)
-      .eq("deriv_contract_id", String(input.contractId));
-    if (error) {
+      .eq("deriv_contract_id", String(input.contractId))
+      .select("id").single();
+    if (error || !data?.id) {
       this.databaseWriteErrors += 1;
       this.notice("Research settlement recording failed · #" + input.contractId + " · " + error.message);
       return;
