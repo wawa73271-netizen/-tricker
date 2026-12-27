@@ -1134,7 +1134,30 @@ function App() {
           const tickIntervalMs = previousMarketContextAt && nowMs > previousMarketContextAt
             ? nowMs - previousMarketContextAt : null;
           if (nowMs) evenOddLastContextAtRef.current[marketRef.current] = nowMs;
-          const paritySequence = runtime.window.values.slice(-50).map(value => value % 2 === 0 ? "E" : "O").join("");
+          const parityValues = runtime.window.values.slice(-1_000);
+          const paritySequence = parityValues.slice(-50).map(value => value % 2 === 0 ? "E" : "O").join("");
+          const digitCounts = Array(10).fill(0) as number[];
+          parityValues.forEach(value => { if (Number.isInteger(value) && value >= 0 && value <= 9) digitCounts[value] += 1; });
+          const rankedDigits = digitCounts.map((count, value) => ({ digit: value, count }))
+            .sort((a, b) => b.count - a.count || a.digit - b.digit);
+          const previous50 = parityValues.slice(-100, -50);
+          const latest50 = parityValues.slice(-50);
+          const greenBlue = rankedDigits.slice(0, 2).map((item, index) => {
+            const before = previous50.length ? previous50.filter(value => value === item.digit).length / previous50.length * 100 : null;
+            const now = latest50.length ? latest50.filter(value => value === item.digit).length / latest50.length * 100 : null;
+            return {
+              rank: index + 1,
+              digit: item.digit,
+              side: item.digit % 2 === 0 ? "EVEN" : "ODD",
+              count_1000: item.count,
+              previous_50_pct: before === null ? null : Number(before.toFixed(3)),
+              latest_50_pct: now === null ? null : Number(now.toFixed(3)),
+              change_pp: before === null || now === null ? null : Number((now - before).toFixed(3)),
+              trend: before === null || now === null ? "COLLECTING" : now > before ? "GAINING" : now < before ? "LOSING" : "STABLE",
+            };
+          });
+          const sameParity = greenBlue.length === 2 && greenBlue[0].side === greenBlue[1].side;
+          const bothGaining = greenBlue.length === 2 && greenBlue.every(item => item.trend === "GAINING");
           evenOddMarketContextRef.current = {
             strategy: "EVEN_ODD",
             observed_at: observedAt,
@@ -1143,6 +1166,15 @@ function App() {
             latest_quote: String(tick.quote),
             parity_sequence: paritySequence,
             windows: parityWindows,
+            digit_counts_1000: Object.fromEntries(digitCounts.map((count, value) => [String(value), count])),
+            green_blue: {
+              green: greenBlue[0] ?? null,
+              blue: greenBlue[1] ?? null,
+              status: bothGaining && sameParity ? "STRONG_SAME_SIDE" : bothGaining ? "CONFLICT" : "MIXED",
+            },
+            top_two_digit_share_pct: parityValues.length
+              ? Number((greenBlue.reduce((sum, item) => sum + item.count_1000, 0) / parityValues.length * 100).toFixed(3))
+              : null,
             tick_interval_ms: tickIntervalMs,
             tick_rate_per_second: tickIntervalMs && tickIntervalMs > 0 ? Number((1_000 / tickIntervalMs).toFixed(4)) : null,
           };

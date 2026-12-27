@@ -26,11 +26,6 @@ const wilsonLower = (wins: number, total: number) => {
 };
 const parity = (digit: number) => digit % 2 === 0 ? "E" : "O";
 const contextWindow = (context: Record<string, any> | null, size: number) => context?.windows?.[String(size)] ?? null;
-const selectedPct = (context: Record<string, any> | null, direction: string, size: number): number | null => {
-  const w = contextWindow(context, size);
-  const value = direction === "EVEN" ? w?.even_pct : w?.odd_pct;
-  return typeof value === "number" ? value : null;
-};
 const selectedRate = (context: Record<string, any> | null, direction: string, size: number): number | null => {
   const w = contextWindow(context, size);
   const value = direction === "EVEN" ? w?.even_rate_pp_per_tick : w?.odd_rate_pp_per_tick;
@@ -50,7 +45,6 @@ const sequenceClass = (sequence: string, direction: string) => {
   if (alternation >= 0.7) return "ALTERNATING";
   return "MIXED";
 };
-const reasonLabel = (row: Candidate) => row.actualBuys ? "BOUGHT" : row.botSignal ? "SIGNAL · NO ACKNOWLEDGED BUY" : row.reason || "NO BUY RECORDED";
 
 export default function StrategyBuilder({ client }: Props) {
   const [events, setEvents] = useState<ResearchEvent[]>([]);
@@ -283,6 +277,25 @@ export default function StrategyBuilder({ client }: Props) {
       ackToSettlement: ack.selected !== null && settlement.selected !== null ? settlement.selected - ack.selected : null };
   }), [operations]);
 
+  const phaseIndicators = useMemo(() => {
+    const phases = ["Signal", "Buy sent", "Buy acknowledged", "Settlement"];
+    return phases.map(phase => {
+      const contexts = operations.flatMap(op => {
+        const eventType = phase === "Buy sent" ? "execution_buy_request_sent" : phase === "Buy acknowledged" ? "execution_buy_response_received" : phase === "Settlement" ? "contract_settled" : "signal_detected";
+        const event = phase === "Signal" ? op.candidate.life.find(item => item.event_type === eventType) : op.events.find(item => item.event_type === eventType);
+        const context = contextOf(event);
+        return context ? [context] : [];
+      });
+      const rates = contexts.map(context => Number(context.tick_rate_per_second)).filter(Number.isFinite);
+      const concentration = contexts.map(context => Number(context.top_two_digit_share_pct)).filter(Number.isFinite);
+      const statuses = ["STRONG_SAME_SIDE", "CONFLICT", "MIXED", "UNKNOWN"].map(status => ({
+        status,
+        count: contexts.filter(context => String(context.green_blue?.status ?? "UNKNOWN") === status).length,
+      }));
+      return { phase, samples: contexts.length, averageTickRate: avg(rates), averageTopTwoShare: avg(concentration), statuses };
+    });
+  }, [operations]);
+
   const conditions = useMemo(() => {
     const groups = new Map<string, { trigger: number; pctBand: string; momentum: string; sequence: string; greenBlue: string; samples: number; simWins: number; simLosses: number; actualWins: number; actualLosses: number; actualBuys: number; pnl: Record<string, number> }>();
     for (const row of candidates) {
@@ -391,6 +404,9 @@ export default function StrategyBuilder({ client }: Props) {
     <div className="strategy-section-head"><div><span>02 · MARKET AT EACH STAGE</span><h2>Was EVEN or ODD gaining when the purchase moved through the lifecycle?</h2></div><small>Selected side is the purchased direction; changes are percentage points</small></div>
     <div className="strategy-table-wrap"><table className="strategy-table strategy-wide"><thead><tr><th>Window</th><th>Stage</th><th>Selected side avg %</th><th>Opposite side avg %</th><th>Selected rate pp/tick</th><th>Opposite rate pp/tick</th><th>Samples</th></tr></thead><tbody>
       {phaseMetrics.flatMap(metric => metric.phases.map(phase => <tr key={metric.size + phase.phase}><td>{metric.size.toLocaleString()} ticks</td><td>{phase.phase}</td><td>{n(phase.selected, 2)}%</td><td>{n(phase.opposite, 2)}%</td><td className={phase.selectedRate !== null && phase.selectedRate > 0 ? "positive" : phase.selectedRate !== null && phase.selectedRate < 0 ? "negative" : ""}>{n(phase.selectedRate, 4)}</td><td className={phase.oppositeRate !== null && phase.oppositeRate > 0 ? "positive" : phase.oppositeRate !== null && phase.oppositeRate < 0 ? "negative" : ""}>{n(phase.oppositeRate, 4)}</td><td>{phase.samples}</td></tr>))}
+    </tbody></table></div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Lifecycle stage</th><th>Context snapshots</th><th>Average tick speed / sec</th><th>Average top-two digit concentration</th><th>Green / Blue status counts</th></tr></thead><tbody>
+      {phaseIndicators.map(item => <tr key={item.phase}><td>{item.phase}</td><td>{item.samples}</td><td>{n(item.averageTickRate, 3)}</td><td>{n(item.averageTopTwoShare, 1)}%</td><td>{item.statuses.filter(status => status.count > 0).map(status => status.status + " " + status.count).join(" · ") || "—"}</td></tr>)}
     </tbody></table></div>
     <div className="strategy-delta-strip">
       {phaseMetrics.filter(metric => [20, 50, 200, 1_000].includes(metric.size)).map(metric => <article key={metric.size}><span>{metric.size.toLocaleString()}-tick window</span><b>Signal → ack: {metric.signalToAck === null ? "—" : (metric.signalToAck > 0 ? "+" : "") + n(metric.signalToAck) + " pp"}</b><small>Acknowledgement → settlement: {metric.ackToSettlement === null ? "—" : (metric.ackToSettlement > 0 ? "+" : "") + n(metric.ackToSettlement) + " pp"}</small></article>)}
