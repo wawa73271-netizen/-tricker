@@ -180,7 +180,7 @@ function App() {
       },
       onBalance: (value, currency) => { balanceRef.current = value; setAccountBalance({ value, currency }); },
       onExecutionEvent: (eventType, payload, source) => {
-        if (source === "AUTO" && !swiEnabledRef.current) {
+        if (source === "AUTO") {
           recorderRef.current?.recordEvent("execution_" + eventType, { ...payload, source: "normal_run" });
         }
       },
