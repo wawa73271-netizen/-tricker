@@ -254,7 +254,7 @@ function App() {
           const signalContext = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
           const isEvenOddResearch = signalContext?.strategy === "EVEN_ODD";
           const prior = operationId ? (executionResearchRef.current.get(operationId) ?? {}) : {};
-          const next = { ...prior, research_strategy: signalContext?.strategy ?? prior.research_strategy };
+          const next: Record<string, unknown> = { ...prior, research_strategy: signalContext?.strategy ?? prior.research_strategy };
           next.market_symbol = typeof next.market_symbol === "string" ? next.market_symbol : marketRef.current;
           const researchMarket = String(next.market_symbol || marketRef.current);
           const stageSnapshot = isEvenOddResearch ? researchMarketSnapshot(researchMarket) : null;
