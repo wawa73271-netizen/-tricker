@@ -351,6 +351,9 @@ function App() {
             });
             if (timeline.length > 100) timeline.shift();
             contractResearchTimelineRef.current.set(operationId, timeline);
+            if (contractResearchTimelineRef.current.size > 1_000) {
+              contractResearchTimelineRef.current.delete(contractResearchTimelineRef.current.keys().next().value as string);
+            }
           }
           return;
         }
