@@ -18,6 +18,9 @@ export class RunResearchRecorder {
   private identityPromise: Promise<void>;
   private userId: string | null = null;
   private sessionId: string | null = null;
+  private starting = false;
+  private startingPromise: Promise<void> | null = null;
+  private lastSnapshot: RecorderSnapshot | null = null;
   private sessionMode: SessionMode = "analysis";
   private marketSymbol = "";
   private tickBuffer: TickSample[] = [];
@@ -58,7 +61,18 @@ export class RunResearchRecorder {
     }
   }
 
-  async startSession(input: {
+  startSession(input: {
+    marketSymbol: string;
+    sessionMode: SessionMode;
+    settingsSnapshot: Record<string, unknown>;
+  }): Promise<void> {
+    this.starting = true;
+    const pending = this.createSession(input);
+    this.startingPromise = pending;
+    return pending;
+  }
+
+  private async createSession(input: {
     marketSymbol: string;
     sessionMode: SessionMode;
     settingsSnapshot: Record<string, unknown>;
@@ -81,16 +95,21 @@ export class RunResearchRecorder {
       return;
     }
     this.sessionId = data.id as string;
+    this.starting = false;
     this.recordEvent("run_started", {
       market_symbol: input.marketSymbol,
       session_mode: input.sessionMode,
       settings: input.settingsSnapshot,
     });
     this.notice("Research recording active · Run session saved.");
+    this.lastSnapshot = null;
+    while (this.tickBuffer.length >= 25) this.queueObservation(this.lastSnapshot ?? input);
+    if (this.tickBuffer.length) this.scheduleFlush();
   }
 
   recordTick(input: RecorderSnapshot): void {
-    if (!this.sessionId || this.closed) return;
+    if ((!this.sessionId && !this.starting) || this.closed) return;
+    this.lastSnapshot = input;
     const latest = input.ticks[input.ticks.length - 1];
     if (latest) this.tickBuffer.push(latest);
     if (this.tickBuffer.length >= 25) this.queueObservation(input);
@@ -214,17 +233,18 @@ export class RunResearchRecorder {
   }
 
   async finishSession(status: Extract<SessionStatus, "stopped" | "completed">): Promise<void> {
+    if (this.startingPromise) await this.startingPromise;
     if (!this.sessionId || !this.client || !this.userId) return;
     const sessionId = this.sessionId;
     this.recordEvent("run_" + status, { pending_tick_samples: this.tickBuffer.length });
     if (this.tickBuffer.length) {
-      const emptySnapshot: RecorderSnapshot = {
+      const finalSnapshot = this.lastSnapshot ?? {
         marketSymbol: this.marketSymbol,
         ticks: [],
         windowDigits: [],
         windowSnapshot: {},
       };
-      this.queueObservation(emptySnapshot);
+      this.queueObservation(finalSnapshot);
     }
     await this.flush();
     const { error } = await this.client.from("trading_sessions").update({
@@ -233,6 +253,8 @@ export class RunResearchRecorder {
     }).eq("id", sessionId).eq("user_id", this.userId);
     if (error) this.notice("Research session could not be closed · " + error.message);
     if (this.sessionId === sessionId) this.sessionId = null;
+    this.starting = false;
+    this.startingPromise = null;
   }
 
   private scheduleFlush(): void {
