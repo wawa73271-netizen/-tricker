@@ -30,6 +30,7 @@ export class RunResearchRecorder {
   private previousTickAt = 0;
   private observationQueue: Record<string, unknown>[] = [];
   private eventQueue: Record<string, unknown>[] = [];
+  private preSessionEvents: Array<{ eventType: string; payload: Record<string, unknown>; eventAt: string }> = [];
   private tradeWrites = new Map<number, { sessionId: string; userId: string; write: Promise<void> }>();
   private sessionActive = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -117,6 +118,8 @@ export class RunResearchRecorder {
       session_mode: input.sessionMode,
       settings: input.settingsSnapshot,
     });
+    const earlyEvents = this.preSessionEvents.splice(0);
+    for (const event of earlyEvents) this.recordEvent(event.eventType, event.payload, event.eventAt);
     this.notice("Research recording active · Run session saved.");
     const batchInput: RecorderSnapshot = { marketSymbol: this.marketSymbol, ticks: [], windowDigits: [], windowSnapshot: {}, baseline: true };
     if (this.rollingDigits.length) this.queueObservation(batchInput, true);
@@ -239,13 +242,20 @@ export class RunResearchRecorder {
     this.scheduleFlush();
   }
 
-  recordEvent(eventType: string, payload: Record<string, unknown>): void {
-    if (!this.sessionId || !this.userId || !this.sessionActive || this.closed) return;
+  recordEvent(eventType: string, payload: Record<string, unknown>, eventAt = new Date().toISOString()): void {
+    if (!this.userId || this.closed) return;
+    if (!this.sessionId || !this.sessionActive) {
+      if (this.starting) {
+        this.preSessionEvents.push({ eventType, payload, eventAt });
+        if (this.preSessionEvents.length > 2_000) this.preSessionEvents.shift();
+      }
+      return;
+    }
     this.eventQueue.push({
       user_id: this.userId,
       session_id: this.sessionId,
       event_type: eventType.slice(0, 80),
-      event_at: new Date().toISOString(),
+      event_at: eventAt,
       payload,
     });
     if (this.eventQueue.length > 2_000) {
