@@ -144,6 +144,7 @@ function App() {
   const lastResearchTickAtRef = useRef(0);
   const lastResearchTickIntervalRef = useRef<number | null>(null);
   const executionResearchRef = useRef(new Map<string, Record<string, unknown>>());
+  const signalOpportunityRef = useRef(new Map<string, string>());
   const contractResearchTimelineRef = useRef(new Map<string, Array<Record<string, unknown>>>());
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
@@ -290,6 +291,19 @@ function App() {
             market_snapshot: stageSnapshot,
           };
           recorderRef.current?.recordEvent("execution_" + eventType, enriched);
+          const signalId = typeof payload.signal_id === "string" ? payload.signal_id : "";
+          const candidateId = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
+          if (eventType === "proposal_response_received" && candidateId) {
+            recorderRef.current?.recordEvent("opportunity_evaluated", {
+              candidate_id: candidateId, research_stage: "proposal_response_received",
+              signal_id: signalId, operation_id: operationId || null,
+              proposal_sent_at: next.proposal_sent_at ?? null,
+              proposal_received_at: next.proposal_received_at ?? null,
+              proposal_latency_ms: next.proposal_latency_ms ?? null,
+              proposal_quote: next.proposal_quote ?? null,
+              lifecycle_timing: next, market_snapshot: stageSnapshot,
+            });
+          }
         }
       },
       onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source, operationId, currency }) => {
@@ -955,7 +969,11 @@ function App() {
     const opportunityCandidate = currentOpportunityCandidatesRef.current.find(candidate =>
       candidate.strategy === (isOverUnder ? "OVER_UNDER" : "EVEN_ODD") &&
       candidate.direction === lockedSide && candidate.trigger_count === selectedEntryCount);
-    if (opportunityCandidate) detectedOpportunityIdsRef.current.add(opportunityCandidate.candidate_id);
+    if (opportunityCandidate) {
+      detectedOpportunityIdsRef.current.add(opportunityCandidate.candidate_id);
+      signalOpportunityRef.current.set(signalId, opportunityCandidate.candidate_id);
+      if (signalOpportunityRef.current.size > 5_000) signalOpportunityRef.current.delete(signalOpportunityRef.current.keys().next().value as string);
+    }
     recorderRef.current?.recordEvent("signal_detected", {
       signal_id: signalId,
       opportunity_candidate_id: opportunityCandidate?.candidate_id ?? null,
