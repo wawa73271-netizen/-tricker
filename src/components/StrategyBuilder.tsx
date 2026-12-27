@@ -14,6 +14,8 @@ type CandidateRow = {
   actualProfit: number; actualProfitByCurrency: Record<string, number>; reason: string; reasonCode: string; botSignal: boolean | null; liveBranch: string; momentum: string; momentumRate: number | null; selectedPct20: number | null; selectedPct200: number | null;
   acceleration: number | null; tickIntervalMs: number | null; trend: string; greenBlue: string; sampleReady: boolean;
   opportunityEvenPct20: number | null; opportunityOddPct20: number | null;
+  proposalRequests: number; proposalResponses: number; proposalFailures: number;
+  buyRequests: number; buyFailures: number;
   proposalLatencyMs: number[]; buyLatencyMs: number[];
   ackEvenPct20: number[]; ackOddPct20: number[]; ackEvenRate20: number[]; ackOddRate20: number[];
   settlementEvenPct20: number[]; settlementOddPct20: number[]; settlementEvenChange20: number[]; settlementOddChange20: number[];
@@ -123,6 +125,8 @@ export default function StrategyBuilder({ client }: Props) {
           greenBlue: String(snapshot.green_blue?.status ?? "—"), sampleReady: Boolean(snapshot.sample_ready_1000),
           opportunityEvenPct20: p.direction === "EVEN" ? (typeof w20.selected_pct === "number" ? w20.selected_pct : null) : (typeof w20.opposite_pct === "number" ? w20.opposite_pct : null),
           opportunityOddPct20: p.direction === "ODD" ? (typeof w20.selected_pct === "number" ? w20.selected_pct : null) : (typeof w20.opposite_pct === "number" ? w20.opposite_pct : null),
+          proposalRequests: 0, proposalResponses: 0, proposalFailures: 0,
+          buyRequests: 0, buyFailures: 0,
           proposalLatencyMs: [], buyLatencyMs: [], ackEvenPct20: [], ackOddPct20: [], ackEvenRate20: [], ackOddRate20: [],
           settlementEvenPct20: [], settlementOddPct20: [], settlementEvenChange20: [], settlementOddChange20: [],
           contractTickSnapshots: 0,
@@ -174,6 +178,23 @@ export default function StrategyBuilder({ client }: Props) {
         if (row) row.simulated = String(p.outcome ?? "UNKNOWN");
       } else if (event.event_type === "signal_detected" && p.signal_id && p.opportunity_candidate_id) {
         signalToCandidate.set(String(p.signal_id), String(p.opportunity_candidate_id));
+      } else if ([
+        "execution_proposal_request_sent", "execution_proposal_response_received",
+        "execution_proposal_request_failed", "execution_buy_request_sent", "execution_buy_request_failed",
+      ].includes(event.event_type)) {
+        const candidateId = p.candidate_id ? String(p.candidate_id) : p.signal_id ? signalToCandidate.get(String(p.signal_id)) : undefined;
+        const row = candidateId ? byId.get(candidateId) : undefined;
+        if (row) {
+          if (event.event_type === "execution_proposal_request_sent") row.proposalRequests += 1;
+          else if (event.event_type === "execution_proposal_response_received") row.proposalResponses += 1;
+          else if (event.event_type === "execution_proposal_request_failed") row.proposalFailures += 1;
+          else if (event.event_type === "execution_buy_request_sent") row.buyRequests += 1;
+          else if (event.event_type === "execution_buy_request_failed") row.buyFailures += 1;
+          if (event.event_type === "execution_proposal_request_failed" || event.event_type === "execution_buy_request_failed") {
+            row.reasonCode = event.event_type;
+            row.reason = String(p.error ?? "Deriv request failed");
+          }
+        }
       } else if (event.event_type === "execution_buy_response_received" && p.signal_id && p.operation_id) {
         const candidateId = p.candidate_id ? String(p.candidate_id) : signalToCandidate.get(String(p.signal_id));
         if (candidateId) {
@@ -348,6 +369,12 @@ export default function StrategyBuilder({ client }: Props) {
       candidates.flatMap(row => row[key]);
     const average = (values: number[]) => values.length ? values.reduce((sum,value) => sum+value,0) / values.length : null;
     return {
+      proposalRequests: candidates.reduce((sum,row) => sum+row.proposalRequests,0),
+      proposalResponses: candidates.reduce((sum,row) => sum+row.proposalResponses,0),
+      proposalFailures: candidates.reduce((sum,row) => sum+row.proposalFailures,0),
+      buyRequests: candidates.reduce((sum,row) => sum+row.buyRequests,0),
+      buyAcknowledgements: candidates.reduce((sum,row) => sum+row.actualBuys,0),
+      buyFailures: candidates.reduce((sum,row) => sum+row.buyFailures,0),
       acknowledged: candidates.reduce((sum,row) => sum+row.actualBuys,0),
       settled: candidates.reduce((sum,row) => sum+row.actualSettled,0),
       proposalLatency: average(flatten("proposalLatencyMs")),
@@ -441,7 +468,10 @@ export default function StrategyBuilder({ client }: Props) {
   const missedOpportunities = useMemo(() => {
     const groups = new Map<string,{reason:string;total:number;wins:number;losses:number}>();
     for (const row of candidates) {
-      if (row.actualBuys > 0 || (row.simulated !== "WIN" && row.simulated !== "LOSS")) continue;
+      const proposalPending = row.proposalRequests > row.proposalResponses + row.proposalFailures;
+      const buyPending = row.buyRequests > row.actualBuys + row.buyFailures;
+      if (row.actualBuys > 0 || proposalPending || buyPending ||
+          (row.simulated !== "WIN" && row.simulated !== "LOSS")) continue;
       const reason = row.reasonCode || "unknown";
       const group = groups.get(reason) ?? {reason,total:0,wins:0,losses:0};
       group.total += 1;
@@ -490,6 +520,7 @@ export default function StrategyBuilder({ client }: Props) {
       <article><span>AVERAGE PROPOSAL LATENCY</span><b>{lifecycleStats.proposalLatency === null ? "—" : num(lifecycleStats.proposalLatency,0)+" ms"}</b><small>Request sent → proposal response</small></article>
       <article><span>AVERAGE BUY ACK LATENCY</span><b>{lifecycleStats.buyLatency === null ? "—" : num(lifecycleStats.buyLatency,0)+" ms"}</b><small>Buy request sent → Deriv acknowledgement</small></article>
     </div>
+    <p className="strategy-footnote">Proposal requests: {lifecycleStats.proposalRequests.toLocaleString()} sent · {lifecycleStats.proposalResponses.toLocaleString()} received · {lifecycleStats.proposalFailures.toLocaleString()} failed. Buy requests: {lifecycleStats.buyRequests.toLocaleString()} sent · {lifecycleStats.buyAcknowledgements.toLocaleString()} acknowledged · {lifecycleStats.buyFailures.toLocaleString()} failed. Pending requests are not classified as missed opportunities until they resolve.</p>
     <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Direction</th><th>Trigger</th><th>Market stage</th><th>Average Even (20T)</th><th>Average Odd (20T)</th><th>Even momentum (pp/tick)</th><th>Odd momentum (pp/tick)</th><th>Even/Odd pp change vs prior block</th><th>Tick speed / sec</th><th>Sample size</th><th>Green / Blue</th></tr></thead><tbody>
       {lifecycleStats.stages.map(stage => <tr key={[stage.direction,stage.trigger,stage.stage].join("|")}><td>{stage.direction}</td><td>{stage.trigger}</td><td>{stage.stage} · {stage.samples} samples</td><td>{num(stage.evenPct,2)}%</td><td>{num(stage.oddPct,2)}%</td><td>{num(stage.evenRate,5)}</td><td>{num(stage.oddRate,5)}</td><td>{num(stage.evenChange,2)} / {num(stage.oddChange,2)} pp</td><td>{num(stage.tickRate,3)}</td><td>{num(stage.sampleSize,0)}</td><td>{stage.greenBlue}</td></tr>)}
     </tbody></table></div>

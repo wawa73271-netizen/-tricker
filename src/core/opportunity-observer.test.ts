@@ -27,6 +27,40 @@ describe("Even/Odd sequence research", () => {
     expect(complete.every(event=>event.payload.sequence_pattern_6==="OOEEEE")).toBe(true);
     expect(complete.every(event=>event.payload.outcome==="WIN")).toBe(true);
   });
+
+  it("captures the full Even/Odd entry snapshot and seeds momentum from the initial 1,000 ticks", () => {
+    const observer = new OpportunityObserver();
+    const baseline = Array(1_000).fill(1);
+    observer.reset(baseline);
+    const values = [...baseline, 2];
+    const result = observer.observe({
+      marketSymbol: "R_75",
+      digit: 2,
+      quote: "123.42",
+      observedAt: new Date(Date.UTC(2026, 11, 27, 0, 0, 1_001)).toISOString(),
+      tickSequence: 1_001,
+      values,
+    });
+    const detected = result.events.find(event =>
+      event.eventType === "opportunity_detected" &&
+      event.payload.strategy === "EVEN_ODD" &&
+      event.payload.direction === "EVEN" &&
+      event.payload.trigger_count === 2
+    );
+    expect(detected).toBeDefined();
+    const snapshot = detected!.payload.feature_snapshot as Record<string, any>;
+    expect(Object.keys(snapshot.windows)).toEqual([
+      "5", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "150", "200", "1000",
+    ]);
+    expect(snapshot.windows["1000"].selected_pct).toBe(0.1);
+    expect(snapshot.windows["1000"].rate_pp_per_tick).toBe(0.1);
+    expect(snapshot.digit_distribution).toHaveLength(10);
+    expect(snapshot.parity_sequence_last_1000).toHaveLength(1_000);
+    expect(snapshot.parity_sequence_last_200).toHaveLength(200);
+    expect(snapshot.parity_sequence_last_64).toHaveLength(64);
+    expect(snapshot.green_blue.green).toBeDefined();
+    expect(snapshot.green_blue.blue).toBeDefined();
+  });
   it("distinguishes OOEEEE from OOEOEO while retaining the first next-tick result", () => {
     const observer = new OpportunityObserver();
     step(observer,[1],1);

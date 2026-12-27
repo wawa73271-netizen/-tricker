@@ -144,7 +144,7 @@ function App() {
   const lastResearchTickAtRef = useRef(0);
   const lastResearchTickIntervalRef = useRef<number | null>(null);
   const executionResearchRef = useRef(new Map<string, Record<string, unknown>>());
-  const signalOpportunityRef = useRef(new Map<string, { candidateId: string | null; strategy: "EVEN_ODD" | "OVER_UNDER" | null; direction: string | null; triggerCount: number | null }>());
+  const signalOpportunityRef = useRef(new Map<string, { candidateId: string | null; strategy: "EVEN_ODD" | "OVER_UNDER" | null; direction: string | null; triggerCount: number | null; candidateTickSequence: number | null; candidateObservedAt: string | null }>());
   const contractResearchTimelineRef = useRef(new Map<string, Array<Record<string, unknown>>>());
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
@@ -158,6 +158,8 @@ function App() {
   const currentOpportunityDecisionsRef = useRef<Array<{ title: string; detail: string; status: string; metrics?: string[] }>>([]);
   const detectedOpportunityIdsRef = useRef(new Set<string>());
   const currentOpportunityTriggerRef = useRef<number | null>(null);
+  const currentOpportunityEvaluatedDirectionRef = useRef<string | null>(null);
+  const currentOpportunityEvaluatedStrategyRef = useRef<"EVEN_ODD" | "OVER_UNDER" | null>(null);
   const recordDecision = (event: Omit<DecisionEvent, "id" | "time">) => {
     const item: DecisionEvent = { ...event, id: ++decisionEventIdRef.current, time: Date.now() };
     setDecisionEvents(previous => [item, ...previous].slice(0, 150));
@@ -181,7 +183,7 @@ function App() {
     const values = runtimeFor(symbol).window.values.slice(-1_000);
     const parity = (digits: readonly number[]) => digits.map(value => value % 2 === 0 ? "E" : "O").join("");
     const windows: Record<string, Record<string, number | null>> = {};
-    for (const size of [5, 10, 20, 50, 100, 200, 1_000]) {
+    for (const size of [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 1_000]) {
       const sample = values.slice(-size);
       const evenCount = sample.filter(value => value % 2 === 0).length;
       const oddCount = sample.length - evenCount;
@@ -221,6 +223,22 @@ function App() {
     const greenBlueBothGaining = greenBlue.length === 2 && greenBlue.every(item => item.trend === "GAINING");
     const greenBlueStatus = greenBlueBothGaining && greenBlueSameSide ? "STRONG_SAME_SIDE"
       : greenBlueBothGaining ? "CONFLICT" : "MIXED";
+    const previous50Distribution = values.slice(-100, -50);
+    const latest50Distribution = values.slice(-50);
+    const digitDistribution = counts.map((count, digit) => {
+      const previousCount = previous50Distribution.filter(value => value === digit).length;
+      const latestCount = latest50Distribution.filter(value => value === digit).length;
+      const previousPct = previous50Distribution.length ? previousCount / previous50Distribution.length * 100 : null;
+      const latestPct = latest50Distribution.length ? latestCount / latest50Distribution.length * 100 : null;
+      return {
+        digit, side: digit % 2 === 0 ? "EVEN" : "ODD", count_1000: count,
+        share_1000_pct: values.length ? Number((count / Math.min(values.length, 1_000) * 100).toFixed(3)) : null,
+        previous_50_count: previousCount, latest_50_count: latestCount,
+        previous_50_pct: previousPct === null ? null : Number(previousPct.toFixed(3)),
+        latest_50_pct: latestPct === null ? null : Number(latestPct.toFixed(3)),
+        change_pp: previousPct === null || latestPct === null ? null : Number((latestPct - previousPct).toFixed(3)),
+      };
+    });
     return {
       market_symbol: symbol, observed_at: new Date().toISOString(),
       tick_sequence: runTickSequenceRef.current, latest_digit: values.length ? values[values.length-1] : null,
@@ -229,9 +247,12 @@ function App() {
       tick_rate_per_second: lastResearchTickIntervalRef.current && lastResearchTickIntervalRef.current > 0
         ? Number((1_000 / lastResearchTickIntervalRef.current).toFixed(4)) : null,
       sample_size: values.length, sample_ready_1000: values.length >= 1_000,
-      parity_sequence_last_64: parity(values.slice(-64)), windows,
+      parity_sequence_last_64: parity(values.slice(-64)),
+      parity_sequence_last_200: parity(values.slice(-200)),
+      windows,
       green_blue: { green:greenBlue[0] ?? null, blue:greenBlue[1] ?? null, status:greenBlueStatus },
       strong_digit_counts_1000: ranked.slice(0,2),
+      digit_distribution: digitDistribution,
     };
   };
 
@@ -263,6 +284,8 @@ function App() {
             ...prior,
             research_strategy: signalContext?.strategy ?? prior.research_strategy,
             candidate_id: signalContext?.candidateId ?? prior.candidate_id ?? null,
+            candidate_tick_sequence: signalContext?.candidateTickSequence ?? prior.candidate_tick_sequence ?? null,
+            candidate_observed_at: signalContext?.candidateObservedAt ?? prior.candidate_observed_at ?? null,
             signal_id: signalId || prior.signal_id || null,
             direction: signalContext?.direction ?? prior.direction ?? null,
             trigger_count: signalContext?.triggerCount ?? prior.trigger_count ?? null,
@@ -306,6 +329,8 @@ function App() {
             ...payload, source: "normal_run",
             ...(isEvenOddResearch ? {
               candidate_id: signalContext?.candidateId ?? null,
+              candidate_tick_sequence: signalContext?.candidateTickSequence ?? null,
+              candidate_observed_at: signalContext?.candidateObservedAt ?? null,
               signal_id: signalId || null,
               direction: signalContext?.direction ?? null,
               trigger_count: signalContext?.triggerCount ?? null,
@@ -354,6 +379,8 @@ function App() {
               operation_id: operationId ?? null,
               signal_id: operationId ? executionResearchRef.current.get(operationId)?.signal_id ?? null : null,
               candidate_id: operationId ? executionResearchRef.current.get(operationId)?.candidate_id ?? null : null,
+              candidate_tick_sequence: operationId ? executionResearchRef.current.get(operationId)?.candidate_tick_sequence ?? null : null,
+              candidate_observed_at: operationId ? executionResearchRef.current.get(operationId)?.candidate_observed_at ?? null : null,
               direction: side, contract_type: contractType, market_symbol: purchaseMarket,
             },
           });
@@ -361,6 +388,8 @@ function App() {
             contract_id: contractId, operation_id: operationId ?? null,
             signal_id: operationId ? executionResearchRef.current.get(operationId)?.signal_id ?? null : null,
             candidate_id: operationId ? executionResearchRef.current.get(operationId)?.candidate_id ?? null : null,
+            candidate_tick_sequence: operationId ? executionResearchRef.current.get(operationId)?.candidate_tick_sequence ?? null : null,
+            candidate_observed_at: operationId ? executionResearchRef.current.get(operationId)?.candidate_observed_at ?? null : null,
             market_symbol: purchaseMarket, direction: side, side, contract_type: contractType,
             barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, source: "normal_run",
             ...(operationId && executionResearchRef.current.get(operationId)?.research_strategy === "EVEN_ODD" ? {
@@ -402,6 +431,8 @@ function App() {
                 operation_id: operationId,
                 signal_id: activeResearch.signal_id ?? null,
                 candidate_id: activeResearch.candidate_id ?? null,
+                candidate_tick_sequence: activeResearch.candidate_tick_sequence ?? null,
+                candidate_observed_at: activeResearch.candidate_observed_at ?? null,
                 market_symbol: operationMarket,
                 direction: activeResearch.direction ?? null,
                 contract_type: contract.contract_type ?? activeResearch.selected_contract_type ?? null,
@@ -417,7 +448,7 @@ function App() {
               current_spot: contract.current_spot ?? null,
               market_snapshot: researchMarketSnapshot(operationMarket),
             });
-            if (timeline.length > 100) timeline.shift();
+            if (timeline.length > 25) timeline.shift();
             contractResearchTimelineRef.current.set(operationId, timeline);
             if (contractResearchTimelineRef.current.size > 1_000) {
               contractResearchTimelineRef.current.delete(contractResearchTimelineRef.current.keys().next().value as string);
@@ -454,6 +485,8 @@ function App() {
             details: {
               contract_id: contractId, operation_id: operationId ?? null,
               signal_id: operationResearch?.signal_id ?? null, candidate_id: operationResearch?.candidate_id ?? null,
+              candidate_tick_sequence: operationResearch?.candidate_tick_sequence ?? null,
+              candidate_observed_at: operationResearch?.candidate_observed_at ?? null,
               market_symbol: operationMarket, direction: operationResearch?.direction ?? null,
               contract_type: contract.contract_type ?? operationResearch?.selected_contract_type ?? null,
               barrier: contract.barrier ?? null, status: contract.status ?? null, profit, payout,
@@ -467,6 +500,8 @@ function App() {
             contract_id: contractId, operation_id: operationId ?? null,
             signal_id: operationResearch?.signal_id ?? null,
             candidate_id: operationResearch?.candidate_id ?? null,
+            candidate_tick_sequence: operationResearch?.candidate_tick_sequence ?? null,
+            candidate_observed_at: operationResearch?.candidate_observed_at ?? null,
             market_symbol: operationMarket,
             direction: operationResearch?.direction ?? null,
             settled_at: settlementAt,
@@ -683,6 +718,17 @@ function App() {
       }
       let quote = ranked[0];
       if (!quote) {
+        const signalContext = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
+        recorderRef.current?.recordEvent("opportunity_evaluated", {
+          candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
+          research_stage: "quote_assessment", bot_signal_detected: true, decision_status: "BLOCK",
+          reason_code: "insufficient_historical_sample",
+          reason_title: "Quote assessment blocked · insufficient historical sample",
+          reason_detail: "No usable quote estimate was returned for this trigger length; the live purchase was not sent.",
+          trigger_count: entryCount, direction: side,
+          quote_assessment: { minimum_samples_required: 30, estimate_available: false },
+          market_snapshot: researchMarketSnapshot(marketRef.current),
+        });
         recordDecision({ title: "Opportunity rejected", detail: "Insufficient historical examples for this exact " + entryCount + "-tick opposite-streak pattern. At least 30 examples are currently required by the quote estimator.", status: "BLOCK", metrics: ["Historical sample: insufficient", "Purchase: not sent"] });
         throw new Error("Insufficient historical examples for this exact opposite-streak pattern. No purchase was placed.");
       }
@@ -699,6 +745,29 @@ function App() {
         "Expected net: " + (quote.expectedProfit >= 0 ? "+" : "") + quote.expectedProfit.toFixed(3),
         "Allowed negative net: -" + negativeEvLimit.toFixed(3),
       ];
+      const signalContext = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
+      const quoteBlocked = quote.expectedProfit < -negativeEvLimit;
+      recorderRef.current?.recordEvent("opportunity_evaluated", {
+        candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
+        research_stage: "quote_assessment", bot_signal_detected: true,
+        decision_status: quoteBlocked ? "BLOCK" : "PASS",
+        reason_code: quoteBlocked ? "negative_expected_value_outside_tolerance"
+          : quote.expectedProfit < 0 ? "negative_expected_value_within_tolerance" : "positive_expected_value",
+        reason_title: quoteBlocked ? "Quote blocked · outside configured negative-EV tolerance"
+          : quote.expectedProfit < 0 ? "Quote allowed · negative estimate within configured tolerance" : "Quote allowed · positive expected value",
+        reason_detail: "Historical pattern estimate compared with the live Deriv quote break-even probability and configured stake-relative tolerance.",
+        direction: side, trigger_count: entryCount,
+        quote_assessment: {
+          estimated_win_probability: quote.estimatedWinProbability,
+          lower_bound_95: quote.lowerBound95,
+          break_even_probability: breakEvenProbability,
+          samples: quote.samples, ask_price: quote.askPrice, payout: quote.payout,
+          expected_profit: quote.expectedProfit, stake: settings.stake,
+          negative_ev_tolerance_percent: settings.negativeEvTolerancePercent,
+          negative_ev_limit: negativeEvLimit, blocked: quoteBlocked,
+        },
+        market_snapshot: researchMarketSnapshot(marketRef.current),
+      });
       if (quote.expectedProfit < -negativeEvLimit) {
         recordDecision({ title: "Opportunity rejected · outside configured tolerance", detail: "The estimated loss exceeds the configured negative-EV allowance. This is a payout assessment, not an account-connection problem.", status: "BLOCK", metrics: quoteMetrics });
         throw new Error("Estimated payout is outside your configured tolerance. " + quote.side + " · " + (quote.estimatedWinProbability * 100).toFixed(1) + "% observed · break-even " + (breakEvenProbability * 100).toFixed(1) + "% · " + quote.samples + " examples · " + quote.expectedProfit.toFixed(3) + " expected net. No purchase.");
@@ -881,6 +950,8 @@ function App() {
       const decision = chosen.decision;
       selectedEntryCount = chosen.entryCount;
       currentOpportunityTriggerRef.current = selectedEntryCount;
+      currentOpportunityEvaluatedDirectionRef.current = decision.lockedSide;
+      currentOpportunityEvaluatedStrategyRef.current = "OVER_UNDER";
       overUnderDirectionLockRef.current = decision.lockedSide;
       overUnderStreakRef.current = decision.streak;
       setDisplayDirection(decision.lockedSide);
@@ -963,6 +1034,8 @@ function App() {
       const decision = chosen.decision;
       selectedEntryCount = chosen.entryCount;
       currentOpportunityTriggerRef.current = selectedEntryCount;
+      currentOpportunityEvaluatedDirectionRef.current = decision.lockedSide;
+      currentOpportunityEvaluatedStrategyRef.current = "EVEN_ODD";
       evenOddDirectionLockRef.current = decision.lockedSide;
       evenOddStreakRef.current = decision.streak;
       setDisplayDirection(decision.lockedSide);
@@ -1076,11 +1149,15 @@ function App() {
         : executionSettingsRef.current.digitContract === "Over / Under" ? "OVER_UNDER" : null,
       direction: lockedSide,
       triggerCount: selectedEntryCount,
+      candidateTickSequence: opportunityCandidate?.tick_sequence ?? null,
+      candidateObservedAt: opportunityCandidate?.observed_at ?? null,
     });
     if (signalOpportunityRef.current.size > 5_000) signalOpportunityRef.current.delete(signalOpportunityRef.current.keys().next().value as string);
     recorderRef.current?.recordEvent("signal_detected", {
       signal_id: signalId,
       opportunity_candidate_id: opportunityCandidate?.candidate_id ?? null,
+      candidate_tick_sequence: opportunityCandidate?.tick_sequence ?? null,
+      candidate_observed_at: opportunityCandidate?.observed_at ?? null,
       market_symbol: marketRef.current,
       strategy: isOverUnder ? "OVER_UNDER" : "EVEN_ODD",
       direction: lockedSide,
@@ -1091,6 +1168,10 @@ function App() {
       window_sample_size: runtime.window.size,
       execution_mode: executionModeRef.current,
       purchases_per_signal: executionSettingsRef.current.purchasesPerSignal,
+      account_connected: tradingStatusRef.current === "CONNECTED",
+      account_type: accountTypeRef.current,
+      feed_status: feedHealthyRef.current ? "CONNECTED" : "NOT_CONNECTED",
+      ...(isOverUnder ? {} : { market_snapshot: researchMarketSnapshot(marketRef.current) }),
       windows: Object.fromEntries([20, 30, 40, 50, 100, 200, 1000].map(size => {
         const sample = runtime.window.values.slice(-size);
         const selected = sample.filter(value => lockedSide === "EVEN" || lockedSide === "ODD"
@@ -1100,14 +1181,51 @@ function App() {
       })),
     });
     if (!isOverUnder) {
-      if (evenOddPurchasePendingRef.current) return;
+      if (evenOddPurchasePendingRef.current) {
+        recorderRef.current?.recordEvent("opportunity_evaluated", {
+          candidate_id: opportunityCandidate?.candidate_id ?? null,
+          signal_id: signalId,
+          research_stage: "pre_purchase_gate", bot_signal_detected: true,
+          decision_status: "BLOCK",
+          reason_code: "purchase_already_pending",
+          reason_title: "Signal not dispatched · another purchase batch is pending",
+          reason_detail: "The live purchase-pending guard was already active when this signal arrived.",
+          market_snapshot: researchMarketSnapshot(marketRef.current),
+          execution_mode: executionModeRef.current,
+        });
+        return;
+      }
       const client = tradingRef.current;
       if (!client) {
+        recorderRef.current?.recordEvent("opportunity_evaluated", {
+          candidate_id: opportunityCandidate?.candidate_id ?? null,
+          signal_id: signalId,
+          research_stage: "pre_purchase_gate", bot_signal_detected: true,
+          decision_status: "BLOCK",
+          reason_code: "deriv_not_connected",
+          reason_title: "Signal qualified · Deriv account not connected",
+          reason_detail: "The entry signal was generated, but no Deriv trading client was connected, so no proposal or purchase request could be sent.",
+          market_snapshot: researchMarketSnapshot(marketRef.current),
+          account_connected: false,
+          execution_mode: executionModeRef.current,
+        });
         setAccountNotice("Sign in to Deriv to place purchases. Your live analysis is continuing.");
         return;
       }
       const probabilitySample = runtime.window.values.slice(-1_000);
       if (probabilitySample.length !== 1_000) {
+        recorderRef.current?.recordEvent("opportunity_evaluated", {
+          candidate_id: opportunityCandidate?.candidate_id ?? null,
+          signal_id: signalId,
+          research_stage: "pre_purchase_gate", bot_signal_detected: true,
+          decision_status: "BLOCK",
+          reason_code: "probability_sample_incomplete",
+          reason_title: "Signal qualified · 1,000-tick sample incomplete",
+          reason_detail: "The signal was observed, but the purchase estimator did not receive a complete 1,000-tick sample.",
+          sample_size: probabilitySample.length,
+          required_sample_size: 1_000,
+          market_snapshot: researchMarketSnapshot(marketRef.current),
+        });
         setAccountNotice("Even/Odd purchase is waiting for a complete 1,000-tick probability sample.");
         return;
       }
@@ -1116,6 +1234,15 @@ function App() {
       void dispatchEvenOddPurchases(lockedSide as DigitSide, { ...executionSettingsRef.current, entryCount: selectedEntryCount }, client, probabilitySample, signalGeneration, swiEnabledRef.current ? "SWI" : "AUTO", signalId)
         .catch(error => {
           const message = error instanceof Error ? error.message : "Even/Odd edge assessment failed.";
+          const signalContext = signalId ? signalOpportunityRef.current.get(signalId) : undefined;
+          recorderRef.current?.recordEvent("opportunity_evaluated", {
+            candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
+            research_stage: "purchase_assessment_failed", bot_signal_detected: true,
+            decision_status: "BLOCK", reason_code: "purchase_assessment_failed",
+            reason_title: "Purchase assessment failed",
+            reason_detail: message, direction: lockedSide, trigger_count: selectedEntryCount,
+            market_snapshot: researchMarketSnapshot(marketRef.current),
+          });
           recordDecision({ title: "Purchase not taken", detail: message, status: "BLOCK" });
           setAccountNotice(message);
         })
@@ -1383,6 +1510,8 @@ function App() {
           currentOpportunityDecisionsRef.current = [];
           detectedOpportunityIdsRef.current.clear();
           currentOpportunityTriggerRef.current = null;
+          currentOpportunityEvaluatedDirectionRef.current = null;
+          currentOpportunityEvaluatedStrategyRef.current = null;
         }
         digitComparisonHistoryRef.current.push(digit);
         if (digitComparisonHistoryRef.current.length > 1_000) digitComparisonHistoryRef.current.shift();
@@ -1390,27 +1519,71 @@ function App() {
         considerEntry(digit, runtime);
         if (currentOpportunityCandidatesRef.current.length && runningRef.current && !swiEnabledRef.current) {
           for (const candidate of currentOpportunityCandidatesRef.current) {
-            const appliesToCandidate = currentOpportunityTriggerRef.current === candidate.trigger_count;
+            const appliesToCandidate =
+              currentOpportunityEvaluatedStrategyRef.current === candidate.strategy &&
+              currentOpportunityEvaluatedDirectionRef.current === candidate.direction &&
+              currentOpportunityTriggerRef.current === candidate.trigger_count;
             const decision = appliesToCandidate ? currentOpportunityDecisionsRef.current[currentOpportunityDecisionsRef.current.length - 1] : undefined;
             const signalDetected = detectedOpportunityIdsRef.current.has(candidate.candidate_id);
-            const reasonCode = signalDetected ? "signal_detected" : pausedRef.current ? "run_paused" : !appliesToCandidate ? "not_selected_by_live_entry_evaluator" : decision ? decision.status.toLowerCase() : !feedHealthyRef.current ? "feed_not_ready" : "no_live_signal";
+            const reasonCode = signalDetected ? "signal_detected"
+              : pausedRef.current ? "run_paused"
+              : !appliesToCandidate ? "not_selected_by_live_entry_evaluator"
+              : decision?.title.startsWith("Entry blocked · below 42% momentum floor") ? "below_42_percent_floor"
+              : decision?.title.startsWith("Entry blocked · momentum windows not ready") ? "momentum_windows_not_ready"
+              : decision?.title.startsWith("Return touch skipped · momentum not confirmed") ? "momentum_not_confirmed"
+              : decision ? decision.status.toLowerCase()
+              : !feedHealthyRef.current ? "feed_not_ready" : "no_live_signal";
+            const decisionMetrics = decision?.metrics ?? [];
+            const parsedWindowReadings = decisionMetrics.flatMap(metric => {
+              const match = metric.match(/^(\d+)\s*ticks?:\s*([0-9]+(?:\.[0-9]+)?)%$/i);
+              return match ? [{ window: Number(match[1]), selected_pct: Number(match[2]) }] : [];
+            });
+            const thresholdMetric = decisionMetrics.find(metric =>
+              /required: at least ([0-9]+(?:\.[0-9]+)?)%|minimum required: ([0-9]+(?:\.[0-9]+)?)%/i.test(metric));
+            const thresholdMatch = thresholdMetric?.match(/required: at least ([0-9]+(?:\.[0-9]+)?)%|minimum required: ([0-9]+(?:\.[0-9]+)?)%/i);
+            const blockingThreshold = thresholdMatch ? Number(thresholdMatch[1] ?? thresholdMatch[2]) : null;
+            const unavailableMetric = decisionMetrics.find(metric => /waiting for windows:/i.test(metric));
+            const unavailableWindows = unavailableMetric
+              ? [...unavailableMetric.matchAll(/([0-9]+)\s*ticks?/gi)].map(match => Number(match[1]))
+              : [];
             recorderRef.current?.recordEvent("opportunity_evaluated", {
               candidate_id: candidate.candidate_id,
+              candidate_tick_sequence: candidate.tick_sequence,
+              candidate_observed_at: candidate.observed_at,
+              candidate_direction: candidate.direction,
+              candidate_trigger_count: candidate.trigger_count,
               bot_signal_detected: signalDetected,
+              decision_scope: appliesToCandidate ? "MATCHED_LIVE_EVALUATOR" : "NOT_SELECTED_BY_LIVE_EVALUATOR",
+              evaluated_strategy: currentOpportunityEvaluatedStrategyRef.current,
+              evaluated_direction: currentOpportunityEvaluatedDirectionRef.current,
+              evaluated_trigger_count: currentOpportunityTriggerRef.current,
               reason_code: reasonCode,
               reason_title: decision?.title ?? (signalDetected ? "Signal detected" : "No live signal for this candidate"),
               reason_detail: decision?.detail ?? (signalDetected ? "The live entry evaluator generated a signal at this return touch." : "This candidate was observed for research but was not selected by the live entry evaluator."),
               decision_status: decision?.status ?? (signalDetected ? "PASS" : "INFO"),
-              decision_metrics: decision?.metrics ?? [],
+              decision_metrics: decisionMetrics,
+              blocking_window_readings: parsedWindowReadings,
+              blocking_threshold_pct: blockingThreshold,
+              blocking_failed_windows: blockingThreshold !== null
+                ? parsedWindowReadings.filter(reading => reading.selected_pct < blockingThreshold)
+                : [],
+              blocking_unavailable_windows: unavailableWindows,
               live_entry_mode: executionSettingsRef.current.entryMode,
               live_digit_contract: executionSettingsRef.current.digitContract,
               live_contract_side: executionSettingsRef.current.contractSide,
+              execution_mode: executionModeRef.current,
+              run_paused: pausedRef.current,
+              account_connected: tradingStatusRef.current === "CONNECTED",
+              feed_connected: feedHealthyRef.current,
+              decision_market_snapshot: researchMarketSnapshot(marketRef.current),
             }, observedAt);
           }
           currentOpportunityCandidatesRef.current = [];
           currentOpportunityDecisionsRef.current = [];
           detectedOpportunityIdsRef.current.clear();
           currentOpportunityTriggerRef.current = null;
+          currentOpportunityEvaluatedDirectionRef.current = null;
+          currentOpportunityEvaluatedStrategyRef.current = null;
         }
         setLastDigit(digit);
         showRuntime(runtime);
@@ -1479,11 +1652,13 @@ function App() {
     setDigitComparisonSelection(null);
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
-    opportunityObserverRef.current.reset();
+    opportunityObserverRef.current.reset(runtime.window.values);
     currentOpportunityCandidatesRef.current = [];
     currentOpportunityDecisionsRef.current = [];
     detectedOpportunityIdsRef.current.clear();
     currentOpportunityTriggerRef.current = null;
+    currentOpportunityEvaluatedDirectionRef.current = null;
+    currentOpportunityEvaluatedStrategyRef.current = null;
     runTickSequenceRef.current = runtime.window.values.length;
     const settings = executionSettingsRef.current;
     const sessionMode = tradingStatusRef.current !== "CONNECTED" ? "analysis" : (accountTypeRef.current ?? "").toLowerCase().includes("real") ? "real_trading" : "demo_trading";
@@ -1556,11 +1731,16 @@ function App() {
     digitComparisonScanStartedRef.current = false;
     digitComparisonPurchaseStartedRef.current = false;
     setDigitComparisonSelection(null);
-    opportunityObserverRef.current.reset();
+    opportunityObserverRef.current.reset(runtimeFor(symbol).window.values);
+    lastResearchTickAtRef.current = 0;
+    lastResearchTickIntervalRef.current = null;
+    latestQuoteResearchRef.current = "";
     currentOpportunityCandidatesRef.current = [];
     currentOpportunityDecisionsRef.current = [];
     detectedOpportunityIdsRef.current.clear();
     currentOpportunityTriggerRef.current = null;
+    currentOpportunityEvaluatedDirectionRef.current = null;
+    currentOpportunityEvaluatedStrategyRef.current = null;
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
