@@ -1,0 +1,219 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+type ResearchEvent = { event_type: string; event_at: string; session_id: string; payload: Record<string, any> };
+type CandidateRow = {
+  id: string; time: string; market: string; strategy: string; direction: string; trigger: number;
+  streak: number; simulated: string; actualBuys: number; actualSettled: number; actualWins: number; actualLosses: number;
+  actualProfit: number; reason: string; botSignal: boolean | null; momentum: string; momentumRate: number | null;
+  acceleration: number | null; tickIntervalMs: number | null; trend: string; greenBlue: string; sampleReady: boolean;
+};
+type Props = { client: SupabaseClient | null };
+
+const EVENT_TYPES = ["opportunity_detected", "opportunity_evaluated", "opportunity_outcome", "signal_detected", "execution_buy_response_received", "execution_proposal_request_failed", "execution_buy_request_failed", "contract_settled"];
+const pct = (wins: number, total: number) => total ? (wins / total * 100).toFixed(1) + "%" : "—";
+const num = (value: unknown, digits = 2) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "—";
+const wilsonLower = (wins: number, total: number) => {
+  if (!total) return 0;
+  const z = 1.96, p = wins / total, z2 = z * z;
+  return (p + z2 / (2 * total) - z * Math.sqrt((p * (1 - p) + z2 / (4 * total)) / total)) / (1 + z2 / total);
+};
+
+export default function StrategyBuilder({ client }: Props) {
+  const [events, setEvents] = useState<ResearchEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("ALL");
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+
+  const load = useCallback(async (quiet = false) => {
+    if (quiet) setRefreshing(true); else setLoading(true);
+    setError("");
+    try {
+      if (!client) throw new Error("Research database is not configured.");
+      const collected: ResearchEvent[] = [];
+      const pageSize = 1_000;
+      const maxRows = 10_000;
+      for (let offset = 0; offset < maxRows; offset += pageSize) {
+        const { data, error: queryError } = await client.from("run_events")
+          .select("event_type,event_at,session_id,payload")
+          .in("event_type", EVENT_TYPES)
+          .order("event_at", { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        if (queryError) throw queryError;
+        const page = (data ?? []) as ResearchEvent[];
+        collected.push(...page);
+        if (page.length < pageSize) break;
+      }
+      setEvents(collected.reverse());
+      setLastUpdated(new Date().toISOString());
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not load research records.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [client]);
+
+  useEffect(() => {
+    void load();
+    if (!client) return;
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      if (session) void load(true);
+    });
+    return () => subscription.unsubscribe();
+  }, [client, load]);
+
+  const candidates = useMemo(() => {
+    const byId = new Map<string, CandidateRow>();
+    const signalToCandidate = new Map<string, string>();
+    const operationToCandidate = new Map<string, string>();
+    const contractToCandidate = new Map<string, string>();
+
+    const priority: Record<string, number> = {
+      opportunity_detected: 0, opportunity_evaluated: 1, opportunity_outcome: 2,
+      signal_detected: 3, execution_buy_response_received: 4,
+      execution_proposal_request_failed: 5, execution_buy_request_failed: 6, contract_settled: 7,
+    };
+    const orderedEvents = [...events].sort((a, b) => a.event_at.localeCompare(b.event_at) ||
+      (priority[a.event_type] ?? 99) - (priority[b.event_type] ?? 99));
+    for (const event of orderedEvents) {
+      const p = event.payload ?? {};
+      if (event.event_type === "opportunity_detected" && p.candidate_id) {
+        const snapshot = p.feature_snapshot ?? {};
+        const w20 = snapshot.windows?.["20"] ?? {};
+        const w200 = snapshot.windows?.["200"] ?? {};
+        const rate = Number(w20.rate_pp_per_tick);
+        const momentum = !Number.isFinite(rate) ? "UNAVAILABLE" : rate > 0.00001 ? "RISING" : rate < -0.00001 ? "FALLING" : "FLAT";
+        const trend = Number(w200.selected_pct);
+        byId.set(String(p.candidate_id), {
+          id: String(p.candidate_id), time: event.event_at, market: String(p.market_symbol ?? "—"),
+          strategy: String(p.strategy ?? "—"), direction: String(p.direction ?? "—"), trigger: Number(p.trigger_count ?? 0),
+          streak: Number(p.opposite_streak_length ?? 0), simulated: "PENDING", actualBuys: 0, actualSettled: 0,
+          actualWins: 0, actualLosses: 0, actualProfit: 0, reason: "Awaiting bot evaluation", botSignal: null,
+          momentum, momentumRate: typeof w20.rate_pp_per_tick === "number" ? w20.rate_pp_per_tick : null,
+          acceleration: typeof w20.acceleration_pp_per_tick2 === "number" ? w20.acceleration_pp_per_tick2 : null,
+          tickIntervalMs: typeof snapshot.tick_interval_ms === "number" ? snapshot.tick_interval_ms : null,
+          trend: Number.isFinite(trend) ? trend >= 50 ? "200T TARGET LEADING" : "200T TARGET TRAILING" : "200T COLLECTING",
+          greenBlue: String(snapshot.green_blue?.status ?? "—"), sampleReady: Boolean(snapshot.sample_ready_1000),
+        });
+      } else if (event.event_type === "opportunity_evaluated" && p.candidate_id) {
+        const row = byId.get(String(p.candidate_id));
+        if (row) {
+          row.botSignal = Boolean(p.bot_signal_detected);
+          row.reason = String(p.reason_detail ?? p.reason_title ?? p.reason_code ?? (p.bot_signal_detected ? "Signal detected" : "No buy signal"));
+        }
+      } else if (event.event_type === "opportunity_outcome" && p.candidate_id) {
+        const row = byId.get(String(p.candidate_id));
+        if (row) row.simulated = String(p.outcome ?? "UNKNOWN");
+      } else if (event.event_type === "signal_detected" && p.signal_id && p.opportunity_candidate_id) {
+        signalToCandidate.set(String(p.signal_id), String(p.opportunity_candidate_id));
+      } else if (event.event_type === "execution_buy_response_received" && p.signal_id && p.operation_id && p.contract_id) {
+        const candidateId = signalToCandidate.get(String(p.signal_id));
+        if (candidateId) {
+          operationToCandidate.set(String(p.operation_id), candidateId);
+          contractToCandidate.set(String(p.contract_id), candidateId);
+          const row = byId.get(candidateId);
+          if (row) row.actualBuys += 1;
+        }
+      } else if ((event.event_type === "execution_proposal_request_failed" || event.event_type === "execution_buy_request_failed") && p.signal_id) {
+        const candidateId = signalToCandidate.get(String(p.signal_id));
+        const row = candidateId ? byId.get(candidateId) : undefined;
+        if (row) row.reason = String(p.error ?? "Deriv request failed");
+      } else if (event.event_type === "contract_settled" && p.operation_id) {
+        const candidateId = operationToCandidate.get(String(p.operation_id));
+        const row = candidateId ? byId.get(candidateId) : undefined;
+        if (row) {
+          row.actualSettled += 1;
+          const profit = Number(p.profit_loss ?? 0);
+          row.actualProfit += Number.isFinite(profit) ? profit : 0;
+          if (profit > 0) row.actualWins += 1; else if (profit < 0) row.actualLosses += 1;
+        }
+      }
+    }
+    return [...byId.values()].sort((a, b) => b.time.localeCompare(a.time));
+  }, [events]);
+
+  const filtered = useMemo(() => candidates.filter(row => filter === "ALL" || row.strategy === filter), [candidates, filter]);
+  const stats = useMemo(() => {
+    const simulated = candidates.filter(row => row.simulated === "WIN" || row.simulated === "LOSS");
+    const actual = candidates.reduce((sum, row) => sum + row.actualSettled, 0);
+    const actualWins = candidates.reduce((sum, row) => sum + row.actualWins, 0);
+    const actualProfit = candidates.reduce((sum, row) => sum + row.actualProfit, 0);
+    return {
+      opportunities: candidates.length,
+      simulated: simulated.length,
+      simulatedWins: simulated.filter(row => row.simulated === "WIN").length,
+      actualBuys: candidates.reduce((sum, row) => sum + row.actualBuys, 0),
+      actualSettled: actual,
+      actualWins,
+      actualProfit,
+    };
+  }, [candidates]);
+
+  const conditions = useMemo(() => {
+    const groups = new Map<string, { strategy: string; trigger: number; momentum: string; trend: string; greenBlue: string; total: number; wins: number; actualSettled: number; actualWins: number; actualLosses: number; actualProfit: number }>();
+    for (const row of candidates) {
+      if (row.simulated !== "WIN" && row.simulated !== "LOSS") continue;
+      const key = [row.strategy, row.trigger, row.momentum, row.trend, row.greenBlue].join("|");
+      const group = groups.get(key) ?? { strategy: row.strategy, trigger: row.trigger, momentum: row.momentum, trend: row.trend, greenBlue: row.greenBlue, total: 0, wins: 0, actualSettled: 0, actualWins: 0, actualLosses: 0, actualProfit: 0 };
+      group.total += 1;
+      if (row.simulated === "WIN") group.wins += 1;
+      group.actualSettled += row.actualSettled;
+      group.actualWins += row.actualWins;
+      group.actualLosses += row.actualLosses;
+      group.actualProfit += row.actualProfit;
+      groups.set(key, group);
+    }
+    return [...groups.values()].filter(group => group.total >= 30).map(group => ({ ...group, winRate: group.wins / group.total, lower: wilsonLower(group.wins, group.total) }))
+      .sort((a, b) => b.lower - a.lower || b.total - a.total);
+  }, [candidates]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, { strategy: string; trigger: number; opportunities: number; wins: number; losses: number; actualBuys: number; actualSettled: number; actualProfit: number }>();
+    for (const row of candidates) {
+      const key = row.strategy + "|" + row.trigger;
+      const group = map.get(key) ?? { strategy: row.strategy, trigger: row.trigger, opportunities: 0, wins: 0, losses: 0, actualBuys: 0, actualSettled: 0, actualProfit: 0 };
+      group.opportunities += 1;
+      if (row.simulated === "WIN") group.wins += 1;
+      if (row.simulated === "LOSS") group.losses += 1;
+      group.actualBuys += row.actualBuys;
+      group.actualSettled += row.actualSettled;
+      group.actualProfit += row.actualProfit;
+      map.set(key, group);
+    }
+    return [...map.values()].sort((a, b) => a.strategy.localeCompare(b.strategy) || a.trigger - b.trigger);
+  }, [candidates]);
+
+  return <section className="strategy-lab">
+    <div className="strategy-hero">
+      <div><span className="strategy-eyebrow">TRICKER / RESEARCH WORKSPACE</span><h1>Strategy Builder</h1><p>Discover the market conditions behind good entries — including opportunities the live bot skipped.</p></div>
+      <button className="strategy-refresh" onClick={() => void load(true)} disabled={loading || refreshing}>{refreshing ? "Refreshing…" : "↻ Refresh data"}</button>
+    </div>
+    <div className="strategy-data-note"><strong>Research only</strong><span>Actual contracts and simulated missed-opportunity outcomes are kept separate. This tab never changes Bot Builder settings or places trades.</span><small>{lastUpdated ? "Updated " + new Date(lastUpdated).toLocaleTimeString() : "Loading research"}</small></div>
+    {error && <div className="strategy-error">Research data could not be loaded: {error}</div>}
+    <div className="strategy-kpis">
+      <article><span>RETURN-TOUCH OPPORTUNITIES</span><b>{loading ? "—" : stats.opportunities.toLocaleString()}</b><small>All observed 2 / 3 / 4 triggers</small></article>
+      <article><span>SIMULATED OUTCOMES</span><b>{loading ? "—" : stats.simulated.toLocaleString()}</b><small>{pct(stats.simulatedWins, stats.simulated)} next-tick wins</small></article>
+      <article><span>ACTUAL CONTRACTS</span><b>{loading ? "—" : stats.actualBuys.toLocaleString()}</b><small>{stats.actualSettled.toLocaleString()} settled · {pct(stats.actualWins, stats.actualSettled)} won</small></article>
+      <article><span>ACTUAL NET P/L</span><b className={stats.actualProfit >= 0 ? "positive" : "negative"}>{loading ? "—" : (stats.actualProfit >= 0 ? "+" : "") + num(stats.actualProfit)}</b><small>Matched to observed opportunities</small></article>
+    </div>
+    <div className="strategy-section-head"><div><span>TRIGGER COMPARISON</span><h2>What happens after 2, 3 or 4 opposite results?</h2></div><small>Each trigger is observed simultaneously</small></div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Branch</th><th>Trigger</th><th>Opportunities</th><th>Simulated wins</th><th>Simulated losses</th><th>Simulated win rate</th><th>Actual buys</th><th>Actual net P/L</th></tr></thead><tbody>
+      {grouped.map(row => <tr key={row.strategy + row.trigger}><td>{row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under"}</td><td>{row.trigger} opposite</td><td>{row.opportunities}</td><td className="positive">{row.wins}</td><td className="negative">{row.losses}</td><td>{pct(row.wins, row.wins + row.losses)}</td><td>{row.actualBuys}</td><td className={row.actualProfit >= 0 ? "positive" : "negative"}>{(row.actualProfit >= 0 ? "+" : "") + num(row.actualProfit)}</td></tr>)}
+      {!grouped.length && <tr><td colSpan={8} className="strategy-empty">{loading ? "Loading recorded opportunities…" : "No opportunity observations yet. Start a normal Run to begin collecting them."}</td></tr>}
+    </tbody></table></div>
+    <div className="strategy-section-head"><div><span>CONDITION DISCOVERY</span><h2>Conditions associated with better outcomes</h2></div><small>Sorted by 95% Wilson lower confidence bound</small></div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Branch</th><th>Trigger</th><th>20-tick momentum</th><th>200-tick context</th><th>Green / Blue</th><th>Samples</th><th>Simulated win rate</th><th>95% lower bound</th><th>Actual settled</th><th>Actual W/L</th><th>Actual net P/L</th></tr></thead><tbody>
+      {conditions.slice(0, 15).map(row => <tr key={row.strategy + row.trigger + row.momentum + row.trend + row.greenBlue}><td>{row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under"}</td><td>{row.trigger}</td><td>{row.momentum}</td><td>{row.trend}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{(row.winRate * 100).toFixed(1)}%</td><td>{(row.lower * 100).toFixed(1)}%</td><td>{row.actualSettled}</td><td>{row.actualWins} / {row.actualLosses}</td><td className={row.actualProfit >= 0 ? "positive" : "negative"}>{(row.actualProfit >= 0 ? "+" : "") + num(row.actualProfit)}</td></tr>)}
+      {!conditions.length && <tr><td colSpan={11} className="strategy-empty">No condition group has 30 completed samples yet. More normal Run observations are needed before ranking conditions.</td></tr>}
+    </tbody></table></div>
+    <div className="strategy-section-head"><div><span>OPPORTUNITY AUDIT</span><h2>Actual buys, skipped entries and outcomes</h2></div><label className="strategy-filter">BRANCH<select value={filter} onChange={event => setFilter(event.target.value)}><option value="ALL">All branches</option><option value="EVEN_ODD">Even / Odd</option><option value="OVER_UNDER">Over / Under</option></select></label></div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Time</th><th>Market</th><th>Branch / side</th><th>Trigger</th><th>Market streak</th><th>1K baseline</th><th>Tick interval</th><th>20T momentum</th><th>20T rate (pp/tick)</th><th>20T acceleration</th><th>Bot decision</th><th>Missed result</th><th>Actual W/L</th><th>Actual P/L</th></tr></thead><tbody>
+      {filtered.slice(0, 100).map(row => <tr key={row.id}><td>{new Date(row.time).toLocaleString()}</td><td>{row.market}</td><td>{row.strategy.replace("_", " ")} · {row.direction}</td><td>{row.trigger}</td><td>{row.streak}</td><td>{row.sampleReady ? "READY" : "COLLECTING"}</td><td>{row.tickIntervalMs === null ? "—" : num(row.tickIntervalMs, 0) + " ms"}</td><td>{row.momentum}</td><td>{num(row.momentumRate, 4)}</td><td>{num(row.acceleration, 4)}</td><td title={row.reason} className={row.actualBuys ? "positive" : row.botSignal ? "muted" : "negative"}>{row.actualBuys ? "BOUGHT" : row.botSignal ? "SIGNAL · NO BUY" : "MISSED / SKIPPED"}</td><td className={row.simulated === "WIN" ? "positive" : row.simulated === "LOSS" ? "negative" : "muted"}>{row.simulated}</td><td>{row.actualWins} / {row.actualLosses} ({row.actualSettled} settled)</td><td className={row.actualProfit >= 0 ? "positive" : "negative"}>{(row.actualProfit >= 0 ? "+" : "") + num(row.actualProfit)}</td></tr>)}
+      {!filtered.length && <tr><td colSpan={14} className="strategy-empty">{loading ? "Loading opportunities…" : "No matching opportunities yet."}</td></tr>}
+    </tbody></table></div>
+    <p className="strategy-footnote">The simulated result is the first market tick after the return touch, not a Deriv contract fill or guaranteed payout. 2/3/4 trigger samples can overlap when one opposite streak reaches several trigger lengths, so they are not independent samples. Actual P/L only includes confirmed and settled contracts linked to a signal. Old sessions recorded before the opportunity observer are not retroactively counted. Condition groups are shown only after 30 completed simulated outcomes and ranked by the 95% Wilson lower bound; they remain exploratory, not a proven strategy.</p>
+  </section>;
+}
