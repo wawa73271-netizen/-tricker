@@ -138,7 +138,7 @@ export class RunResearchRecorder {
           }
           void this.flush();
         }
-      }, 2_000);
+      }, flushDelay);
     }
   }
 
@@ -260,7 +260,7 @@ export class RunResearchRecorder {
     if (!this.client || !this.userId || !this.sessionId || this.closed) return;
     const sessionId = this.sessionId;
     const userId = this.userId;
-    const write = this.client.from("trades").insert({
+    const write = Promise.resolve(this.client.from("trades").insert({
       user_id: userId,
       session_id: sessionId,
       deriv_contract_id: String(input.contractId),
@@ -272,9 +272,9 @@ export class RunResearchRecorder {
       status: "pending",
       purchased_at: input.purchasedAt ?? new Date().toISOString(),
       details: input.details ?? {},
-    }).then(({ error }) => {
+    })).then(({ error }) => {
       if (error) this.notice("Research trade recording failed · #" + input.contractId + " · " + error.message);
-    }).catch(error => {
+    }).catch((error: unknown) => {
       this.notice("Research trade recording failed · #" + input.contractId + " · " + this.message(error));
     });
     this.tradeWrites.set(input.contractId, { sessionId, userId, write });
