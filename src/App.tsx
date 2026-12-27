@@ -1582,6 +1582,8 @@ function App() {
           currentOpportunityDecisionsRef.current = [];
           detectedOpportunityIdsRef.current.clear();
           currentOpportunityTriggerRef.current = null;
+          currentOpportunityEvaluatedDirectionRef.current = null;
+          currentOpportunityEvaluatedStrategyRef.current = null;
         }
         setLastDigit(digit);
         showRuntime(runtime);
@@ -1655,6 +1657,8 @@ function App() {
     currentOpportunityDecisionsRef.current = [];
     detectedOpportunityIdsRef.current.clear();
     currentOpportunityTriggerRef.current = null;
+    currentOpportunityEvaluatedDirectionRef.current = null;
+    currentOpportunityEvaluatedStrategyRef.current = null;
     runTickSequenceRef.current = runtime.window.values.length;
     const settings = executionSettingsRef.current;
     const sessionMode = tradingStatusRef.current !== "CONNECTED" ? "analysis" : (accountTypeRef.current ?? "").toLowerCase().includes("real") ? "real_trading" : "demo_trading";
@@ -1732,6 +1736,8 @@ function App() {
     currentOpportunityDecisionsRef.current = [];
     detectedOpportunityIdsRef.current.clear();
     currentOpportunityTriggerRef.current = null;
+    currentOpportunityEvaluatedDirectionRef.current = null;
+    currentOpportunityEvaluatedStrategyRef.current = null;
     disconnectFeed();
     setMarket(symbol);
     setLastDigit(null);
