@@ -1052,8 +1052,8 @@ function App() {
           recorderRef.current?.recordTick({
             marketSymbol: marketRef.current,
             ticks: [{ digit, quote: String(tick.quote), observedAt: new Date().toISOString() }],
-            windowDigits: [...runtime.window.values],
-            windowSnapshot: runtime.window.snapshot() as unknown as Record<string, unknown>,
+            windowDigits: [],
+            windowSnapshot: {},
           });
         }
         digitComparisonHistoryRef.current.push(digit);
