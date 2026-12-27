@@ -31,11 +31,22 @@ export class OpportunityObserver {
   private previousRate = new Map<string, number>();
   private lastTickAt = 0;
 
-  reset(): void {
+  reset(initialValues: readonly number[] = []): void {
     this.pending = [];
     this.previousShare.clear();
     this.previousRate.clear();
     this.lastTickAt = 0;
+    for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
+      const directions = strategy === "EVEN_ODD" ? ["EVEN", "ODD"] as const : ["OVER_4", "UNDER_5"] as const;
+      for (const direction of directions) {
+        for (const size of SIZES) {
+          const sample = initialValues.slice(-size);
+          if (!sample.length) continue;
+          const selectedCount = sample.filter(value => isSelected(strategy, direction, value)).length;
+          this.previousShare.set(strategy + ":" + direction + ":" + size, selectedCount / sample.length * 100);
+        }
+      }
+    }
   }
 
   observe(input: TickInput): { candidates: OpportunityCandidate[]; events: OpportunityEvent[] } {
