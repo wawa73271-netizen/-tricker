@@ -211,6 +211,7 @@ export default function StrategyBuilder({ client }: Props) {
               });
             }
           }
+          if (typeof settlementW20.even_pct === "number") row.settlementEvenPct20.push(settlementW20.even_pct);
           if (typeof settlementW20.odd_pct === "number") row.settlementOddPct20.push(settlementW20.odd_pct);
           if (typeof settlementW20.even_change_pp === "number") row.settlementEvenChange20.push(settlementW20.even_change_pp);
           if (typeof settlementW20.odd_change_pp === "number") row.settlementOddChange20.push(settlementW20.odd_change_pp);
@@ -262,7 +263,6 @@ export default function StrategyBuilder({ client }: Props) {
       evenRate: averageField(items,"evenRate20"), oddRate: averageField(items,"oddRate20"),
       evenChange: averageField(items,"evenChange20"), oddChange: averageField(items,"oddChange20"),
     }));
-    const flatten = (key: "proposalLatencyMs" | "buyLatencyMs" | "ackEvenPct20" | "ackOddPct20" | "ackEvenRate20" | "ackOddRate20" | "settlementEvenPct20" | "settlementOddPct20" | "settlementEvenChange20" | "settlementOddChange20") =>
     const flatten = (key: "proposalLatencyMs" | "buyLatencyMs" | "ackEvenPct20" | "ackOddPct20" | "ackEvenRate20" | "ackOddRate20" | "settlementEvenPct20" | "settlementOddPct20" | "settlementEvenChange20" | "settlementOddChange20") =>
       candidates.flatMap(row => row[key]);
     const average = (values: number[]) => values.length ? values.reduce((sum,value) => sum+value,0) / values.length : null;
