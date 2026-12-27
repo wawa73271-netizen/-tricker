@@ -39,14 +39,14 @@ export default function StrategyBuilder({ client }: Props) {
         const { data, error: queryError } = await client.from("run_events")
           .select("event_type,event_at,session_id,payload")
           .in("event_type", EVENT_TYPES)
-          .order("event_at", { ascending: true })
+          .order("event_at", { ascending: false })
           .range(offset, offset + pageSize - 1);
         if (queryError) throw queryError;
         const page = (data ?? []) as ResearchEvent[];
         collected.push(...page);
         if (page.length < pageSize) break;
       }
-      setEvents(collected);
+      setEvents(collected.reverse());
       setLastUpdated(new Date().toISOString());
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load research records.");
