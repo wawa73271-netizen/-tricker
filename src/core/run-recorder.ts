@@ -118,11 +118,13 @@ export class RunResearchRecorder {
     if (!this.flushTimer) {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
-        while (this.tickBuffer.length) {
-          const latest = this.lastSnapshot ?? input;
-          this.queueObservation(latest);
+        if (this.sessionId) {
+          while (this.tickBuffer.length) {
+            const latest = this.lastSnapshot ?? input;
+            this.queueObservation(latest);
+          }
+          void this.flush();
         }
-        void this.flush();
       }, 2_000);
     }
   }
