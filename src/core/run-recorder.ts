@@ -61,15 +61,16 @@ export class RunResearchRecorder {
     }
   }
 
-  startSession(input: {
+  async startSession(input: {
     marketSymbol: string;
     sessionMode: SessionMode;
     settingsSnapshot: Record<string, unknown>;
   }): Promise<void> {
+    if (this.sessionId) await this.finishSession("stopped");
     this.starting = true;
     const pending = this.createSession(input);
     this.startingPromise = pending;
-    return pending;
+    await pending;
   }
 
   private async createSession(input: {
@@ -78,7 +79,7 @@ export class RunResearchRecorder {
     settingsSnapshot: Record<string, unknown>;
   }): Promise<void> {
     await this.identityPromise;
-    if (!this.client || !this.userId || this.closed) return;
+    if (!this.client || !this.userId || this.closed) { this.starting = false; return; }
     if (this.sessionId) await this.finishSession("stopped");
     this.marketSymbol = input.marketSymbol;
     this.sessionMode = input.sessionMode;
@@ -91,6 +92,7 @@ export class RunResearchRecorder {
       settings_snapshot: input.settingsSnapshot,
     }).select("id").single();
     if (error || !data?.id) {
+      this.starting = false;
       this.notice("Research recording failed to start · " + (error?.message ?? "Session ID missing"));
       return;
     }
@@ -237,7 +239,7 @@ export class RunResearchRecorder {
     if (!this.sessionId || !this.client || !this.userId) return;
     const sessionId = this.sessionId;
     this.recordEvent("run_" + status, { pending_tick_samples: this.tickBuffer.length });
-    if (this.tickBuffer.length) {
+    while (this.tickBuffer.length) {
       const finalSnapshot = this.lastSnapshot ?? {
         marketSymbol: this.marketSymbol,
         ticks: [],
@@ -252,7 +254,7 @@ export class RunResearchRecorder {
       stopped_at: new Date().toISOString(),
     }).eq("id", sessionId).eq("user_id", this.userId);
     if (error) this.notice("Research session could not be closed · " + error.message);
-    if (this.sessionId === sessionId) this.sessionId = null;
+    if (this.sessionId === sessionId && this.observationQueue.length === 0 && this.eventQueue.length === 0) this.sessionId = null;
     this.starting = false;
     this.startingPromise = null;
   }
