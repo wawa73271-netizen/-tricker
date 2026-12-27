@@ -1652,7 +1652,7 @@ function App() {
     setDigitComparisonSelection(null);
     unsupportedModeNoticeRef.current = false;
     const runtime = runtimeFor(market);
-    opportunityObserverRef.current.reset();
+    opportunityObserverRef.current.reset(runtime.window.values);
     currentOpportunityCandidatesRef.current = [];
     currentOpportunityDecisionsRef.current = [];
     detectedOpportunityIdsRef.current.clear();
@@ -1731,7 +1731,10 @@ function App() {
     digitComparisonScanStartedRef.current = false;
     digitComparisonPurchaseStartedRef.current = false;
     setDigitComparisonSelection(null);
-    opportunityObserverRef.current.reset();
+    opportunityObserverRef.current.reset(runtimeFor(symbol).window.values);
+    lastResearchTickAtRef.current = 0;
+    lastResearchTickIntervalRef.current = null;
+    latestQuoteResearchRef.current = "";
     currentOpportunityCandidatesRef.current = [];
     currentOpportunityDecisionsRef.current = [];
     detectedOpportunityIdsRef.current.clear();
