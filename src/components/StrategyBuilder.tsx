@@ -56,7 +56,14 @@ export default function StrategyBuilder({ client }: Props) {
     }
   }, [client]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    if (!client) return;
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      if (session) void load(true);
+    });
+    return () => subscription.unsubscribe();
+  }, [client, load]);
 
   const candidates = useMemo(() => {
     const byId = new Map<string, CandidateRow>();
