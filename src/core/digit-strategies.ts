@@ -220,7 +220,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
         input.streak.side === oppositeSide &&
         input.streak.count === input.entryCount;
       // This function checks the opposite-streak / first-return pattern. The caller
-      // applies the Over/Under Green/Blue conflict rule and the shared 42% selected-
+      // applies the Over/Under Green/Blue conflict rule and the strategy-specific selected-
       // side floor across all six displayed windows before any automatic purchase.
       // Even/Odd also applies its own return-tick confirmation.
       const isOverUnderSide = lockedSide === "OVER_4" || lockedSide === "UNDER_5";
