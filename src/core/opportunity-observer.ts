@@ -10,7 +10,7 @@ export type OpportunityCandidate = {
 };
 export type OpportunityEvent = { eventType: string; payload: Record<string, unknown>; eventAt: string };
 type PendingCandidate = OpportunityCandidate & { quote: string; latest_digit: number };
-type TickInput = { digit: number; quote: string; observedAt: string; tickSequence: number; values: number[] };
+type TickInput = { marketSymbol: string; digit: number; quote: string; observedAt: string; tickSequence: number; values: number[] };
 type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
 const SIZES = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000] as const;
 const sideFor = (strategy: ResearchStrategy, digit: number): ResearchDirection =>
@@ -145,6 +145,7 @@ export class OpportunityObserver {
           eventAt: observedAt,
           payload: {
             ...candidate,
+            market_symbol: input.marketSymbol,
             market_digit: digit,
             market_quote: quote,
             opposite_streak_length: oppositeStreak,
