@@ -144,7 +144,7 @@ function App() {
   const lastResearchTickAtRef = useRef(0);
   const lastResearchTickIntervalRef = useRef<number | null>(null);
   const executionResearchRef = useRef(new Map<string, Record<string, unknown>>());
-  const signalOpportunityRef = useRef(new Map<string, { candidateId: string | null; strategy: "EVEN_ODD" | "OVER_UNDER" }>());
+  const signalOpportunityRef = useRef(new Map<string, { candidateId: string | null; strategy: "EVEN_ODD" | "OVER_UNDER" | null }>());
   const contractResearchTimelineRef = useRef(new Map<string, Array<Record<string, unknown>>>());
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
@@ -982,7 +982,8 @@ function App() {
     if (opportunityCandidate) detectedOpportunityIdsRef.current.add(opportunityCandidate.candidate_id);
     signalOpportunityRef.current.set(signalId, {
       candidateId: opportunityCandidate?.candidate_id ?? null,
-      strategy: isOverUnder ? "OVER_UNDER" : "EVEN_ODD",
+      strategy: executionSettingsRef.current.digitContract === "Even / Odd" ? "EVEN_ODD"
+        : executionSettingsRef.current.digitContract === "Over / Under" ? "OVER_UNDER" : null,
     });
     if (signalOpportunityRef.current.size > 5_000) signalOpportunityRef.current.delete(signalOpportunityRef.current.keys().next().value as string);
     recorderRef.current?.recordEvent("signal_detected", {
