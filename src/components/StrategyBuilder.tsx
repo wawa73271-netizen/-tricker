@@ -8,7 +8,7 @@ type CandidateRow = {
   actualProfit: number; reason: string; botSignal: boolean | null; momentum: string; momentumRate: number | null;
   acceleration: number | null; trend: string; greenBlue: string; sampleReady: boolean;
 };
-type Props = { client: SupabaseClient };
+type Props = { client: SupabaseClient | null };
 
 const EVENT_TYPES = ["opportunity_detected", "opportunity_evaluated", "opportunity_outcome", "signal_detected", "execution_buy_response_received", "execution_proposal_request_failed", "execution_buy_request_failed", "contract_settled"];
 const pct = (wins: number, total: number) => total ? (wins / total * 100).toFixed(1) + "%" : "—";
@@ -31,6 +31,7 @@ export default function StrategyBuilder({ client }: Props) {
     if (quiet) setRefreshing(true); else setLoading(true);
     setError("");
     try {
+      if (!client) throw new Error("Research database is not configured.");
       const collected: ResearchEvent[] = [];
       const pageSize = 1_000;
       const maxRows = 10_000;
@@ -193,7 +194,7 @@ export default function StrategyBuilder({ client }: Props) {
     </tbody></table></div>
     <div className="strategy-section-head"><div><span>CONDITION DISCOVERY</span><h2>Conditions associated with better outcomes</h2></div><small>Sorted by 95% Wilson lower confidence bound</small></div>
     <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Branch</th><th>Trigger</th><th>20-tick momentum</th><th>200-tick context</th><th>Green / Blue</th><th>Samples</th><th>Win rate</th><th>95% lower bound</th></tr></thead><tbody>
-      {conditions.slice(0, 15).map((row, index) => <tr key={row.strategy + row.trigger + row.momentum + row.trend + row.greenBlue}><td>{row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under"}</td><td>{row.trigger}</td><td>{row.momentum}</td><td>{row.trend}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{(row.winRate * 100).toFixed(1)}%</td><td>{(row.lower * 100).toFixed(1)}%</td></tr>)}
+      {conditions.slice(0, 15).map(row => <tr key={row.strategy + row.trigger + row.momentum + row.trend + row.greenBlue}><td>{row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under"}</td><td>{row.trigger}</td><td>{row.momentum}</td><td>{row.trend}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{(row.winRate * 100).toFixed(1)}%</td><td>{(row.lower * 100).toFixed(1)}%</td></tr>)}
       {!conditions.length && <tr><td colSpan={8} className="strategy-empty">No condition group has 30 completed samples yet. More normal Run observations are needed before ranking conditions.</td></tr>}
     </tbody></table></div>
     <div className="strategy-section-head"><div><span>OPPORTUNITY AUDIT</span><h2>Actual buys, skipped entries and outcomes</h2></div><label className="strategy-filter">BRANCH<select value={filter} onChange={event => setFilter(event.target.value)}><option value="ALL">All branches</option><option value="EVEN_ODD">Even / Odd</option><option value="OVER_UNDER">Over / Under</option></select></label></div>
