@@ -111,8 +111,8 @@ export default function StrategyBuilder({ client }: Props) {
           streak: Number(p.opposite_streak_length ?? 0), simulated: "PENDING", actualBuys: 0, actualSettled: 0,
           actualWins: 0, actualLosses: 0, actualProfit: 0, actualProfitByCurrency: {}, reason: "Awaiting bot evaluation", reasonCode: "pending", botSignal: null, liveBranch: String(p.live_settings?.digit_contract ?? "—"),
           momentum, momentumRate: typeof w20.rate_pp_per_tick === "number" ? w20.rate_pp_per_tick : null,
-          selectedPct20: typeof w20.selected_pct === "number" ? w20.selected_pct : null,
-          selectedPct200: typeof w200.selected_pct === "number" ? w200.selected_pct : null,
+          selectedPct20: Number(w20.sample_size ?? 0) >= 20 && typeof w20.selected_pct === "number" ? w20.selected_pct : null,
+          selectedPct200: Number(w200.sample_size ?? 0) >= 200 && typeof w200.selected_pct === "number" ? w200.selected_pct : null,
           acceleration: typeof w20.acceleration_pp_per_tick2 === "number" ? w20.acceleration_pp_per_tick2 : null,
           tickIntervalMs: typeof snapshot.tick_interval_ms === "number" ? snapshot.tick_interval_ms : null,
           trend: Number.isFinite(trend) ? trend >= 50 ? "200T TARGET LEADING" : "200T TARGET TRAILING" : "200T COLLECTING",
@@ -339,10 +339,12 @@ export default function StrategyBuilder({ client }: Props) {
       .sort((a,b)=>b.lower-a.lower || b.total-a.total).slice(0,15);
   },[candidates]);
 
+  const weakRanges = useMemo(() => [...conditionRanges].sort((a,b)=>a.winRate-b.winRate || b.total-a.total).slice(0,10),[conditionRanges]);
+
   const missedOpportunities = useMemo(() => {
     const groups = new Map<string,{reason:string;total:number;wins:number;losses:number}>();
     for (const row of candidates) {
-      if (row.actualBuys > 0 || row.botSignal === true || (row.simulated !== "WIN" && row.simulated !== "LOSS")) continue;
+      if (row.actualBuys > 0 || (row.simulated !== "WIN" && row.simulated !== "LOSS")) continue;
       const reason = row.reasonCode || "unknown";
       const group = groups.get(reason) ?? {reason,total:0,wins:0,losses:0};
       group.total += 1;
@@ -417,8 +419,14 @@ export default function StrategyBuilder({ client }: Props) {
       {!conditionRanges.length && <tr><td colSpan={9} className="strategy-empty">No combined range has 30 completed outcomes yet. More evidence is needed before ranking a condition.</td></tr>}
     </tbody></table></div>
 
-    <div className="strategy-section-head"><div><span>MISSED OPPORTUNITIES</span><h2>Which skipped conditions may have been worth taking?</h2></div><small>First-next-tick counterfactual only</small></div>
-    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Skip reason</th><th>Skipped samples</th><th>Hypothetical next-tick wins</th><th>Hypothetical next-tick losses</th><th>Win rate</th></tr></thead><tbody>
+    <div className="strategy-section-head"><div><span>LOSS INVESTIGATION</span><h2>Which observed combinations are associated with weaker outcomes?</h2></div><small>Only combinations with 30+ completed samples</small></div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Trigger</th><th>20T selected-side share</th><th>200T selected-side share</th><th>20T momentum</th><th>Green / Blue</th><th>Samples</th><th>Losses</th><th>Loss rate</th></tr></thead><tbody>
+      {weakRanges.map(row=><tr key={["weak",row.trigger,row.pct20,row.pct200,row.momentum,row.greenBlue].join("|")}><td>{row.trigger}</td><td>{row.pct20}</td><td>{row.pct200}</td><td>{row.momentum}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{row.total-row.wins}</td><td>{pct(row.total-row.wins,row.total)}</td></tr>)}
+      {!weakRanges.length && <tr><td colSpan={8} className="strategy-empty">No weak condition range has enough samples to report.</td></tr>}
+    </tbody></table></div>
+
+    <div className="strategy-section-head"><div><span>MISSED OPPORTUNITIES</span><h2>Which unpurchased opportunities may have been worth taking?</h2></div><small>First-next-tick counterfactual only</small></div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>No acknowledged buy · reason</th><th>Unpurchased samples</th><th>Hypothetical next-tick wins</th><th>Hypothetical next-tick losses</th><th>Win rate</th></tr></thead><tbody>
       {missedOpportunities.map(row=><tr key={row.reason}><td>{row.reason}</td><td>{row.total}</td><td className="positive">{row.wins}</td><td className="negative">{row.losses}</td><td>{pct(row.wins,row.total)}</td></tr>)}
       {!missedOpportunities.length && <tr><td colSpan={5} className="strategy-empty">No completed skipped opportunities are available yet.</td></tr>}
     </tbody></table></div>
