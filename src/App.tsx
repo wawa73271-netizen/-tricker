@@ -412,12 +412,12 @@ function App() {
     const canContinue = () => runningRef.current || swiEnabledRef.current;
     const quantity = Math.max(1, Math.min(100, Math.floor(settings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
-    const getEligibleQuote = async (entryCount: 2 | 3 | 4) => {
+    const getEligibleQuote = async (entryCount: 2 | 3 | 4, purchaseIndex: number) => {
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
           !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Even/Odd direction changed or purchases were paused before quote authorization.");
       }
-      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, entryCount, [side], source, signalId);
+      let ranked = await client.rankEvenOddQuotes(settings.stake, market, values, entryCount, [side], source, signalId, purchaseIndex, quantity);
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current) {
         throw new Error("Market data changed during recovery. Waiting for a fresh signal.");
       }
@@ -458,7 +458,7 @@ function App() {
       setPendingPurchaseRequests(previous => previous + quantity);
       const requests = Array.from({ length: quantity }, async (_, index) => {
         try {
-          const quote = await getEligibleQuote(selectedEntryCount);
+          const quote = await getEligibleQuote(selectedEntryCount, index);
           if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
               !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
             throw new Error("Run changed, paused or direction changed; purchase cancelled.");
@@ -475,7 +475,7 @@ function App() {
       return;
     }
 
-    const firstQuote = await getEligibleQuote(selectedEntryCount);
+    const firstQuote = await getEligibleQuote(selectedEntryCount, 0);
     if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
         !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) return;
     setAccountNotice(
@@ -488,7 +488,7 @@ function App() {
     );
 
     const buyOne = async (index: number) => {
-      const quote = index === 0 ? firstQuote : await getEligibleQuote(selectedEntryCount);
+      const quote = index === 0 ? firstQuote : await getEligibleQuote(selectedEntryCount, index);
       if (generation !== evenOddRunGenerationRef.current || !feedHealthyRef.current ||
           !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Run changed, paused or direction changed; remaining purchases cancelled.");
@@ -856,17 +856,17 @@ function App() {
     const signalSettings = executionSettingsRef.current;
     const quantity = Math.max(1, Math.min(100, Math.floor(signalSettings.purchasesPerSignal || 1)));
     const mode = executionModeRef.current;
-    const placePurchase = () => {
+    const placePurchase = (purchaseIndex: number) => {
       if (!feedHealthyRef.current) throw new Error("Market data is recovering. Waiting for fresh ticks.");
       return isOverUnder
-        ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO", signalId)
-        : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO", signalId);
+        ? client.buyOverUnder(lockedSide as OverUnderSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO", signalId, purchaseIndex, quantity)
+        : client.buyEvenOdd(lockedSide as DigitSide, signalSettings.stake, market, swiEnabledRef.current ? "SWI" : "AUTO", signalId, purchaseIndex, quantity);
     };
     const runSignalPurchases = async () => {
       if (mode === "FAST") {
         setPendingPurchaseRequests(previous => previous + quantity);
         const requests = Array.from({ length: quantity }, async (_, index) => {
-          try { await placePurchase(); }
+          try { await placePurchase(index); }
           catch (error) {
             const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
             setAccountNotice("FAST purchase " + (index + 1) + "/" + quantity + " failed: " + message);
@@ -877,7 +877,7 @@ function App() {
         for (let index = 0; index < quantity; index += 1) {
           if (!feedHealthyRef.current || !runningRef.current || pausedRef.current) break;
           try {
-            const contractId = await placePurchase();
+            const contractId = await placePurchase(index);
             await client.waitForContractSettlement(contractId);
           } catch (error) {
             setAccountNotice(error instanceof Error ? error.message : "Deriv purchase could not be completed.");
