@@ -707,7 +707,7 @@ function App() {
         const signalContext = signalOpportunityRef.current.get(signalId);
         recorderRef.current?.recordEvent("opportunity_evaluated", {
           candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
-          research_stage: "quote_assessment", decision_status: "BLOCK",
+          research_stage: "quote_assessment", bot_signal_detected: true, decision_status: "BLOCK",
           reason_code: "insufficient_historical_sample",
           reason_title: "Quote assessment blocked · insufficient historical sample",
           reason_detail: "No usable quote estimate was returned for this trigger length; the live purchase was not sent.",
@@ -735,7 +735,7 @@ function App() {
       const quoteBlocked = quote.expectedProfit < -negativeEvLimit;
       recorderRef.current?.recordEvent("opportunity_evaluated", {
         candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
-        research_stage: "quote_assessment",
+        research_stage: "quote_assessment", bot_signal_detected: true,
         decision_status: quoteBlocked ? "BLOCK" : "PASS",
         reason_code: quoteBlocked ? "negative_expected_value_outside_tolerance"
           : quote.expectedProfit < 0 ? "negative_expected_value_within_tolerance" : "positive_expected_value",
@@ -1171,7 +1171,7 @@ function App() {
         recorderRef.current?.recordEvent("opportunity_evaluated", {
           candidate_id: opportunityCandidate?.candidate_id ?? null,
           signal_id: signalId,
-          research_stage: "pre_purchase_gate",
+          research_stage: "pre_purchase_gate", bot_signal_detected: true,
           decision_status: "BLOCK",
           reason_code: "purchase_already_pending",
           reason_title: "Signal not dispatched · another purchase batch is pending",
@@ -1186,7 +1186,7 @@ function App() {
         recorderRef.current?.recordEvent("opportunity_evaluated", {
           candidate_id: opportunityCandidate?.candidate_id ?? null,
           signal_id: signalId,
-          research_stage: "pre_purchase_gate",
+          research_stage: "pre_purchase_gate", bot_signal_detected: true,
           decision_status: "BLOCK",
           reason_code: "deriv_not_connected",
           reason_title: "Signal qualified · Deriv account not connected",
@@ -1203,7 +1203,7 @@ function App() {
         recorderRef.current?.recordEvent("opportunity_evaluated", {
           candidate_id: opportunityCandidate?.candidate_id ?? null,
           signal_id: signalId,
-          research_stage: "pre_purchase_gate",
+          research_stage: "pre_purchase_gate", bot_signal_detected: true,
           decision_status: "BLOCK",
           reason_code: "probability_sample_incomplete",
           reason_title: "Signal qualified · 1,000-tick sample incomplete",
@@ -1223,7 +1223,7 @@ function App() {
           const signalContext = signalOpportunityRef.current.get(signalId);
           recorderRef.current?.recordEvent("opportunity_evaluated", {
             candidate_id: signalContext?.candidateId ?? null, signal_id: signalId,
-            research_stage: "purchase_assessment_failed",
+            research_stage: "purchase_assessment_failed", bot_signal_detected: true,
             decision_status: "BLOCK", reason_code: "purchase_assessment_failed",
             reason_title: "Purchase assessment failed",
             reason_detail: message, direction: lockedSide, trigger_count: selectedEntryCount,
@@ -1511,14 +1511,27 @@ function App() {
               currentOpportunityTriggerRef.current === candidate.trigger_count;
             const decision = appliesToCandidate ? currentOpportunityDecisionsRef.current[currentOpportunityDecisionsRef.current.length - 1] : undefined;
             const signalDetected = detectedOpportunityIdsRef.current.has(candidate.candidate_id);
-            const reasonCode = signalDetected ? "signal_detected" : pausedRef.current ? "run_paused" : !appliesToCandidate ? "not_selected_by_live_entry_evaluator" : decision ? decision.status.toLowerCase() : !feedHealthyRef.current ? "feed_not_ready" : "no_live_signal";
+            const reasonCode = signalDetected ? "signal_detected"
+              : pausedRef.current ? "run_paused"
+              : !appliesToCandidate ? "not_selected_by_live_entry_evaluator"
+              : decision?.title.startsWith("Entry blocked · below 42% momentum floor") ? "below_42_percent_floor"
+              : decision?.title.startsWith("Entry blocked · momentum windows not ready") ? "momentum_windows_not_ready"
+              : decision?.title.startsWith("Return touch skipped · momentum not confirmed") ? "momentum_not_confirmed"
+              : decision ? decision.status.toLowerCase()
+              : !feedHealthyRef.current ? "feed_not_ready" : "no_live_signal";
             const decisionMetrics = decision?.metrics ?? [];
             const parsedWindowReadings = decisionMetrics.flatMap(metric => {
               const match = metric.match(/^(\d+)\s*ticks?:\s*([0-9]+(?:\.[0-9]+)?)%$/i);
               return match ? [{ window: Number(match[1]), selected_pct: Number(match[2]) }] : [];
             });
-            const thresholdMetric = decisionMetrics.find(metric => /required: at least ([0-9]+(?:\.[0-9]+)?)%/i.test(metric));
-            const thresholdMatch = thresholdMetric?.match(/required: at least ([0-9]+(?:\.[0-9]+)?)%/i);
+            const thresholdMetric = decisionMetrics.find(metric =>
+              /required: at least ([0-9]+(?:\.[0-9]+)?)%|minimum required: ([0-9]+(?:\.[0-9]+)?)%/i.test(metric));
+            const thresholdMatch = thresholdMetric?.match(/required: at least ([0-9]+(?:\.[0-9]+)?)%|minimum required: ([0-9]+(?:\.[0-9]+)?)%/i);
+            const blockingThreshold = thresholdMatch ? Number(thresholdMatch[1] ?? thresholdMatch[2]) : null;
+            const unavailableMetric = decisionMetrics.find(metric => /waiting for windows:/i.test(metric));
+            const unavailableWindows = unavailableMetric
+              ? [...unavailableMetric.matchAll(/([0-9]+)\s*ticks?/gi)].map(match => Number(match[1]))
+              : [];
             recorderRef.current?.recordEvent("opportunity_evaluated", {
               candidate_id: candidate.candidate_id,
               candidate_tick_sequence: candidate.tick_sequence,
@@ -1536,10 +1549,11 @@ function App() {
               decision_status: decision?.status ?? (signalDetected ? "PASS" : "INFO"),
               decision_metrics: decisionMetrics,
               blocking_window_readings: parsedWindowReadings,
-              blocking_threshold_pct: thresholdMatch ? Number(thresholdMatch[1]) : null,
-              blocking_failed_windows: thresholdMatch
-                ? parsedWindowReadings.filter(reading => reading.selected_pct < Number(thresholdMatch[1]))
+              blocking_threshold_pct: blockingThreshold,
+              blocking_failed_windows: blockingThreshold !== null
+                ? parsedWindowReadings.filter(reading => reading.selected_pct < blockingThreshold)
                 : [],
+              blocking_unavailable_windows: unavailableWindows,
               live_entry_mode: executionSettingsRef.current.entryMode,
               live_digit_contract: executionSettingsRef.current.digitContract,
               live_contract_side: executionSettingsRef.current.contractSide,
