@@ -382,6 +382,8 @@ function App() {
               candidate_tick_sequence: operationId ? executionResearchRef.current.get(operationId)?.candidate_tick_sequence ?? null : null,
               candidate_observed_at: operationId ? executionResearchRef.current.get(operationId)?.candidate_observed_at ?? null : null,
               direction: side, contract_type: contractType, market_symbol: purchaseMarket,
+              entry_snapshot: researchMarketSnapshot(purchaseMarket),
+              lifecycle_timing: operationId ? executionResearchRef.current.get(operationId) ?? null : null,
             },
           });
           recorderRef.current?.recordEvent("purchase_confirmed", {
@@ -493,7 +495,11 @@ function App() {
               currency: contract.currency ?? null, buy_price: contract.buy_price ?? null,
               entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null,
               entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null,
-              ...(isEvenOddResearch ? { lifecycle_timing: settledResearch, settlement_snapshot: settlementSnapshot } : {}),
+              ...(isEvenOddResearch ? {
+                lifecycle_timing: settledResearch,
+                settlement_snapshot: settlementSnapshot,
+                contract_market_timeline: operationId ? contractResearchTimelineRef.current.get(operationId) ?? [] : [],
+              } : {}),
             },
           });
           recorderRef.current?.recordEvent("contract_settled", {
