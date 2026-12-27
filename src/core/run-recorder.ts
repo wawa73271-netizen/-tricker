@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type SessionMode = "analysis" | "demo_trading" | "real_trading";
 type SessionStatus = "running" | "paused" | "stopped" | "completed";
-type TickSample = { digit: number; quote: string; observedAt: string };
+type TickSample = { digit: number; quote: string; observedAt: string; tickSequence?: number };
 type RecorderSnapshot = {
   marketSymbol: string;
   ticks: TickSample[];
@@ -32,7 +32,8 @@ export class RunResearchRecorder {
   private eventQueue: Record<string, unknown>[] = [];
   private preSessionEvents: Array<{ eventType: string; payload: Record<string, unknown>; eventAt: string }> = [];
   private operationSessions = new Map<string, { sessionId: string; userId: string }>();
-  private tradeWrites = new Map<number, { sessionId: string; userId: string; write: Promise<void> }>();
+  private operationSignals = new Map<string, string>();
+  private tradeWrites = new Map<number, { sessionId: string; userId: string; signalId: string | null; write: Promise<void> }>();
   private sessionActive = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -246,6 +247,10 @@ export class RunResearchRecorder {
   recordEvent(eventType: string, payload: Record<string, unknown>, eventAt = new Date().toISOString()): void {
     if (this.closed) return;
     const operationId = typeof payload.operation_id === "string" ? payload.operation_id : null;
+    const suppliedSignalId = typeof payload.signal_id === "string" ? payload.signal_id : null;
+    if (operationId && suppliedSignalId) this.operationSignals.set(operationId, suppliedSignalId);
+    const linkedSignalId = suppliedSignalId ?? (operationId ? this.operationSignals.get(operationId) ?? null : null);
+    const linkedPayload = linkedSignalId && !suppliedSignalId ? { ...payload, signal_id: linkedSignalId } : payload;
     let target = operationId ? this.operationSessions.get(operationId) : undefined;
     if (!target && this.sessionId && this.userId && this.sessionActive) {
       target = { sessionId: this.sessionId, userId: this.userId };
@@ -266,7 +271,7 @@ export class RunResearchRecorder {
       session_id: target.sessionId,
       event_type: eventType.slice(0, 80),
       event_at: eventAt,
-      payload,
+      payload: linkedPayload,
     });
     if (this.eventQueue.length > 2_000) {
       this.eventQueue.shift();
@@ -288,6 +293,8 @@ export class RunResearchRecorder {
     if (!this.client || !this.userId || !this.sessionId || this.closed) return;
     const sessionId = this.sessionId;
     const userId = this.userId;
+    const operationId = typeof input.details?.operation_id === "string" ? input.details.operation_id : null;
+    const signalId = operationId ? this.operationSignals.get(operationId) ?? null : null;
     const write = Promise.resolve(this.client.from("trades").insert({
       user_id: userId,
       session_id: sessionId,
@@ -299,13 +306,13 @@ export class RunResearchRecorder {
       currency: input.currency,
       status: "pending",
       purchased_at: input.purchasedAt ?? new Date().toISOString(),
-      details: input.details ?? {},
+      details: { ...(input.details ?? {}), ...(signalId ? { signal_id: signalId } : {}) },
     })).then(({ error }) => {
       if (error) this.notice("Research trade recording failed · #" + input.contractId + " · " + error.message);
     }).catch((error: unknown) => {
       this.notice("Research trade recording failed · #" + input.contractId + " · " + this.message(error));
     });
-    this.tradeWrites.set(input.contractId, { sessionId, userId, write });
+    this.tradeWrites.set(input.contractId, { sessionId, userId, signalId, write });
   }
 
   async recordTradeSettlement(input: {
@@ -324,7 +331,7 @@ export class RunResearchRecorder {
       payout: input.payout,
       profit_loss: input.profitLoss,
       settled_at: input.settledAt ?? new Date().toISOString(),
-      details: input.details ?? {},
+      details: { ...(input.details ?? {}), ...(pending.signalId ? { signal_id: pending.signalId } : {}) },
     }).eq("user_id", pending.userId)
       .eq("session_id", pending.sessionId)
       .eq("deriv_contract_id", String(input.contractId));
