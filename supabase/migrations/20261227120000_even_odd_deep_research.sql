@@ -38,11 +38,28 @@ begin
     e.event_type,
     e.event_at,
     e.session_id,
-    coalesce(e.payload, '{}'::jsonb)
-      - array[
-        'contract_id', 'request_id', 'request_payload', 'account_id', 'loginid',
-        'user_id', 'email', 'token', 'access_token', 'api_token', 'authorization'
-      ]::text[]
+    case
+      when e.event_type = 'execution_proposal_request_sent' then
+        (coalesce(e.payload, '{}'::jsonb)
+          - array[
+            'contract_id', 'request_id', 'request_payload', 'account_id', 'loginid',
+            'user_id', 'email', 'token', 'access_token', 'api_token', 'authorization'
+          ]::text[])
+        || jsonb_build_object(
+          'contract_terms',
+          jsonb_strip_nulls(jsonb_build_object(
+            'duration', e.payload -> 'request_payload' ->> 'duration',
+            'duration_unit', e.payload -> 'request_payload' ->> 'duration_unit',
+            'contract_type', e.payload -> 'request_payload' ->> 'contract_type'
+          ))
+        )
+      else
+        coalesce(e.payload, '{}'::jsonb)
+          - array[
+            'contract_id', 'request_id', 'request_payload', 'account_id', 'loginid',
+            'user_id', 'email', 'token', 'access_token', 'api_token', 'authorization'
+          ]::text[]
+    end
   from public.run_events e
   where
     (e.event_type = 'opportunity_detected' and e.payload ->> 'strategy' = 'EVEN_ODD')

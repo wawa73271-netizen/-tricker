@@ -412,7 +412,7 @@ export default function StrategyBuilder({ client }: Props) {
       {missed.map(item => <tr key={item.reason}><td>{item.reason.replaceAll("_"," ")}</td><td>{item.count}</td><td className="positive">{item.nextTickWins}</td><td className="negative">{item.nextTickLosses}</td><td>{item.continuation}</td><td>{item.alternating}</td></tr>)}
       {!missed.length && <tr><td colSpan={6} className="strategy-empty">No missed candidates recorded.</td></tr>}
     </tbody></table></div>
-    <p className="strategy-footnote">A missed candidate's next-tick outcome is not labelled as a hypothetical contract win. To classify it as worth buying, the research must use the same verified contract duration, payout and settlement rules as the live Even/Odd contract. The current sequence comparison is observational only.</p>
+    <p className="strategy-footnote">Recorded Even/Odd proposal requests in the audited dataset use a 1-tick contract (duration 1, unit t). Missed candidates are compared against the first market tick after the return touch, which is a useful one-tick proxy but does not reproduce proposal/buy latency or an executable fill. It is therefore not labelled a hypothetical contract win or profit. Proposal duration and contract type are retained as safe terms for future comparisons; payout/price assumptions must be grounded in an actual quote.</p>
 
     <div className="strategy-section-head"><div><span>07 · RESEARCH COVERAGE</span><h2>How much evidence supports these explanations?</h2></div></div>
     <div className="strategy-coverage-grid">
