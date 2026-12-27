@@ -193,8 +193,8 @@ export class RunResearchRecorder {
     const even = digits.filter(digit => digit % 2 === 0).length;
     const under = digits.filter(digit => digit <= 4).length;
     const sizes = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 1_000];
-    const intelligenceWindows: Record<string, Record<string, number>> = {};
-    const momentum: Record<string, Record<string, number>> = {};
+    const intelligenceWindows: Record<string, Record<string, number | string>> = {};
+    const momentum: Record<string, Record<string, number | string>> = {};
     const ticksSinceSnapshot = Math.max(1, this.totalTickCount - this.lastSnapshotTickCount);
     for (const size of sizes) {
       const sample = digits.slice(-size);
