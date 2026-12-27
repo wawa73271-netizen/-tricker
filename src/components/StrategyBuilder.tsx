@@ -138,7 +138,30 @@ export default function StrategyBuilder({ client }: Props) {
         });
       } else if (event.event_type === "opportunity_evaluated" && p.candidate_id) {
         const row = byId.get(String(p.candidate_id));
-        if (row) {
+        if (row && p.research_stage === "proposal_response_received") {
+          const timing = p.lifecycle_timing ?? {};
+          const proposalLatency = Number(p.proposal_latency_ms ?? timing.proposal_latency_ms);
+          if (Number.isFinite(proposalLatency) && proposalLatency >= 0) row.proposalLatencyMs.push(proposalLatency);
+          const stageDefinitions = [
+            ["Proposal requested", timing.proposal_sent_snapshot],
+            ["Proposal received", p.market_snapshot],
+          ] as const;
+          for (const [stage, stageSnapshot] of stageDefinitions) {
+            const stageW20 = stageSnapshot && typeof stageSnapshot === "object" ? (stageSnapshot as any).windows?.["20"] ?? {} : {};
+            if (stageSnapshot && typeof stageSnapshot === "object") row.lifecycleSnapshots.push({
+              stage,
+              evenPct20: typeof stageW20.even_pct === "number" ? stageW20.even_pct : null,
+              oddPct20: typeof stageW20.odd_pct === "number" ? stageW20.odd_pct : null,
+              evenRate20: typeof stageW20.even_rate_pp_per_tick === "number" ? stageW20.even_rate_pp_per_tick : null,
+              oddRate20: typeof stageW20.odd_rate_pp_per_tick === "number" ? stageW20.odd_rate_pp_per_tick : null,
+              evenChange20: typeof stageW20.even_change_pp === "number" ? stageW20.even_change_pp : null,
+              oddChange20: typeof stageW20.odd_change_pp === "number" ? stageW20.odd_change_pp : null,
+              tickRatePerSecond: typeof (stageSnapshot as any).tick_rate_per_second === "number" ? (stageSnapshot as any).tick_rate_per_second : null,
+              tickSampleSize: typeof (stageSnapshot as any).sample_size === "number" ? (stageSnapshot as any).sample_size : null,
+              greenBlueStatus: String((stageSnapshot as any).green_blue?.status ?? "—"),
+            });
+          }
+        } else if (row) {
           row.botSignal = Boolean(p.bot_signal_detected);
           row.reasonCode = String(p.reason_code ?? "unknown");
           row.liveBranch = String(p.live_digit_contract ?? row.liveBranch);
@@ -157,13 +180,9 @@ export default function StrategyBuilder({ client }: Props) {
           if (row) {
             row.actualBuys += 1;
             const timing = p.lifecycle_timing ?? {};
-            const proposalLatency = Number(timing.proposal_latency_ms);
             const buyLatency = Number(timing.buy_latency_ms ?? p.latency_ms);
-            if (Number.isFinite(proposalLatency) && proposalLatency >= 0) row.proposalLatencyMs.push(proposalLatency);
             if (Number.isFinite(buyLatency) && buyLatency >= 0) row.buyLatencyMs.push(buyLatency);
             const stageDefinitions = [
-              ["Proposal requested", timing.proposal_sent_snapshot, timing.proposal_sent_at],
-              ["Proposal received", timing.proposal_received_snapshot, timing.proposal_received_at],
               ["Buy request sent", timing.buy_sent_snapshot, timing.buy_sent_at],
               ["Buy acknowledged", timing.buy_acknowledged_snapshot, timing.buy_acknowledged_at],
             ] as const;
