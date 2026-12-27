@@ -20,9 +20,13 @@ export class RunResearchRecorder {
   private sessionId: string | null = null;
   private starting = false;
   private startingPromise: Promise<void> | null = null;
-  private lastSnapshot: RecorderSnapshot | null = null;
   private marketSymbol = "";
   private tickBuffer: TickSample[] = [];
+  private rollingDigits: number[] = [];
+  private totalTickCount = 0;
+  private lastSnapshotTickCount = 0;
+  private previousWindowStats: Record<string, { evenPct: number; oddPct: number; overPct: number; underPct: number }> = {};
+  private previousTickAt = 0;
   private observationQueue: Record<string, unknown>[] = [];
   private eventQueue: Record<string, unknown>[] = [];
   private tradeWrites = new Map<number, { sessionId: string; userId: string; write: Promise<void> }>();
@@ -68,7 +72,11 @@ export class RunResearchRecorder {
   }): Promise<void> {
     if (this.sessionId) await this.finishSession("stopped");
     this.tickBuffer = [];
-    this.lastSnapshot = null;
+    this.rollingDigits = [];
+    this.totalTickCount = 0;
+    this.lastSnapshotTickCount = 0;
+    this.previousWindowStats = {};
+    this.previousTickAt = 0;
     this.starting = true;
     const pending = this.createSession(input);
     this.startingPromise = pending;
@@ -81,7 +89,7 @@ export class RunResearchRecorder {
     settingsSnapshot: Record<string, unknown>;
   }): Promise<void> {
     await this.identityPromise;
-    if (!this.client || !this.userId || this.closed) { this.starting = false; this.tickBuffer = []; this.lastSnapshot = null; return; }
+    if (!this.client || !this.userId || this.closed) { this.starting = false; this.tickBuffer = []; this.rollingDigits = []; return; }
     this.marketSymbol = input.marketSymbol;
     const { data, error } = await this.client.from("trading_sessions").insert({
       user_id: this.userId,
@@ -93,7 +101,7 @@ export class RunResearchRecorder {
     if (error || !data?.id) {
       this.starting = false;
       this.tickBuffer = [];
-      this.lastSnapshot = null;
+      this.rollingDigits = [];
       this.notice("Research recording failed to start · " + (error?.message ?? "Session ID missing"));
       return;
     }
@@ -113,17 +121,20 @@ export class RunResearchRecorder {
 
   recordTick(input: RecorderSnapshot): void {
     if ((!this.sessionId && !this.starting) || (!this.sessionActive && !this.starting) || this.closed) return;
-    this.lastSnapshot = input;
     const latest = input.ticks[input.ticks.length - 1];
-    if (latest) this.tickBuffer.push(latest);
+    if (latest) {
+      this.tickBuffer.push(latest);
+      this.rollingDigits.push(latest.digit);
+      if (this.rollingDigits.length > 1_000) this.rollingDigits.shift();
+      this.totalTickCount += 1;
+    }
     if (this.tickBuffer.length >= 25) this.queueObservation(input);
     if (!this.flushTimer) {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
         if (this.sessionId) {
           while (this.tickBuffer.length) {
-            const latest = this.lastSnapshot ?? input;
-            this.queueObservation(latest);
+            this.queueObservation(input);
           }
           void this.flush();
         }
@@ -134,11 +145,65 @@ export class RunResearchRecorder {
   private queueObservation(input: RecorderSnapshot): void {
     if (!this.sessionId || !this.userId || !this.tickBuffer.length) return;
     const ticks = this.tickBuffer.splice(0, 25);
-    const digits = input.windowDigits.slice(-1_000);
+    const digits = this.rollingDigits.slice(-1_000);
     const counts = Array(10).fill(0) as number[];
     for (const digit of digits) if (Number.isInteger(digit) && digit >= 0 && digit <= 9) counts[digit] += 1;
     const even = digits.filter(digit => digit % 2 === 0).length;
     const under = digits.filter(digit => digit <= 4).length;
+    const sizes = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 1_000];
+    const intelligenceWindows: Record<string, Record<string, number>> = {};
+    const momentum: Record<string, Record<string, number>> = {};
+    const ticksSinceSnapshot = Math.max(1, this.totalTickCount - this.lastSnapshotTickCount);
+    for (const size of sizes) {
+      const sample = digits.slice(-size);
+      if (!sample.length) continue;
+      const evenCount = sample.filter(digit => digit % 2 === 0).length;
+      const underCount = sample.filter(digit => digit <= 4).length;
+      const oddCount = sample.length - evenCount;
+      const overCount = sample.length - underCount;
+      const current = {
+        evenPct: evenCount / sample.length * 100,
+        oddPct: oddCount / sample.length * 100,
+        overPct: overCount / sample.length * 100,
+        underPct: underCount / sample.length * 100,
+      };
+      const key = String(size);
+      intelligenceWindows[key] = {
+        sample_size: sample.length,
+        even_count: evenCount,
+        odd_count: oddCount,
+        even_pct: Number(current.evenPct.toFixed(3)),
+        odd_pct: Number(current.oddPct.toFixed(3)),
+        over_4_count: overCount,
+        under_5_count: underCount,
+        over_4_pct: Number(current.overPct.toFixed(3)),
+        under_5_pct: Number(current.underPct.toFixed(3)),
+      };
+      const previous = this.previousWindowStats[key];
+      if (previous) {
+        momentum[key] = {
+          ticks_elapsed: ticksSinceSnapshot,
+          even_change_pp: Number((current.evenPct - previous.evenPct).toFixed(3)),
+          odd_change_pp: Number((current.oddPct - previous.oddPct).toFixed(3)),
+          over_4_change_pp: Number((current.overPct - previous.overPct).toFixed(3)),
+          under_5_change_pp: Number((current.underPct - previous.underPct).toFixed(3)),
+          even_rate_pp_per_tick: Number(((current.evenPct - previous.evenPct) / ticksSinceSnapshot).toFixed(5)),
+          odd_rate_pp_per_tick: Number(((current.oddPct - previous.oddPct) / ticksSinceSnapshot).toFixed(5)),
+          over_4_rate_pp_per_tick: Number(((current.overPct - previous.overPct) / ticksSinceSnapshot).toFixed(5)),
+          under_5_rate_pp_per_tick: Number(((current.underPct - previous.underPct) / ticksSinceSnapshot).toFixed(5)),
+        };
+      }
+      this.previousWindowStats[key] = current;
+    }
+    this.lastSnapshotTickCount = this.totalTickCount;
+    const firstTickAt = ticks.length ? Date.parse(ticks[0].observedAt) : NaN;
+    const lastTickAt = ticks.length ? Date.parse(ticks[ticks.length - 1].observedAt) : NaN;
+    const elapsedSeconds = ticks.length > 1 ? (lastTickAt - firstTickAt) / 1_000 : 0;
+    const tickRate = elapsedSeconds > 0 ? (ticks.length - 1) / elapsedSeconds : null;
+    const lastObservedAt = ticks.length ? Date.parse(ticks[ticks.length - 1].observedAt) : 0;
+    const interTickSeconds = this.previousTickAt && lastObservedAt > this.previousTickAt
+      ? (lastObservedAt - this.previousTickAt) / 1_000 : null;
+    if (lastObservedAt) this.previousTickAt = lastObservedAt;
     this.observationQueue.push({
       user_id: this.userId,
       session_id: this.sessionId,
@@ -150,11 +215,19 @@ export class RunResearchRecorder {
       under_5_count: under,
       over_4_count: digits.length - under,
       extra: {
-        recorder_version: 1,
+        recorder_version: 2,
         tick_batch: ticks,
-        window_snapshot: input.windowSnapshot,
+        total_ticks_seen: this.totalTickCount,
+        intelligence_windows: intelligenceWindows,
+        momentum,
+        tick_rate_per_second: tickRate === null ? null : Number(tickRate.toFixed(4)),
+        latest_inter_tick_seconds: interTickSeconds === null ? null : Number(interTickSeconds.toFixed(4)),
       },
     });
+    if (this.observationQueue.length > 1_000) {
+      this.observationQueue.shift();
+      this.droppedCount += ticks.length;
+    }
     this.scheduleFlush();
   }
 
@@ -248,13 +321,7 @@ export class RunResearchRecorder {
     this.recordEvent("run_" + status, { pending_tick_samples: this.tickBuffer.length });
     this.sessionActive = false;
     while (this.tickBuffer.length) {
-      const finalSnapshot = this.lastSnapshot ?? {
-        marketSymbol: this.marketSymbol,
-        ticks: [],
-        windowDigits: [],
-        windowSnapshot: {},
-      };
-      this.queueObservation(finalSnapshot);
+      this.queueObservation({ marketSymbol: this.marketSymbol, ticks: [], windowDigits: [], windowSnapshot: {} });
     }
     await this.flush();
     const { error } = await this.client.from("trading_sessions").update({
