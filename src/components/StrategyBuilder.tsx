@@ -226,9 +226,12 @@ export default function StrategyBuilder({ client }: Props) {
       ["Proposal queued", "execution_proposal_request_queued"],
       ["Proposal sent", "execution_proposal_request_sent"],
       ["Proposal acknowledged", "execution_proposal_response_received"],
+      ["Proposal request failed", "execution_proposal_request_failed"],
       ["Buy queued", "execution_buy_request_queued"],
       ["Buy sent", "execution_buy_request_sent"],
-      ["Buy acknowledged", "execution_buy_response_received"],
+      ["Buy acknowledged by Deriv", "execution_buy_response_received"],
+      ["Purchase confirmed in TRICKER", "purchase_confirmed"],
+      ["Buy request failed", "execution_buy_request_failed"],
       ["Contract settled", "contract_settled"],
       ["Acknowledged to settled", "ack_to_settle"],
     ] as const;
@@ -456,7 +459,7 @@ export default function StrategyBuilder({ client }: Props) {
       <article><span>Relevant tick batches loaded</span><b>{observations.length.toLocaleString()}</b></article>
       <article><span>Candidate sequences available</span><b>{stats.sequenceReady.toLocaleString()} / {stats.opportunities.toLocaleString()}</b></article>
       <article><span>Eligible missed opportunities</span><b>{stats.missed.toLocaleString()}</b></article>
-      <article><span>Inactive branch / side</span><b>{stats.inactive.toLocaleString()}</b></article>
+      <article><span>Inactive / unknown branch or side</span><b>{stats.inactive.toLocaleString()}</b></article>
       <article><span>Lifecycle operations linked</span><b>{operations.length.toLocaleString()}</b></article>
     </div>
     <p className="strategy-footnote">Research is pooled and de-identified across users. Trigger-2/3/4 candidates can overlap at the same return touch, so their samples are not independent. Wilson bounds are descriptive only; condition groups are exploratory and must be validated on later unseen sessions before any live strategy adjustment. Actual profit/loss is separate from one-next-tick simulated outcomes and grouped by currency. Missing historical lifecycle snapshots are not reconstructed as if they had been recorded.</p>
