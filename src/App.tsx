@@ -214,8 +214,13 @@ function App() {
       return { rank:index+1, digit:item.digit, side:item.side, count_1000:item.count,
         previous_50_pct:before === null ? null : Number(before.toFixed(3)),
         latest_50_pct:now === null ? null : Number(now.toFixed(3)),
-        change_pp:before === null || now === null ? null : Number((now-before).toFixed(3)) };
+        change_pp:before === null || now === null ? null : Number((now-before).toFixed(3)),
+        trend:before === null || now === null ? "COLLECTING" : now > before ? "GAINING" : now < before ? "LOSING" : "STABLE" };
     });
+    const greenBlueSameSide = greenBlue.length === 2 && greenBlue[0].side === greenBlue[1].side;
+    const greenBlueBothGaining = greenBlue.length === 2 && greenBlue.every(item => item.trend === "GAINING");
+    const greenBlueStatus = greenBlueBothGaining && greenBlueSameSide ? "STRONG_SAME_SIDE"
+      : greenBlueBothGaining ? "CONFLICT" : "MIXED";
     return {
       market_symbol: symbol, observed_at: new Date().toISOString(),
       tick_sequence: runTickSequenceRef.current, latest_digit: values.length ? values[values.length-1] : null,
@@ -225,7 +230,7 @@ function App() {
         ? Number((1_000 / lastResearchTickIntervalRef.current).toFixed(4)) : null,
       sample_size: values.length, sample_ready_1000: values.length >= 1_000,
       parity_sequence_last_64: parity(values.slice(-64)), windows,
-      green_blue: { green:greenBlue[0] ?? null, blue:greenBlue[1] ?? null },
+      green_blue: { green:greenBlue[0] ?? null, blue:greenBlue[1] ?? null, status:greenBlueStatus },
       strong_digit_counts_1000: ranked.slice(0,2),
     };
   };
