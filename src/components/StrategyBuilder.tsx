@@ -32,6 +32,14 @@ const moneySummary = (values: Record<string, number>) => Object.entries(values)
 const mergeMoney = (target: Record<string, number>, source: Record<string, number>) => {
   for (const [currency, amount] of Object.entries(source)) target[currency] = (target[currency] ?? 0) + amount;
 };
+const researchErrorMessage = (caught: unknown) => {
+  if (caught instanceof Error) return caught.message;
+  if (caught && typeof caught === "object" && "message" in caught) {
+    return String((caught as { message: unknown }).message);
+  }
+  return typeof caught === "string" && caught ? caught : "Could not load research records.";
+};
+
 const wilsonLower = (wins: number, total: number) => {
   if (!total) return 0;
   const z = 1.96, p = wins / total, z2 = z * z;
@@ -68,7 +76,7 @@ export default function StrategyBuilder({ client, initialError = "" }: Props) {
       setEvents(collected.reverse());
       setLastUpdated(new Date().toISOString());
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not load research records.");
+      setError(researchErrorMessage(caught));
     } finally {
       setLoading(false);
       setRefreshing(false);
