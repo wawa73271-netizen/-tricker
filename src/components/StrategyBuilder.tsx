@@ -30,7 +30,6 @@ export default function StrategyBuilder({ client }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("ALL");
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const requestInFlight = useRef(false);
 
@@ -89,7 +88,7 @@ export default function StrategyBuilder({ client }: Props) {
       (priority[a.event_type] ?? 99) - (priority[b.event_type] ?? 99));
     for (const event of orderedEvents) {
       const p = event.payload ?? {};
-      if (event.event_type === "opportunity_detected" && p.candidate_id) {
+      if (event.event_type === "opportunity_detected" && p.strategy === "EVEN_ODD" && p.candidate_id) {
         const snapshot = p.feature_snapshot ?? {};
         const w20 = snapshot.windows?.["20"] ?? {};
         const w200 = snapshot.windows?.["200"] ?? {};
@@ -147,7 +146,7 @@ export default function StrategyBuilder({ client }: Props) {
     return [...byId.values()].sort((a, b) => b.time.localeCompare(a.time));
   }, [events]);
 
-  const filtered = useMemo(() => candidates.filter(row => filter === "ALL" || row.strategy === filter), [candidates, filter]);
+  const filtered = candidates;
   const stats = useMemo(() => {
     const simulated = candidates.filter(row => row.simulated === "WIN" || row.simulated === "LOSS");
     const actual = candidates.reduce((sum, row) => sum + row.actualSettled, 0);
@@ -201,34 +200,55 @@ export default function StrategyBuilder({ client }: Props) {
     return [...map.values()].sort((a, b) => a.strategy.localeCompare(b.strategy) || a.trigger - b.trigger);
   }, [candidates]);
 
+  const sequencePatterns = useMemo(() => {
+    const groups = new Map<string, { pattern: string; samples: number; wins: number; losses: number }>();
+    for (const event of events) {
+      if (event.event_type !== "opportunity_outcome" || event.payload?.strategy !== "EVEN_ODD") continue;
+      const sequence = typeof event.payload.sequence_at_touch === "string" ? event.payload.sequence_at_touch : "";
+      const pattern = sequence.slice(-6);
+      const outcome = String(event.payload.outcome ?? "");
+      if (pattern.length !== 6 || (outcome !== "WIN" && outcome !== "LOSS")) continue;
+      const group = groups.get(pattern) ?? { pattern, samples: 0, wins: 0, losses: 0 };
+      group.samples += 1;
+      if (outcome === "WIN") group.wins += 1; else group.losses += 1;
+      groups.set(pattern, group);
+    }
+    return [...groups.values()].sort((a,b) => b.samples - a.samples).slice(0,12);
+  }, [events]);
+
   return <section className="strategy-lab">
     <div className="strategy-hero">
-      <div><span className="strategy-eyebrow">TRICKER / RESEARCH WORKSPACE</span><h1>Strategy Builder</h1><p>Discover the market conditions behind good entries — including opportunities the live bot skipped.</p></div>
+      <div><span className="strategy-eyebrow">TRICKER / RESEARCH WORKSPACE</span><h1>Strategy Builder</h1><p>Even/Odd research only · discover the market conditions behind good entries and skipped opportunities.</p></div>
       <button className="strategy-refresh" onClick={() => void load(true)} disabled={loading || refreshing}>{refreshing ? "Refreshing…" : "↻ Refresh data"}</button>
     </div>
     <div className="strategy-data-note"><strong>Shared research</strong><span>Combines de-identified research from all TRICKER users. Actual contracts and simulated outcomes remain separate; P/L is grouped by currency. This tab never changes Bot Builder settings or places trades.</span><small>{error ? "Database error · " + error : lastUpdated ? "Research records loaded · " + new Date(lastUpdated).toLocaleTimeString() : "Loading stored research records…"}</small></div>
     {error && <div className="strategy-error">Research data could not be loaded: {error}</div>}
     <div className="strategy-kpis">
-      <article><span>RETURN-TOUCH OPPORTUNITIES</span><b>{loading ? "—" : stats.opportunities.toLocaleString()}</b><small>All observed 2 / 3 / 4 triggers</small></article>
+      <article><span>RETURN-TOUCH OPPORTUNITIES</span><b>{loading ? "—" : stats.opportunities.toLocaleString()}</b><small>Even/Odd return touches · triggers 2 / 3 / 4</small></article>
       <article><span>SIMULATED OUTCOMES</span><b>{loading ? "—" : stats.simulated.toLocaleString()}</b><small>{pct(stats.simulatedWins, stats.simulated)} next-tick wins</small></article>
       <article><span>ACTUAL CONTRACTS</span><b>{loading ? "—" : stats.actualBuys.toLocaleString()}</b><small>{stats.actualSettled.toLocaleString()} settled · {pct(stats.actualWins, stats.actualSettled)} won</small></article>
-      <article><span>ACTUAL NET P/L</span><b className="muted">{loading ? "—" : moneySummary(stats.actualProfitByCurrency)}</b><small>Matched to observed opportunities</small></article>
+      <article><span>ACTUAL NET P/L</span><b className="muted">{loading ? "—" : moneySummary(stats.actualProfitByCurrency)}</b><small>Even/Odd contracts matched to observed opportunities</small></article>
     </div>
-    <div className="strategy-section-head"><div><span>TRIGGER COMPARISON</span><h2>What happens after 2, 3 or 4 opposite results?</h2></div><small>Each trigger is observed simultaneously</small></div>
+    <div className="strategy-section-head"><div><span>EVEN / ODD · TRIGGER COMPARISON</span><h2>What happens after 2, 3 or 4 opposite results?</h2></div><small>Overlapping trigger samples are not independent</small></div>
     <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Branch</th><th>Trigger</th><th>Opportunities</th><th>Simulated wins</th><th>Simulated losses</th><th>Simulated win rate</th><th>Actual buys</th><th>Actual net P/L</th></tr></thead><tbody>
-      {grouped.map(row => <tr key={row.strategy + row.trigger}><td>{row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under"}</td><td>{row.trigger} opposite</td><td>{row.opportunities}</td><td className="positive">{row.wins}</td><td className="negative">{row.losses}</td><td>{pct(row.wins, row.wins + row.losses)}</td><td>{row.actualBuys}</td><td className="muted">{moneySummary(row.actualProfitByCurrency)}</td></tr>)}
+      {grouped.map(row => <tr key={row.strategy + row.trigger}><td>{"Even / Odd"}</td><td>{row.trigger} opposite</td><td>{row.opportunities}</td><td className="positive">{row.wins}</td><td className="negative">{row.losses}</td><td>{pct(row.wins, row.wins + row.losses)}</td><td>{row.actualBuys}</td><td className="muted">{moneySummary(row.actualProfitByCurrency)}</td></tr>)}
       {!grouped.length && <tr><td colSpan={8} className="strategy-empty">{loading ? "Loading recorded opportunities…" : "No opportunity observations yet. Start a normal Run to begin collecting them."}</td></tr>}
     </tbody></table></div>
-    <div className="strategy-section-head"><div><span>CONDITION DISCOVERY</span><h2>Conditions associated with better outcomes</h2></div><small>Sorted by 95% Wilson lower confidence bound</small></div>
+    <div className="strategy-section-head"><div><span>CONDITION DISCOVERY</span><h2>Conditions associated with better Even/Odd outcomes</h2></div><small>Exploratory ranking · 95% Wilson lower bound</small></div>
     <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Branch</th><th>Trigger</th><th>20-tick momentum</th><th>200-tick context</th><th>Green / Blue</th><th>Samples</th><th>Simulated win rate</th><th>95% lower bound</th><th>Actual settled</th><th>Actual W/L</th><th>Actual net P/L</th></tr></thead><tbody>
       {conditions.slice(0, 15).map(row => <tr key={row.strategy + row.trigger + row.momentum + row.trend + row.greenBlue}><td>{row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under"}</td><td>{row.trigger}</td><td>{row.momentum}</td><td>{row.trend}</td><td>{row.greenBlue}</td><td>{row.total}</td><td>{(row.winRate * 100).toFixed(1)}%</td><td>{(row.lower * 100).toFixed(1)}%</td><td>{row.actualSettled}</td><td>{row.actualWins} / {row.actualLosses}</td><td className="muted">{moneySummary(row.actualProfitByCurrency)}</td></tr>)}
       {!conditions.length && <tr><td colSpan={11} className="strategy-empty">No condition group has 30 completed samples yet. More normal Run observations are needed before ranking conditions.</td></tr>}
     </tbody></table></div>
-    <div className="strategy-section-head"><div><span>OPPORTUNITY AUDIT</span><h2>Actual buys, skipped entries and outcomes</h2></div><label className="strategy-filter">BRANCH<select value={filter} onChange={event => setFilter(event.target.value)}><option value="ALL">All branches</option><option value="EVEN_ODD">Even / Odd</option><option value="OVER_UNDER">Over / Under</option></select></label></div>
+    <div className="strategy-section-head"><div><span>EVEN / ODD OPPORTUNITY AUDIT</span><h2>Actual buys, skipped entries and outcomes</h2></div><small>Over / Under is excluded from this research view</small></div>
     <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Time</th><th>Market</th><th>Branch / side</th><th>Trigger</th><th>Market streak</th><th>1K baseline</th><th>Tick interval</th><th>20T momentum</th><th>20T rate (pp/tick)</th><th>20T acceleration</th><th>Bot decision</th><th>Missed result</th><th>Actual W/L</th><th>Actual P/L</th></tr></thead><tbody>
       {filtered.slice(0, 100).map(row => <tr key={row.id}><td>{new Date(row.time).toLocaleString()}</td><td>{row.market}</td><td>{row.strategy.replace("_", " ")} · {row.direction}</td><td>{row.trigger}</td><td>{row.streak}</td><td>{row.sampleReady ? "READY" : "COLLECTING"}</td><td>{row.tickIntervalMs === null ? "—" : num(row.tickIntervalMs, 0) + " ms"}</td><td>{row.momentum}</td><td>{num(row.momentumRate, 4)}</td><td>{num(row.acceleration, 4)}</td><td title={row.reason} className={row.actualBuys ? "positive" : row.botSignal ? "muted" : "negative"}>{row.actualBuys ? "BOUGHT" : row.liveBranch !== (row.strategy === "EVEN_ODD" ? "Even / Odd" : "Over / Under") ? "NOT ACTIVE BRANCH" : row.botSignal ? "SIGNAL · NO BUY" : "MISSED / SKIPPED"}</td><td className={row.simulated === "WIN" ? "positive" : row.simulated === "LOSS" ? "negative" : "muted"}>{row.simulated}</td><td>{row.actualWins} / {row.actualLosses} ({row.actualSettled} settled)</td><td className="muted">{moneySummary(row.actualProfitByCurrency)}</td></tr>)}
       {!filtered.length && <tr><td colSpan={14} className="strategy-empty">{loading ? "Loading opportunities…" : "No matching opportunities yet."}</td></tr>}
     </tbody></table></div>
-    <p className="strategy-footnote">The simulated result is the first market tick after the return touch, not a Deriv contract fill or guaranteed payout. 2/3/4 trigger samples can overlap when one opposite streak reaches several trigger lengths, so they are not independent samples. Actual P/L only includes confirmed and settled contracts linked to a signal and is displayed separately by currency. Old sessions recorded before the opportunity observer are not retroactively counted. Condition groups are shown only after 30 completed simulated outcomes and ranked by the 95% Wilson lower bound; they remain exploratory, not a proven strategy.</p>
+    <div className="strategy-section-head"><div><span>PARITY SEQUENCE RESEARCH</span><h2>Which six-tick patterns precede wins and losses?</h2></div><small>Pattern at the return-touch tick</small></div>
+    <div className="strategy-table-wrap"><table className="strategy-table"><thead><tr><th>Six-tick parity sequence</th><th>Samples</th><th>Next-tick wins</th><th>Next-tick losses</th><th>Next-tick win rate</th></tr></thead><tbody>
+      {sequencePatterns.map(row => <tr key={row.pattern}><td><strong>{row.pattern}</strong></td><td>{row.samples}</td><td className="positive">{row.wins}</td><td className="negative">{row.losses}</td><td>{pct(row.wins,row.samples)}</td></tr>)}
+      {!sequencePatterns.length && <tr><td colSpan={5} className="strategy-empty">Sequence evidence will appear as new Even/Odd opportunities settle.</td></tr>}
+    </tbody></table></div>
+    <p className="strategy-footnote">This workspace analyzes Even/Odd only. The simulated result is the first market tick after the return touch, not a Deriv contract fill or guaranteed payout. Sequence groups describe observed associations, not causation. 2/3/4 trigger samples can overlap when one opposite streak reaches several trigger lengths, so they are not independent. Actual P/L includes only confirmed and settled contracts linked to an observed signal and is grouped by currency. Historical sessions cannot be retroactively enriched with tick states that were never recorded. Condition groups remain exploratory and require out-of-sample validation before they can support strategy changes.</p>
   </section>;
 }
