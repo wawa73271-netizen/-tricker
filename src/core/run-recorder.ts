@@ -36,6 +36,7 @@ export class RunResearchRecorder {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private flushing = false;
   private closed = false;
+  private closing = false;
   private droppedCount = 0;
 
   constructor(client: SupabaseClient | null, notice: RecorderNotice = () => undefined) {
@@ -129,6 +130,7 @@ export class RunResearchRecorder {
     const latest = input.ticks[input.ticks.length - 1];
     if (latest) {
       this.tickBuffer.push(latest);
+      if (this.tickBuffer.length > 10_000) { this.tickBuffer.shift(); this.droppedCount += 1; }
       this.rollingDigits.push(latest.digit);
       if (this.rollingDigits.length > 1_000) this.rollingDigits.shift();
       this.totalTickCount += 1;
@@ -378,17 +380,26 @@ export class RunResearchRecorder {
       }
     } finally {
       this.flushing = false;
+      if (this.closing && this.observationQueue.length === 0 && this.eventQueue.length === 0) this.closed = true;
     }
   }
 
   async close(): Promise<void> {
     if (this.closed) return;
+    this.closing = true;
     if (this.flushTimer) clearTimeout(this.flushTimer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.flushTimer = null;
     this.retryTimer = null;
     await this.flush();
-    this.closed = true;
+    if (this.observationQueue.length === 0 && this.eventQueue.length === 0 && !this.flushing) {
+      this.closed = true;
+    } else if (!this.retryTimer) {
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        void this.flush();
+      }, 5_000);
+    }
   }
 
   private message(error: unknown): string {
