@@ -26,7 +26,8 @@ export class RunResearchRecorder {
   private tickBuffer: TickSample[] = [];
   private observationQueue: Record<string, unknown>[] = [];
   private eventQueue: Record<string, unknown>[] = [];
-  private tradeWrites = new Map<number, Promise<void>>();
+  private tradeWrites = new Map<number, { sessionId: string; userId: string; write: Promise<void> }>();
+  private sessionActive = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private flushing = false;
@@ -97,6 +98,7 @@ export class RunResearchRecorder {
       return;
     }
     this.sessionId = data.id as string;
+    this.sessionActive = true;
     this.starting = false;
     this.recordEvent("run_started", {
       market_symbol: input.marketSymbol,
@@ -110,7 +112,7 @@ export class RunResearchRecorder {
   }
 
   recordTick(input: RecorderSnapshot): void {
-    if ((!this.sessionId && !this.starting) || this.closed) return;
+    if ((!this.sessionId && !this.starting) || (!this.sessionActive && !this.starting) || this.closed) return;
     this.lastSnapshot = input;
     const latest = input.ticks[input.ticks.length - 1];
     if (latest) this.tickBuffer.push(latest);
@@ -152,7 +154,7 @@ export class RunResearchRecorder {
   }
 
   recordEvent(eventType: string, payload: Record<string, unknown>): void {
-    if (!this.sessionId || !this.userId || this.closed) return;
+    if (!this.sessionId || !this.userId || !this.sessionActive || this.closed) return;
     this.eventQueue.push({
       user_id: this.userId,
       session_id: this.sessionId,
@@ -197,7 +199,7 @@ export class RunResearchRecorder {
     }).catch(error => {
       this.notice("Research trade recording failed · #" + input.contractId + " · " + this.message(error));
     });
-    this.tradeWrites.set(input.contractId, write);
+    this.tradeWrites.set(input.contractId, { sessionId, userId, write });
   }
 
   async recordTradeSettlement(input: {
@@ -209,16 +211,16 @@ export class RunResearchRecorder {
     details?: Record<string, unknown>;
   }): Promise<void> {
     const pending = this.tradeWrites.get(input.contractId);
-    if (pending) await pending;
-    if (!this.client || !this.userId || !this.sessionId || this.closed) return;
+    if (!pending || !this.client || this.closed) return;
+    await pending.write;
     const { error } = await this.client.from("trades").update({
       status: input.status,
       payout: input.payout,
       profit_loss: input.profitLoss,
       settled_at: input.settledAt ?? new Date().toISOString(),
       details: input.details ?? {},
-    }).eq("user_id", this.userId)
-      .eq("session_id", this.sessionId)
+    }).eq("user_id", pending.userId)
+      .eq("session_id", pending.sessionId)
       .eq("deriv_contract_id", String(input.contractId));
     if (error) this.notice("Research settlement recording failed · #" + input.contractId + " · " + error.message);
     this.tradeWrites.delete(input.contractId);
@@ -238,6 +240,7 @@ export class RunResearchRecorder {
     if (this.startingPromise) await this.startingPromise;
     if (!this.sessionId || !this.client || !this.userId) return;
     const sessionId = this.sessionId;
+    this.sessionActive = false;
     this.recordEvent("run_" + status, { pending_tick_samples: this.tickBuffer.length });
     while (this.tickBuffer.length) {
       const finalSnapshot = this.lastSnapshot ?? {
@@ -254,7 +257,7 @@ export class RunResearchRecorder {
       stopped_at: new Date().toISOString(),
     }).eq("id", sessionId).eq("user_id", this.userId);
     if (error) this.notice("Research session could not be closed · " + error.message);
-    if (this.sessionId === sessionId && this.observationQueue.length === 0 && this.eventQueue.length === 0) this.sessionId = null;
+    if (this.sessionId === sessionId && this.observationQueue.length === 0 && this.eventQueue.length === 0 && this.tradeWrites.size === 0) this.sessionId = null;
     this.starting = false;
     this.startingPromise = null;
   }
