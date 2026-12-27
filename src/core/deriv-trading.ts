@@ -181,7 +181,7 @@ export class DerivTradingClient {
       const expectedProfit = estimate.probability * payout - askPrice;
       const conservativeExpectedProfit = estimate.lowerBound95 * payout - askPrice;
       return {
-        operationId, side, proposalId: String(proposal.id), askPrice, payout
+        operationId, side, proposalId: String(proposal.id), askPrice, payout,
         estimatedWinProbability: estimate.probability,
         lowerBound95: estimate.lowerBound95,
         expectedProfit, conservativeExpectedProfit, samples: estimate.samples,
