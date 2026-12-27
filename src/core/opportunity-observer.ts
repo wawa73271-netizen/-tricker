@@ -15,7 +15,7 @@ type PendingCandidate = OpportunityCandidate & {
   firstOutcomeDigit?: number; firstOutcomeQuote?: string; firstOutcomeTickSequence?: number;
 };
 type TickInput = { marketSymbol: string; digit: number; quote: string; observedAt: string; tickSequence: number; values: readonly number[] };
-type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
+type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; opposite_rate_pp_per_tick: number | null; relative_momentum_gap_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
 const SIZES = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000] as const;
 const sideFor = (strategy: ResearchStrategy, digit: number): ResearchDirection =>
   strategy === "EVEN_ODD" ? (digit % 2 === 0 ? "EVEN" : "ODD") : (digit > 4 ? "OVER_4" : "UNDER_5");
