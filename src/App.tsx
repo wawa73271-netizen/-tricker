@@ -140,6 +140,11 @@ function App() {
   const feedWantedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const runTickSequenceRef = useRef(0);
+  const latestQuoteResearchRef = useRef("");
+  const lastResearchTickAtRef = useRef(0);
+  const lastResearchTickIntervalRef = useRef<number | null>(null);
+  const executionResearchRef = useRef(new Map<string, Record<string, unknown>>());
+  const contractResearchTimelineRef = useRef(new Map<string, Array<Record<string, unknown>>>());
   const [lastDigit, setLastDigit] = useState<number | null>(null);
   const [digitCounts, setDigitCounts] = useState<number[]>(Array(10).fill(0));
   const [snapshot, setSnapshot] = useState<ImbalanceSnapshot>(() => new TickWindow().snapshot());
@@ -171,6 +176,59 @@ function App() {
     }
     return runtime;
   };
+  const researchMarketSnapshot = (symbol: string) => {
+    const values = runtimeFor(symbol).window.values.slice(-1_000);
+    const parity = (digits: readonly number[]) => digits.map(value => value % 2 === 0 ? "E" : "O").join("");
+    const windows: Record<string, Record<string, number | null>> = {};
+    for (const size of [5, 10, 20, 50, 100, 200, 1_000]) {
+      const sample = values.slice(-size);
+      const evenCount = sample.filter(value => value % 2 === 0).length;
+      const oddCount = sample.length - evenCount;
+      const evenPct = sample.length ? evenCount / sample.length * 100 : null;
+      const oddPct = sample.length ? oddCount / sample.length * 100 : null;
+      const previous = values.slice(-2 * size, -size);
+      const previousEvenPct = previous.length ? previous.filter(value => value % 2 === 0).length / previous.length * 100 : null;
+      const previousOddPct = previous.length ? 100 - previousEvenPct! : null;
+      const rate = evenPct !== null && previousEvenPct !== null ? (evenPct - previousEvenPct) / size : null;
+      windows[String(size)] = {
+        sample_size: sample.length, even_count: evenCount, odd_count: oddCount,
+        even_pct: evenPct === null ? null : Number(evenPct.toFixed(3)),
+        odd_pct: oddPct === null ? null : Number(oddPct.toFixed(3)),
+        even_change_pp: evenPct === null || previousEvenPct === null ? null : Number((evenPct - previousEvenPct).toFixed(3)),
+        odd_change_pp: oddPct === null || previousOddPct === null ? null : Number((oddPct - previousOddPct).toFixed(3)),
+        even_rate_pp_per_tick: rate === null ? null : Number(rate.toFixed(5)),
+        odd_rate_pp_per_tick: rate === null ? null : Number((-rate).toFixed(5)),
+        relative_momentum_gap_pp_per_tick: rate === null ? null : Number((2 * rate).toFixed(5)),
+      };
+    }
+    const counts = Array(10).fill(0) as number[];
+    values.forEach(value => { if (Number.isInteger(value) && value >= 0 && value <= 9) counts[value] += 1; });
+    const ranked = counts.map((count, digit) => ({ digit, count, side: digit % 2 === 0 ? "EVEN" : "ODD" }))
+      .sort((a,b) => b.count - a.count || a.digit - b.digit);
+    const prior50 = values.slice(-100, -50);
+    const latest50 = values.slice(-50);
+    const greenBlue = ranked.slice(0,2).map((item,index) => {
+      const before = prior50.length ? prior50.filter(value => value === item.digit).length / prior50.length * 100 : null;
+      const now = latest50.length ? latest50.filter(value => value === item.digit).length / latest50.length * 100 : null;
+      return { rank:index+1, digit:item.digit, side:item.side, count_1000:item.count,
+        previous_50_pct:before === null ? null : Number(before.toFixed(3)),
+        latest_50_pct:now === null ? null : Number(now.toFixed(3)),
+        change_pp:before === null || now === null ? null : Number((now-before).toFixed(3)) };
+    });
+    return {
+      market_symbol: symbol, observed_at: new Date().toISOString(),
+      tick_sequence: runTickSequenceRef.current, latest_digit: values.length ? values[values.length-1] : null,
+      latest_quote: latestQuoteResearchRef.current || null,
+      latest_inter_tick_ms: lastResearchTickIntervalRef.current,
+      tick_rate_per_second: lastResearchTickIntervalRef.current && lastResearchTickIntervalRef.current > 0
+        ? Number((1_000 / lastResearchTickIntervalRef.current).toFixed(4)) : null,
+      sample_size: values.length, sample_ready_1000: values.length >= 1_000,
+      parity_sequence_last_64: parity(values.slice(-64)), windows,
+      green_blue: { green:greenBlue[0] ?? null, blue:greenBlue[1] ?? null },
+      strong_digit_counts_1000: ranked.slice(0,2),
+    };
+  };
+
   useEffect(() => {
     const recorder = new RunResearchRecorder(supabase, message => setAccountNotice(message));
     recorderRef.current = recorder;
@@ -190,7 +248,33 @@ function App() {
       onBalance: (value, currency) => { balanceRef.current = value; setAccountBalance({ value, currency }); },
       onExecutionEvent: (eventType, payload, source) => {
         if (source === "AUTO") {
-          recorderRef.current?.recordEvent("execution_" + eventType, { ...payload, source: "normal_run" });
+          const operationId = typeof payload.operation_id === "string" ? payload.operation_id : "";
+          const prior = operationId ? (executionResearchRef.current.get(operationId) ?? {}) : {};
+          const next = { ...prior };
+          if (eventType === "proposal_request_sent") next.proposal_sent_at = payload.sent_at ?? null;
+          if (eventType === "proposal_response_received") {
+            next.proposal_received_at = payload.received_at ?? null;
+            next.proposal_latency_ms = payload.latency_ms ?? null;
+          }
+          if (eventType === "buy_request_sent") next.buy_sent_at = payload.sent_at ?? null;
+          if (eventType === "buy_response_received") {
+            next.buy_acknowledged_at = payload.received_at ?? null;
+            next.buy_latency_ms = payload.latency_ms ?? null;
+          }
+          if (eventType.endsWith("_request_failed")) next.last_request_failure = {
+            request_type: payload.request_type ?? null, failed_at: payload.failed_at ?? null,
+            error: payload.error ?? null,
+          };
+          if (operationId) {
+            executionResearchRef.current.set(operationId, next);
+            if (executionResearchRef.current.size > 5_000) executionResearchRef.current.delete(executionResearchRef.current.keys().next().value as string);
+          }
+          const enriched = {
+            ...payload, source: "normal_run",
+            lifecycle_timing: next,
+            market_snapshot: researchMarketSnapshot(marketRef.current),
+          };
+          recorderRef.current?.recordEvent("execution_" + eventType, enriched);
         }
       },
       onPurchase: ({ contractId, buyPrice, side, contractType, barrier, source, operationId, currency }) => {
@@ -206,7 +290,12 @@ function App() {
             currency: currency ?? null,
             details: { barrier: barrier ?? null, source: "normal_run", execution_mode: executionModeRef.current, operation_id: operationId ?? null },
           });
-          recorderRef.current?.recordEvent("purchase_confirmed", { contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType, barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, source: "normal_run" });
+          recorderRef.current?.recordEvent("purchase_confirmed", {
+            contract_id: contractId, operation_id: operationId ?? null, side, contract_type: contractType,
+            barrier: barrier ?? null, buy_price: buyPrice ?? null, currency: currency ?? null, source: "normal_run",
+            lifecycle_timing: operationId ? executionResearchRef.current.get(operationId) ?? {} : {},
+            market_snapshot: researchMarketSnapshot(marketRef.current),
+          });
         }
         const stakeValue = Number(buyPrice ?? executionSettingsRef.current.stake);
         setTradeStats(previous => ({ ...previous, purchases: previous.purchases + 1, totalStake: previous.totalStake + stakeValue }));
@@ -215,8 +304,24 @@ function App() {
         setAccountNotice("Purchase confirmed · #" + contractId + " · " + contractType + (barrier ? " barrier " + barrier : ""));
       },
       onContract: (contract, operationId) => {
-        if (!contract.is_sold) return;
         const contractId = Number(contract.contract_id);
+        const isManualUpdate = manualContractIdsRef.current.has(contractId);
+        const isSwiUpdate = swiContractIdsRef.current.has(contractId);
+        if (!contract.is_sold) {
+          if (!isManualUpdate && !isSwiUpdate && operationId) {
+            const timeline = contractResearchTimelineRef.current.get(operationId) ?? [];
+            timeline.push({
+              observed_at: new Date().toISOString(),
+              contract_status: contract.status ?? null,
+              tick_count: contract.tick_count ?? null,
+              current_spot: contract.current_spot ?? null,
+              market_snapshot: researchMarketSnapshot(marketRef.current),
+            });
+            if (timeline.length > 100) timeline.shift();
+            contractResearchTimelineRef.current.set(operationId, timeline);
+          }
+          return;
+        }
         if (!Number.isFinite(contractId) || settledContractsRef.current.has(contractId)) return;
         settledContractsRef.current.add(contractId);
         const profit = Number(contract.profit ?? 0);
@@ -234,7 +339,21 @@ function App() {
             profitLoss: Number.isFinite(profit) ? profit : 0,
             details: { contract_id: contractId, operation_id: operationId ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, status: contract.status ?? null, profit, payout, currency: contract.currency ?? null, buy_price: contract.buy_price ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null },
           });
-          recorderRef.current?.recordEvent("contract_settled", { contract_id: contractId, operation_id: operationId ?? null, status: won ? "won" : (profit < 0 ? "lost" : "sold"), deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null, barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout, profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null, exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null });
+          recorderRef.current?.recordEvent("contract_settled", {
+            contract_id: contractId, operation_id: operationId ?? null,
+            status: won ? "won" : (profit < 0 ? "lost" : "sold"),
+            deriv_status: contract.status ?? null, contract_type: contract.contract_type ?? null,
+            barrier: contract.barrier ?? null, buy_price: contract.buy_price ?? null, payout,
+            profit_loss: profit, currency: contract.currency ?? null, entry_spot: contract.entry_spot ?? null,
+            exit_spot: contract.exit_spot ?? null, entry_tick: contract.entry_tick ?? null, exit_tick: contract.exit_tick ?? null,
+            lifecycle_timing: operationId ? executionResearchRef.current.get(operationId) ?? {} : {},
+            market_snapshot: researchMarketSnapshot(marketRef.current),
+            contract_market_timeline: operationId ? contractResearchTimelineRef.current.get(operationId) ?? [] : [],
+          });
+          if (operationId) {
+            executionResearchRef.current.delete(operationId);
+            contractResearchTimelineRef.current.delete(operationId);
+          }
         }
         if (!isManualContract && !isSwiContract) runProfitRef.current += Number.isFinite(profit) ? profit : 0;
         const settings = executionSettingsRef.current;
@@ -1086,6 +1205,12 @@ function App() {
       market,
       (tick) => {
         const digit = extractFinalDigit(tick.quote);
+        const tickObservedAt = Date.now();
+        if (lastResearchTickAtRef.current && tickObservedAt > lastResearchTickAtRef.current) {
+          lastResearchTickIntervalRef.current = tickObservedAt - lastResearchTickAtRef.current;
+        }
+        lastResearchTickAtRef.current = tickObservedAt;
+        latestQuoteResearchRef.current = String(tick.quote);
         setLastQuote(tick.quote);
         setRecentParity(items => [...items, digit % 2 === 0 ? "E" : "O"].slice(-100));
         setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
