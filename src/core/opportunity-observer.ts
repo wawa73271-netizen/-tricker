@@ -9,7 +9,11 @@ export type OpportunityCandidate = {
   observed_at: string;
 };
 export type OpportunityEvent = { eventType: string; payload: Record<string, unknown>; eventAt: string };
-type PendingCandidate = OpportunityCandidate & { quote: string; latest_digit: number; sequenceBeforeTouch: string; sequenceAtTouch: string };
+type PendingCandidate = OpportunityCandidate & {
+  quote: string; latest_digit: number; sequenceBeforeTouch: string; sequenceAtTouch: string;
+  digitsAtTouch: number[]; followupDigits: number[]; firstOutcomeAt?: string;
+  firstOutcomeDigit?: number; firstOutcomeQuote?: string; firstOutcomeTickSequence?: number;
+};
 type TickInput = { marketSymbol: string; digit: number; quote: string; observedAt: string; tickSequence: number; values: readonly number[] };
 type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
 const SIZES = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000] as const;
@@ -41,11 +45,28 @@ export class OpportunityObserver {
     const tickIntervalMs = this.lastTickAt && tickTime > this.lastTickAt ? tickTime - this.lastTickAt : null;
     if (tickTime) this.lastTickAt = tickTime;
 
+    const stillPending: PendingCandidate[] = [];
     for (const pending of this.pending) {
-      const result = isSelected(pending.strategy, pending.direction, digit) ? "WIN" : "LOSS";
+      if (pending.followupDigits.length === 0) {
+        pending.firstOutcomeAt = observedAt;
+        pending.firstOutcomeDigit = digit;
+        pending.firstOutcomeQuote = quote;
+        pending.firstOutcomeTickSequence = tickSequence;
+      }
+      pending.followupDigits.push(digit);
+      if (pending.followupDigits.length < 3) {
+        stillPending.push(pending);
+        continue;
+      }
+      const firstOutcomeDigit = pending.firstOutcomeDigit!;
+      const result = isSelected(pending.strategy, pending.direction, firstOutcomeDigit) ? "WIN" : "LOSS";
+      const sequencePattern6 = paritySequence([
+        ...pending.digitsAtTouch.slice(-3),
+        ...pending.followupDigits.slice(0, 3),
+      ]);
       events.push({
         eventType: "opportunity_outcome",
-        eventAt: observedAt,
+        eventAt: pending.firstOutcomeAt!,
         payload: {
           candidate_id: pending.candidate_id,
           strategy: pending.strategy,
@@ -54,19 +75,23 @@ export class OpportunityObserver {
           outcome_type: "SIMULATED_NEXT_TICK",
           outcome: result,
           candidate_tick_sequence: pending.tick_sequence,
-          outcome_tick_sequence: tickSequence,
-          outcome_digit: digit,
-          outcome_quote: quote,
-          ticks_to_outcome: tickSequence - pending.tick_sequence,
+          outcome_tick_sequence: pending.firstOutcomeTickSequence!,
+          outcome_digit: firstOutcomeDigit,
+          outcome_quote: pending.firstOutcomeQuote,
+          ticks_to_outcome: pending.firstOutcomeTickSequence! - pending.tick_sequence,
           model: "first_market_tick_after_return_touch",
           sequence_before_touch: pending.sequenceBeforeTouch,
           sequence_at_touch: pending.sequenceAtTouch,
-          sequence_after_outcome: paritySequence(values.slice(-64)),
+          sequence_after_outcome: paritySequence([...pending.digitsAtTouch, ...pending.followupDigits]),
+          sequence_pattern_6: sequencePattern6,
+          sequence_followup_3: paritySequence(pending.followupDigits.slice(0, 3)),
+          sequence_completed_at: observedAt,
+          sequence_completion_tick_sequence: tickSequence,
           parity_transition: result === "WIN" ? "SELECTED_SIDE_CONTINUED" : "OPPOSITE_SIDE_CONTINUED",
         },
       });
     }
-    this.pending = [];
+    this.pending = stillPending;
 
     const featureFor = (strategy: ResearchStrategy, direction: ResearchDirection) => {
       const windows: Record<string, WindowFeature> = {};
@@ -158,7 +183,10 @@ export class OpportunityObserver {
         candidates.push(candidate);
         const sequenceBeforeTouch = paritySequence(values.slice(-65, -1));
         const sequenceAtTouch = paritySequence(values.slice(-64));
-        this.pending.push({ ...candidate, quote, latest_digit: digit, sequenceBeforeTouch, sequenceAtTouch });
+        this.pending.push({
+          ...candidate, quote, latest_digit: digit, sequenceBeforeTouch, sequenceAtTouch,
+          digitsAtTouch: values.slice(-6), followupDigits: [],
+        });
         events.push({
           eventType: "opportunity_detected",
           eventAt: observedAt,
