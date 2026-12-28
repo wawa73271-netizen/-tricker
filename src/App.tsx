@@ -1560,12 +1560,15 @@ function App() {
           setAccountNotice("SWI stopped · Loss limit reached. Balance drawdown: " + drawdown.toFixed(2) + ".");
           break;
         }
-        if (completedInitialRuns >= initialRuns && currentBalance >= startingBalance) {
+        const growthTarget = Math.max(0, settings.profitTarget);
+        const targetBalance = startingBalance + growthTarget;
+        if (completedInitialRuns >= initialRuns && currentBalance >= targetBalance) {
           stopSwi(); setAutoRunEnabled(false);
-          setAccountNotice("SWI complete · " + completedInitialRuns + " initial batches finished and starting balance restored.");
+          setAccountNotice("SWI complete · " + completedInitialRuns + " initial batches finished. Account growth target reached: " + currentBalance.toFixed(2) + " (starting balance " + startingBalance.toFixed(2) + " + target " + growthTarget.toFixed(2) + ").");
           break;
         }
-        setAccountNotice("SWI · " + (completedInitialRuns < initialRuns ? "Initial batch " + (completedInitialRuns + 1) + " of " + initialRuns : "Recovery batch") + " · previous batch settled. Sending next batch.");
+        const nextStage = currentBalance < startingBalance ? "Recovery batch" : "Growth batch";
+        setAccountNotice("SWI · " + (completedInitialRuns < initialRuns ? "Initial batch " + (completedInitialRuns + 1) + " of " + initialRuns : nextStage) + " · balance " + currentBalance.toFixed(2) + " / target " + targetBalance.toFixed(2) + " · previous batch settled. Sending next batch.");
       }
     } catch (error) {
       stopSwi(); setAutoRunEnabled(false);
