@@ -143,6 +143,64 @@ export function getParityMomentum(
   };
 }
 
+
+export type ParityMomentumWindow = {
+  size: 20 | 30 | 40 | 50 | 100 | 200;
+  selectedShare: number;
+  oppositeShare: number;
+  selectedChangePp: number;
+  oppositeGaining: boolean;
+};
+
+export type ParityPurchaseMomentumAssessment = {
+  ready: boolean;
+  blocked: boolean;
+  shortOpposing: number;
+  longOpposing: number;
+  windows: ParityMomentumWindow[];
+};
+
+/**
+ * Purchase protection for normal Even/Odd Run. Each window compares its
+ * newest sample with the immediately preceding, equally sized sample.
+ * A block requires opposing parity to be both the majority and gaining in
+ * at least two short windows AND at least two longer context windows.
+ */
+export function assessParityPurchaseMomentum(
+  values: readonly number[],
+  selectedSide: ParitySide,
+): ParityPurchaseMomentumAssessment {
+  const sizes = [20, 30, 40, 50, 100, 200] as const;
+  if (values.length < 1_000) {
+    return { ready: false, blocked: false, shortOpposing: 0, longOpposing: 0, windows: [] };
+  }
+  const oppositeSide: ParitySide = selectedSide === "EVEN" ? "ODD" : "EVEN";
+  const windows = sizes.map(size => {
+    const current = values.slice(-size);
+    const previous = values.slice(-2 * size, -size);
+    const selectedShare = sideShare(current, selectedSide);
+    const oppositeShare = sideShare(current, oppositeSide);
+    const selectedPrevious = sideShare(previous, selectedSide);
+    const selectedChangePp = (selectedShare - selectedPrevious) * 100;
+    return {
+      size,
+      selectedShare,
+      oppositeShare,
+      selectedChangePp,
+      oppositeGaining: oppositeShare > 0.5 && selectedChangePp < 0,
+    };
+  });
+  const shortOpposing = windows.filter(item => item.size <= 40 && item.oppositeGaining).length;
+  const longOpposing = windows.filter(item => item.size >= 50 && item.oppositeGaining).length;
+  return {
+    ready: true,
+    blocked: shortOpposing >= 2 && longOpposing >= 2,
+    shortOpposing,
+    longOpposing,
+    windows,
+  };
+}
+
 /**
  * AUTO may change direction when the opposite candidate is above 50% in both
  * the newest 20 and newest 30 ticks, and the newest-20 share is at least as
