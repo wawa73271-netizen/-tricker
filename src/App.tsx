@@ -83,6 +83,13 @@ function App() {
   const balanceRef = useRef<number | null>(null);
   const lastDigitRef = useRef<number | null>(null);
   const swiContractIdsRef = useRef(new Set<number>());
+  const swiLossControlRef = useRef({
+    state: "NORMAL" as "NORMAL" | "WARNING" | "PAUSED",
+    warningStreak: 0,
+    sustainedPauseStreak: 0,
+    suddenPauseStreak: 0,
+    recoveryStreak: 0,
+  });
   const manualPurchasePendingRef = useRef(false);
   const settledContractsRef = useRef(new Set<number>());
   const manualContractIdsRef = useRef(new Set<number>());
@@ -1414,6 +1421,63 @@ function App() {
     swiGenerationRef.current += 1;
     swiDirectionRef.current = null;
     swiEntryReadyRef.current = false;
+    swiLossControlRef.current = { state: "NORMAL", warningStreak: 0, sustainedPauseStreak: 0, suddenPauseStreak: 0, recoveryStreak: 0 };
+  };
+
+  // SWI-only Even/Odd exposure control. This observes rolling parity windows;
+  // it never changes the configured 2/3/4/AUTO entry trigger or locked direction.
+  const updateSwiLossControl = (runtime: Runtime) => {
+    if (!swiEnabledRef.current || (swiDirectionRef.current !== "EVEN" && swiDirectionRef.current !== "ODD")) return;
+    const selectedEven = swiDirectionRef.current === "EVEN";
+    const values = runtime.window.values;
+    const selectedShare = (size: number): number | null => {
+      const sample = values.slice(-size);
+      if (sample.length < size) return null;
+      const selectedCount = sample.filter(digit => selectedEven ? digit % 2 === 0 : digit % 2 !== 0).length;
+      return selectedCount / size * 100;
+    };
+    const shares = new Map<number, number | null>([5, 10, 15, 20, 30, 40, 50].map(size => [size, selectedShare(size)]));
+    if ([...shares.values()].some(value => value === null)) return;
+    const pct = (size: number) => shares.get(size)! as number;
+    const opposite = (size: number) => 100 - pct(size);
+    const control = swiLossControlRef.current;
+
+    if (control.state === "PAUSED") {
+      const recoveryReady =
+        pct(5) > 50 && pct(10) > 50 && pct(15) > 50 && pct(20) > 50 && pct(30) > 50 &&
+        pct(40) >= 45 && pct(50) >= 45 &&
+        opposite(40) <= 55 && opposite(50) <= 55;
+      control.recoveryStreak = recoveryReady ? control.recoveryStreak + 1 : 0;
+      if (recoveryReady && control.recoveryStreak >= 5) {
+        control.state = "NORMAL";
+        control.warningStreak = 0;
+        control.sustainedPauseStreak = 0;
+        control.suddenPauseStreak = 0;
+        control.recoveryStreak = 0;
+        setAccountNotice("SWI loss control · Recovery confirmed across 5/10/15/20/30/40/50 windows for 5 consecutive tick updates. Resuming new batches in the original locked direction.");
+      }
+      return;
+    }
+
+    const shortOpposition = opposite(10) > 50 && opposite(15) > 50;
+    control.warningStreak = shortOpposition ? control.warningStreak + 1 : 0;
+    const mediumOpposingWindows = [20, 30, 40, 50].filter(size => opposite(size) > 50).length;
+    const sustainedOpposition = mediumOpposingWindows >= 3 && (opposite(40) > 50 || opposite(50) > 50);
+    control.sustainedPauseStreak = sustainedOpposition ? control.sustainedPauseStreak + 1 : 0;
+    const suddenOpposition = opposite(10) >= 60 && opposite(15) >= 60 && (opposite(20) > 50 || opposite(30) > 50);
+    control.suddenPauseStreak = suddenOpposition ? control.suddenPauseStreak + 1 : 0;
+
+    if (control.sustainedPauseStreak >= 3 || control.suddenPauseStreak >= 2) {
+      control.state = "PAUSED";
+      control.recoveryStreak = 0;
+      setAccountNotice("SWI loss control · PAUSED. Opposing pressure confirmed across the rolling parity windows. No new batches or recovery purchases will be sent; already-purchased contracts continue to settle.");
+    } else if (control.warningStreak >= 2 && control.state !== "WARNING") {
+      control.state = "WARNING";
+      setAccountNotice("SWI loss control · WARNING. Both 10- and 15-tick windows show opposing parity above 50%. SWI can continue for now; the 5-tick window is an early warning only.");
+    } else if (!shortOpposition && control.state === "WARNING") {
+      control.state = "NORMAL";
+      setAccountNotice("SWI loss control · NORMAL. The short-window opposing pressure warning has cleared.");
+    }
   };
 
   const resolveSwiDirection = (settings: ExecutionSettings, runtime: Runtime): TradeSide | null => {
@@ -1450,6 +1514,12 @@ function App() {
       const label = side === "OVER_4" ? "Over 4" : side === "UNDER_5" ? "Under 5" : side === "EVEN" ? "Even" : "Odd";
       let completedInitialRuns = 0;
       while (swiEnabledRef.current && generation === swiGenerationRef.current) {
+        // A loss-control pause blocks only the next batch. Any batch already
+        // submitted is allowed to finish and settle before this gate is reached.
+        while (swiEnabledRef.current && generation === swiGenerationRef.current && swiLossControlRef.current.state === "PAUSED") {
+          await new Promise(resolve => window.setTimeout(resolve, 100));
+        }
+        if (!swiEnabledRef.current || generation !== swiGenerationRef.current) break;
         const client = tradingRef.current;
         if (!client || tradingStatusRef.current !== "CONNECTED") throw new Error("Trading session is not connected. No replacement batch was sent.");
         if (!feedHealthyRef.current) { await new Promise(resolve => window.setTimeout(resolve, 250)); continue; }
@@ -1523,6 +1593,7 @@ function App() {
         setRecentThreshold(items => [...items, digit < thresholdDigitRef.current ? "U" : digit === thresholdDigitRef.current ? "E" : "O"].slice(-100));
         setRecentMatch(items => [...items, digit === matchDigitRef.current ? "M" : "D"].slice(-100));
         runtime.window.pushDigit(digit);
+        updateSwiLossControl(runtime);
         const observedAt = new Date().toISOString();
         if (runningRef.current && !swiEnabledRef.current) {
           runTickSequenceRef.current += 1;
@@ -1869,7 +1940,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI supports only Bot Builder Digits · Even/Odd and Over/Under."); } else if (accountBalance === null || !Number.isFinite(accountBalance.value)) { setAccountNotice("SWI cannot start until your Deriv account balance is available."); } else { const runtime = runtimeFor(market); const settings = { ...executionSettingsRef.current }; if (runtime.window.values.length < 1000) { setAccountNotice("SWI is waiting for the complete 1,000-tick market sample before evaluating the entry trigger."); } else { swiDirectionRef.current = resolveSwiDirection(settings, runtime); swiEntryReadyRef.current = false; swiStartingBalanceRef.current = accountBalance.value; balanceRef.current = accountBalance.value; evenOddDirectionLockRef.current = swiDirectionRef.current === "EVEN" || swiDirectionRef.current === "ODD" ? swiDirectionRef.current : null; evenOddStreakRef.current = { side: null, count: 0 }; overUnderDirectionLockRef.current = swiDirectionRef.current === "OVER_4" || swiDirectionRef.current === "UNDER_5" ? swiDirectionRef.current : null; overUnderStreakRef.current = { side: null, count: 0 }; setDisplayDirection(swiDirectionRef.current); setDisplayStreak({ side: null, count: 0 }); pausedRef.current = false; swiGenerationRef.current += 1; const generation = swiGenerationRef.current; swiEnabledRef.current = true; setAutoRunEnabled(true); connectFeed(); void runSwiBatches(generation, runtime, settings); } } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
+    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI supports only Bot Builder Digits · Even/Odd and Over/Under."); } else if (accountBalance === null || !Number.isFinite(accountBalance.value)) { setAccountNotice("SWI cannot start until your Deriv account balance is available."); } else { const runtime = runtimeFor(market); const settings = { ...executionSettingsRef.current }; if (runtime.window.values.length < 1000) { setAccountNotice("SWI is waiting for the complete 1,000-tick market sample before evaluating the entry trigger."); } else { swiDirectionRef.current = resolveSwiDirection(settings, runtime); swiLossControlRef.current = { state: "NORMAL", warningStreak: 0, sustainedPauseStreak: 0, suddenPauseStreak: 0, recoveryStreak: 0 }; swiEntryReadyRef.current = false; swiStartingBalanceRef.current = accountBalance.value; balanceRef.current = accountBalance.value; evenOddDirectionLockRef.current = swiDirectionRef.current === "EVEN" || swiDirectionRef.current === "ODD" ? swiDirectionRef.current : null; evenOddStreakRef.current = { side: null, count: 0 }; overUnderDirectionLockRef.current = swiDirectionRef.current === "OVER_4" || swiDirectionRef.current === "UNDER_5" ? swiDirectionRef.current : null; overUnderStreakRef.current = { side: null, count: 0 }; setDisplayDirection(swiDirectionRef.current); setDisplayStreak({ side: null, count: 0 }); pausedRef.current = false; swiGenerationRef.current += 1; const generation = swiGenerationRef.current; swiEnabledRef.current = true; setAutoRunEnabled(true); connectFeed(); void runSwiBatches(generation, runtime, settings); } } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
     </div>
   );
 }
