@@ -1079,6 +1079,40 @@ function App() {
     unsupportedModeNoticeRef.current = false;
     if (!lockedSide) return;
 
+    // Normal Run only: skip an Even/Odd entry when the opposing parity is
+    // above 50% in BOTH the latest 20-tick and latest 30-tick windows.
+    // Exactly 50% does not trigger this block. SWI remains unchanged.
+    if (!swiEnabledRef.current && (lockedSide === "EVEN" || lockedSide === "ODD")) {
+      const oppositeSide: DigitSide = lockedSide === "EVEN" ? "ODD" : "EVEN";
+      const latest20 = runtime.window.values.slice(-20);
+      const latest30 = runtime.window.values.slice(-30);
+      if (latest20.length === 20 && latest30.length === 30) {
+        const opposite20Pct = latest20.filter(value =>
+          (value % 2 === 0 ? "EVEN" : "ODD") === oppositeSide
+        ).length / 20 * 100;
+        const opposite30Pct = latest30.filter(value =>
+          (value % 2 === 0 ? "EVEN" : "ODD") === oppositeSide
+        ).length / 30 * 100;
+        if (opposite20Pct > 50 && opposite30Pct > 50) {
+          recordDecision({
+            title: "Entry skipped · opposite parity confirmed",
+            detail: "The opposite parity is above 50% in both the latest 20-tick and 30-tick windows. No Even/Odd purchase was sent.",
+            status: "BLOCK",
+            metrics: [
+              "Intended direction: " + lockedSide,
+              "Opposite direction: " + oppositeSide,
+              "Opposite share · 20 ticks: " + opposite20Pct.toFixed(1) + "%",
+              "Opposite share · 30 ticks: " + opposite30Pct.toFixed(1) + "%",
+              "Rule: both windows must be strictly above 50%",
+              "Purchase: not sent",
+            ],
+          });
+          setAccountNotice("Entry skipped · opposite " + oppositeSide + " is above 50% in both 20- and 30-tick windows. No purchase sent.");
+          return;
+        }
+      }
+    }
+
     // Entry-pattern qualification is necessary but not sufficient: every
     // Every monitored window must meet the strategy-specific floor before an automatic purchase:
     // Even/Odd = 40%; Over/Under remains 42%. This also applies to the first SWI batch.
