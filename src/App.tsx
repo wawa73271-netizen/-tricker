@@ -1475,7 +1475,7 @@ function App() {
     } else if ((microOpposition || control.warningStreak >= 2) && control.state !== "WARNING") {
       control.state = "WARNING";
       setAccountNotice(microOpposition
-        ? "SWI loss control · EARLY WARNING. The 5-tick window shows opposing parity " + opposite(5).toFixed(1) + "%. This window cannot pause SWI by itself; the 10/15 and medium windows remain the purchase-pause gates."
+        ? "SWI loss control · " + (opposite(5) >= 60 ? "STRONG EARLY WARNING" : "EARLY WARNING") + ". The 5-tick window shows opposing parity " + opposite(5).toFixed(1) + "%. This window cannot pause SWI by itself; the 10/15 and medium windows remain the purchase-pause gates."
         : "SWI loss control · WARNING. Both 10- and 15-tick windows show opposing parity above 50% for two consecutive updates. SWI can continue for now.");
     } else if (!microOpposition && !shortOpposition && control.state === "WARNING") {
       control.state = "NORMAL";
