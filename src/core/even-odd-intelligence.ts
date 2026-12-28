@@ -163,8 +163,9 @@ export type ParityPurchaseMomentumAssessment = {
 /**
  * Purchase protection for normal Even/Odd Run. Each window compares its
  * newest sample with the immediately preceding, equally sized sample.
- * A block requires opposing parity to be both the majority and gaining in
- * at least two short windows AND at least two longer context windows.
+ * If BOTH the newest 20- and 30-tick windows show the opposing parity above
+ * 50% and gaining, block the purchase immediately. Longer windows remain
+ * diagnostic context and can never override this short-term safety veto.
  */
 export function assessParityPurchaseMomentum(
   values: readonly number[],
@@ -192,9 +193,13 @@ export function assessParityPurchaseMomentum(
   });
   const shortOpposing = windows.filter(item => item.size <= 40 && item.oppositeGaining).length;
   const longOpposing = windows.filter(item => item.size >= 50 && item.oppositeGaining).length;
+  const newest20Opposing = windows.find(item => item.size === 20)?.oppositeGaining === true;
+  const newest30Opposing = windows.find(item => item.size === 30)?.oppositeGaining === true;
   return {
     ready: true,
-    blocked: shortOpposing >= 2 && longOpposing >= 2,
+    // A confirmed 20+30 opposing-momentum signal is an immediate veto.
+    // 40/50/100/200 remain visible diagnostics only; they cannot cancel it.
+    blocked: newest20Opposing && newest30Opposing,
     shortOpposing,
     longOpposing,
     windows,
