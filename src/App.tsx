@@ -1153,7 +1153,7 @@ function App() {
           title: "Entry blocked · momentum windows not ready",
           detail: "The entry pattern qualified, but the 1,000-tick baseline and all six rolling momentum windows must be available before a purchase can be considered.",
           status: "BLOCK",
-          metrics: ["Selected side: " + lockedSide, "Waiting for windows: " + unavailable.map(size => size + " ticks").join(", "), "Minimum required: 42.0% in every window", "Purchase: not sent"],
+          metrics: ["Selected side: " + lockedSide, "Waiting for windows: " + unavailable.map(size => size + " ticks").join(", "), "Minimum required: " + minimumMomentumPercent.toFixed(1) + "% in every window", "Purchase: not sent"],
         });
         setAccountNotice("Entry blocked · waiting for the complete 1,000/200/100/50/40/30/20-tick windows. No purchase sent.");
       } else {
