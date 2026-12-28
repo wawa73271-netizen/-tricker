@@ -5,7 +5,7 @@ import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/im
 import { DerivTickClient, type FeedStatus } from "./core/deriv-feed";
 import { DerivTradingClient, type TradingStatus, type TradeSide, type DigitSide, type OverUnderSide, type DigitComparisonQuote } from "./core/deriv-trading";
 import { evaluateEvenOddEntry, evaluateOverUnderEntry, getOverUnderMomentum, getGreenBlueMomentum, assessEntryMomentumFloor, ENTRY_MOMENTUM_WINDOWS } from "./core/digit-strategies";
-import { getInitialParityLeader, getParityMomentum } from "./core/even-odd-intelligence";
+import { getInitialParityLeader, getParityMomentum, assessParityPurchaseMomentum } from "./core/even-odd-intelligence";
 import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-markets";
 import { RunResearchRecorder } from "./core/run-recorder";
 import { OpportunityObserver, type OpportunityCandidate } from "./core/opportunity-observer";
@@ -794,6 +794,35 @@ function App() {
     };
 
     const selectedEntryCount = settings.entryCount;
+    const ensureParityMomentumAuthorization = (stage: string) => {
+      if (source !== "AUTO") return;
+      const latestValues = runtimeFor(marketRef.current).window.values;
+      const assessment = assessParityPurchaseMomentum(latestValues, side);
+      if (!assessment.ready) {
+        throw new Error("Even/Odd momentum recheck unavailable; waiting for a complete 1,000-tick sample. No purchase sent.");
+      }
+      if (assessment.blocked) {
+        const detail = "Opposing parity is gaining across " + assessment.shortOpposing +
+          " short windows and " + assessment.longOpposing +
+          " longer windows at the final " + stage + " check.";
+        recordDecision({
+          title: "Purchase blocked · momentum changed before buy",
+          detail,
+          status: "BLOCK",
+          metrics: [
+            "Direction: " + side,
+            ...assessment.windows.map(item =>
+              item.size + " ticks · selected " + (item.selectedShare * 100).toFixed(1) +
+              "% · opposite " + (item.oppositeShare * 100).toFixed(1) +
+              "% · selected change " + (item.selectedChangePp >= 0 ? "+" : "") +
+              item.selectedChangePp.toFixed(1) + " pp"
+            ),
+            "Purchase: not sent",
+          ],
+        });
+        throw new Error(detail + " Purchase not sent.");
+      }
+    };
 
     if (mode === "FAST") {
       setAccountNotice("FAST Even/Odd · requesting " + quantity + " independent live quotes concurrently. Each purchase will be sent as soon as its own quote arrives.");
@@ -805,6 +834,7 @@ function App() {
               !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
             throw new Error("Run changed, paused or direction changed; purchase cancelled.");
           }
+          ensureParityMomentumAuthorization("FAST pre-buy");
           await client.buyEvenOddFromQuote(quote, source);
         } catch (error) {
           const message = error instanceof Error ? error.message : "Deriv purchase could not be confirmed.";
@@ -835,6 +865,7 @@ function App() {
           !canContinue() || pausedRef.current || evenOddDirectionLockRef.current !== side) {
         throw new Error("Run changed, paused or direction changed; remaining purchases cancelled.");
       }
+      ensureParityMomentumAuthorization("NORMAL pre-buy");
       return client.buyEvenOddFromQuote(quote, source);
     };
 
@@ -1086,37 +1117,26 @@ function App() {
     unsupportedModeNoticeRef.current = false;
     if (!lockedSide) return;
 
-    // Normal Run only: skip an Even/Odd entry when the opposing parity is
-    // above 50% in BOTH the latest 20-tick and latest 30-tick windows.
-    // Exactly 50% does not trigger this block. SWI remains unchanged.
+    // Normal Run only: block when opposing parity is the majority and
+    // gaining in at least two short windows AND two longer context windows.
+    // SWI and Over/Under retain their existing independent execution paths.
     if (!swiEnabledRef.current && (lockedSide === "EVEN" || lockedSide === "ODD")) {
-      const oppositeSide: DigitSide = lockedSide === "EVEN" ? "ODD" : "EVEN";
-      const latest20 = runtime.window.values.slice(-20);
-      const latest30 = runtime.window.values.slice(-30);
-      if (latest20.length === 20 && latest30.length === 30) {
-        const opposite20Pct = latest20.filter(value =>
-          (value % 2 === 0 ? "EVEN" : "ODD") === oppositeSide
-        ).length / 20 * 100;
-        const opposite30Pct = latest30.filter(value =>
-          (value % 2 === 0 ? "EVEN" : "ODD") === oppositeSide
-        ).length / 30 * 100;
-        if (opposite20Pct > 50 && opposite30Pct > 50) {
-          recordDecision({
-            title: "Entry skipped · opposite parity confirmed",
-            detail: "The opposite parity is above 50% in both the latest 20-tick and 30-tick windows. No Even/Odd purchase was sent.",
-            status: "BLOCK",
-            metrics: [
-              "Intended direction: " + lockedSide,
-              "Opposite direction: " + oppositeSide,
-              "Opposite share · 20 ticks: " + opposite20Pct.toFixed(1) + "%",
-              "Opposite share · 30 ticks: " + opposite30Pct.toFixed(1) + "%",
-              "Rule: both windows must be strictly above 50%",
-              "Purchase: not sent",
-            ],
-          });
-          setAccountNotice("Entry skipped · opposite " + oppositeSide + " is above 50% in both 20- and 30-tick windows. No purchase sent.");
-          return;
-        }
+      const protection = assessParityPurchaseMomentum(runtime.window.values, lockedSide);
+      if (protection.ready && protection.blocked) {
+        const metrics = protection.windows.map(item =>
+          item.size + " ticks · selected " + (item.selectedShare * 100).toFixed(1) +
+          "% · opposite " + (item.oppositeShare * 100).toFixed(1) +
+          "% · selected change " + (item.selectedChangePp >= 0 ? "+" : "") +
+          item.selectedChangePp.toFixed(1) + " pp"
+        );
+        recordDecision({
+          title: "Entry skipped · opposing parity gaining across windows",
+          detail: "The opposing parity is above 50% and gaining in at least two short windows and at least two longer context windows. No Even/Odd purchase was sent.",
+          status: "BLOCK",
+          metrics: ["Intended direction: " + lockedSide, "Opposing direction: " + (lockedSide === "EVEN" ? "ODD" : "EVEN"), ...metrics, "Purchase: not sent"],
+        });
+        setAccountNotice("Entry skipped · opposing parity is gaining across short and longer windows. Waiting for momentum to improve.");
+        return;
       }
     }
 
