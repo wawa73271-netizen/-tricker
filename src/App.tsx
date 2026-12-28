@@ -1436,7 +1436,7 @@ function App() {
       const selectedCount = sample.filter(digit => selectedEven ? digit % 2 === 0 : digit % 2 !== 0).length;
       return selectedCount / size * 100;
     };
-    const shares = new Map<number, number | null>([5, 10, 15, 20, 30, 40, 50].map(size => [size, selectedShare(size)]));
+    const shares = new Map<number, number | null>([5, 10, 15, 20, 30, 40, 50].map(size => [size, selectedShare(size)] as [number, number | null]));
     if ([...shares.values()].some(value => value === null)) return;
     const pct = (size: number) => shares.get(size)! as number;
     const opposite = (size: number) => 100 - pct(size);
@@ -1459,6 +1459,7 @@ function App() {
       return;
     }
 
+    const microOpposition = opposite(5) > 50;
     const shortOpposition = opposite(10) > 50 && opposite(15) > 50;
     control.warningStreak = shortOpposition ? control.warningStreak + 1 : 0;
     const mediumOpposingWindows = [20, 30, 40, 50].filter(size => opposite(size) > 50).length;
@@ -1471,10 +1472,12 @@ function App() {
       control.state = "PAUSED";
       control.recoveryStreak = 0;
       setAccountNotice("SWI loss control · PAUSED. Opposing pressure confirmed across the rolling parity windows. No new batches or recovery purchases will be sent; already-purchased contracts continue to settle.");
-    } else if (control.warningStreak >= 2 && control.state !== "WARNING") {
+    } else if ((microOpposition || control.warningStreak >= 2) && control.state !== "WARNING") {
       control.state = "WARNING";
-      setAccountNotice("SWI loss control · WARNING. Both 10- and 15-tick windows show opposing parity above 50%. SWI can continue for now; the 5-tick window is an early warning only.");
-    } else if (!shortOpposition && control.state === "WARNING") {
+      setAccountNotice(microOpposition
+        ? "SWI loss control · EARLY WARNING. The 5-tick window shows opposing parity " + opposite(5).toFixed(1) + "%. This window cannot pause SWI by itself; the 10/15 and medium windows remain the purchase-pause gates."
+        : "SWI loss control · WARNING. Both 10- and 15-tick windows show opposing parity above 50% for two consecutive updates. SWI can continue for now.");
+    } else if (!microOpposition && !shortOpposition && control.state === "WARNING") {
       control.state = "NORMAL";
       setAccountNotice("SWI loss control · NORMAL. The short-window opposing pressure warning has cleared.");
     }
