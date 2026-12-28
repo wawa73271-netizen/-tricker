@@ -802,9 +802,8 @@ function App() {
         throw new Error("Even/Odd momentum recheck unavailable; waiting for a complete 1,000-tick sample. No purchase sent.");
       }
       if (assessment.blocked) {
-        const detail = "Opposing parity is gaining across " + assessment.shortOpposing +
-          " short windows and " + assessment.longOpposing +
-          " longer windows at the final " + stage + " check.";
+        const detail = "Opposing parity is above 50% and gaining in BOTH the latest 20- and 30-tick windows at the final " + stage +
+          " check. Longer windows cannot override this safety block.";
         recordDecision({
           title: "Purchase blocked · momentum changed before buy",
           detail,
@@ -1117,8 +1116,9 @@ function App() {
     unsupportedModeNoticeRef.current = false;
     if (!lockedSide) return;
 
-    // Normal Run only: block when opposing parity is the majority and
-    // gaining in at least two short windows AND two longer context windows.
+    // Normal Run only: immediately block when BOTH the newest 20- and
+    // 30-tick windows show opposing parity above 50% and gaining.
+    // Longer windows are diagnostic only and cannot override this veto.
     // SWI and Over/Under retain their existing independent execution paths.
     if (!swiEnabledRef.current && (lockedSide === "EVEN" || lockedSide === "ODD")) {
       const protection = assessParityPurchaseMomentum(runtime.window.values, lockedSide);
@@ -1131,7 +1131,7 @@ function App() {
         );
         recordDecision({
           title: "Entry skipped · opposing parity gaining across windows",
-          detail: "The opposing parity is above 50% and gaining in at least two short windows and at least two longer context windows. No Even/Odd purchase was sent.",
+          detail: "The opposing parity is above 50% and gaining in BOTH the latest 20- and 30-tick windows. Longer windows cannot override this safety block. No Even/Odd purchase was sent.",
           status: "BLOCK",
           metrics: ["Intended direction: " + lockedSide, "Opposing direction: " + (lockedSide === "EVEN" ? "ODD" : "EVEN"), ...metrics, "Purchase: not sent"],
         });
