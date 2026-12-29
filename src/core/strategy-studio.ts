@@ -127,9 +127,11 @@ export function backtestStrategy(ticks: readonly HistoricalTick[], definition: S
       if (classifyAt(j) === targetSide) { streakOk = false; break; }
     }
     if (!streakOk) continue;
-    const current = calculateIndicators(prices.slice(0, i + 1), filters[0]?.period ?? 14);
-    const previous = calculateIndicators(prices.slice(0, i), filters[0]?.period ?? 14);
-    const checks = filters.map(filter => compare(indicatorValue(filter.indicator, current), indicatorValue(filter.indicator, previous), filter.operator, filter.value));
+    const checks = filters.map(filter => {
+      const current = calculateIndicators(prices.slice(0, i + 1), filter.period);
+      const previous = calculateIndicators(prices.slice(0, i), filter.period);
+      return compare(indicatorValue(filter.indicator, current), indicatorValue(filter.indicator, previous), filter.operator, filter.value);
+    });
     if (checks.length && (logic === "AND" ? !checks.every(Boolean) : !checks.some(Boolean))) continue;
     const nextSide = entry.contract === "RISE_FALL"
       ? (prices[i + 1] > prices[i] ? "RISE" : prices[i + 1] < prices[i] ? "FALL" : "FLAT")
