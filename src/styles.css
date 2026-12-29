@@ -1421,3 +1421,33 @@ html, body, #root, .app-layout, .workspace-main {
 .trade-sidebar .sidebar-run { min-width: 60px !important; }
 .trade-sidebar .sidebar-auto-run { min-width: 38px !important; }
 .trade-sidebar .execution-setting { min-width: 80px !important; }
+
+
+/* Fully collapsed trading dock: leave only the reopen control visible. */
+.trade-sidebar.is-collapsed {
+  width: 42px !important;
+  height: 42px !important;
+  max-height: 42px !important;
+  min-height: 42px !important;
+  overflow: hidden !important;
+}
+.trade-sidebar.is-collapsed .sidebar-collapse-toggle {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0;
+  flex: 0 0 42px;
+  font-size: 11px;
+}
+.trade-sidebar.is-collapsed .sidebar-collapse-toggle span {
+  display: none;
+}
+@media (max-width: 600px) {
+  .trade-sidebar.is-collapsed {
+    width: 42px !important;
+    height: 42px !important;
+    max-height: 42px !important;
+  }
+}
