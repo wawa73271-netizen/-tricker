@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDigitContractSpec, calculateDigitComparisonExpectedValue } from "./deriv-trading";
+import { getDigitContractSpec, calculateDigitComparisonExpectedValue, PurchaseOutcomeUnknownError } from "./deriv-trading";
 
 describe("Deriv digit contract mapping", () => {
   it.each([
@@ -38,5 +38,16 @@ describe("Matches/Differs expected-value calculation", () => {
   it("rejects invalid probabilities and quotes", () => {
     expect(() => calculateDigitComparisonExpectedValue("MATCHES", 1_001, 1_000, 1, 2)).toThrow();
     expect(() => calculateDigitComparisonExpectedValue("DIFFERS", 100, 1_000, 0, 2)).toThrow();
+  });
+});
+
+
+describe("ambiguous purchase outcomes", () => {
+  it("marks a buy timeout or interrupted acknowledgement as unknown, not rejected", () => {
+    const error = new PurchaseOutcomeUnknownError("buy");
+    expect(error.name).toBe("PurchaseOutcomeUnknownError");
+    expect(error.code).toBe("PURCHASE_OUTCOME_UNKNOWN");
+    expect(error.message).toContain("outcome is unknown");
+    expect(error.message).toContain("before attempting another purchase");
   });
 });

@@ -59,6 +59,14 @@ export function getDigitContractSpec(side: TradeSide, comparisonDigit?: number):
   }
 }
 
+export class PurchaseOutcomeUnknownError extends Error {
+  readonly code = "PURCHASE_OUTCOME_UNKNOWN";
+  constructor(requestType: string) {
+    super("Deriv did not confirm the " + requestType + " request before the connection or response timed out. The purchase outcome is unknown. Check Deriv Transactions/Open Positions before attempting another purchase.");
+    this.name = "PurchaseOutcomeUnknownError";
+  }
+}
+
 type ExecutionTrace = { source: "AUTO" | "MANUAL" | "SWI"; operationId: string; signalId?: string; purchaseIndex?: number; purchaseCount?: number };
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; telemetry?: ExecutionTrace; sentAt?: number; requestType?: string };
 type Message = { req_id?: number; msg_type?: string; error?: { message?: string; code?: string }; proposal?: { id?: string; ask_price?: number; payout?: number; contract_type?: string; barrier?: string | number }; buy?: { contract_id?: number; buy_price?: number; payout?: number }; balance?: { balance?: number; currency?: string }; subscription?: { id?: string | number }; proposal_open_contract?: Record<string, any> };
@@ -74,9 +82,13 @@ export class DerivTradingClient {
   private requestTimes: number[] = [];
   private requestQueueTimer: ReturnType<typeof setTimeout> | null = null;
   private contractSubscriptions = new Map<number, string>();
+  private contractMonitoringRequests = new Set<number>();
+  private contractMonitoringRetryTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  private contractMonitoringRetryAttempts = new Map<number, number>();
   private settledContracts = new Set<number>();
   private expectedContracts = new Map<number, { contractType: string; barrier?: string }>();
   private contractOperationIds = new Map<number, string>();
+  private contractExecutionSources = new Map<number, "AUTO" | "MANUAL" | "SWI">();
   private settlementWaiters = new Map<number, Array<{ resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closedByUser = false;
@@ -121,6 +133,10 @@ export class DerivTradingClient {
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Account signed out or changed");
     this.rejectPendingRequests(new Error("Trading connection closed."));
     this.contractSubscriptions.clear();
+    this.contractMonitoringRetryTimers.forEach(timer => clearTimeout(timer));
+    this.contractMonitoringRetryTimers.clear();
+    this.contractMonitoringRequests.clear();
+    this.contractMonitoringRetryAttempts.clear();
     // Keep the rolling request history across logout/reconnect so a quick
     // re-authentication cannot accidentally reset the local rate budget.
     this.settlementWaiters.forEach(waiters => waiters.forEach(waiter => { clearTimeout(waiter.timer); waiter.reject(new Error("Trading connection closed before contract settlement.")); }));
@@ -207,9 +223,10 @@ export class DerivTradingClient {
     const operationId = quote.operationId ?? crypto.randomUUID();
     const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice }, { source, operationId, signalId: quote.signalId, purchaseIndex: quote.purchaseIndex, purchaseCount: quote.purchaseCount });
     const contractId = Number(bought?.buy?.contract_id);
-    if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the Even/Odd purchase.");
+    if (!Number.isFinite(contractId)) throw new PurchaseOutcomeUnknownError("buy acknowledgement");
     this.expectedContracts.set(contractId, { contractType: spec.contractType });
     this.contractOperationIds.set(contractId, operationId);
+    this.contractExecutionSources.set(contractId, source);
     this.onPurchase({
       contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
       side: quote.side, contractType: spec.contractType, source, operationId, currency: this.account.currency,
@@ -267,9 +284,10 @@ export class DerivTradingClient {
     const operationId = quote.operationId ?? crypto.randomUUID();
     const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice }, { source, operationId });
     const contractId = Number(bought?.buy?.contract_id);
-    if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the selected Matches/Differs purchase.");
+    if (!Number.isFinite(contractId)) throw new PurchaseOutcomeUnknownError("buy acknowledgement");
     this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
     this.contractOperationIds.set(contractId, operationId);
+    this.contractExecutionSources.set(contractId, source);
     this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout, side: quote.side, contractType: spec.contractType, barrier: spec.barrier, source, operationId, currency: this.account.currency });
     this.watchContract(contractId);
     return contractId;
@@ -302,9 +320,10 @@ export class DerivTradingClient {
     const maxPrice = Number(proposal.ask_price ?? stake);
     const bought = await this.request("buy", { buy: proposalId, price: maxPrice }, trace);
     const contractId = Number(bought?.buy?.contract_id);
-    if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the purchase.");
+    if (!Number.isFinite(contractId)) throw new PurchaseOutcomeUnknownError("buy acknowledgement");
     this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
     this.contractOperationIds.set(contractId, operationId);
+    this.contractExecutionSources.set(contractId, source);
     this.onPurchase({
       contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
       side, contractType: spec.contractType, barrier: spec.barrier, source, operationId, currency: account.currency,
@@ -346,7 +365,10 @@ export class DerivTradingClient {
     const contractId = Number(contract.contract_id);
     if (!Number.isFinite(contractId)) return;
     this.settledContracts.add(contractId);
+    this.expectedContracts.delete(contractId);
     this.contractOperationIds.delete(contractId);
+    this.contractExecutionSources.delete(contractId);
+    this.clearContractMonitoringRetry(contractId);
     const waiters = this.settlementWaiters.get(contractId) ?? [];
     this.settlementWaiters.delete(contractId);
     waiters.forEach(waiter => { clearTimeout(waiter.timer); waiter.resolve(); });
@@ -402,6 +424,7 @@ export class DerivTradingClient {
           const subscriptionId = message.subscription?.id;
           if (Number.isFinite(contractId) && subscriptionId !== undefined) {
             this.contractSubscriptions.set(contractId, String(subscriptionId));
+            this.clearContractMonitoringRetry(contractId);
           }
           this.verifyContractDetails(message.proposal_open_contract);
           this.onContract(message.proposal_open_contract, this.contractOperationIds.get(contractId));
@@ -416,6 +439,9 @@ export class DerivTradingClient {
         this.connecting = false;
         this.rejectPendingRequests(new Error("Deriv trading connection closed; pending requests were cancelled before reconnecting."));
         this.contractSubscriptions.clear();
+        this.contractMonitoringRequests.clear();
+        this.contractMonitoringRetryTimers.forEach(timer => clearTimeout(timer));
+        this.contractMonitoringRetryTimers.clear();
         if (this.closedByUser || !this.token || !this.account) return;
         this.status("RECONNECTING", "Restoring your Deriv trading connection.");
         this.reconnectTimer = setTimeout(() => {
@@ -489,7 +515,9 @@ export class DerivTradingClient {
             operation_id: pending.telemetry.operationId, signal_id: pending.telemetry.signalId ?? null, purchase_index: pending.telemetry.purchaseIndex ?? null, purchase_count: pending.telemetry.purchaseCount ?? null, request_id: req_id, sent_at: pending.sentAt ? new Date(pending.sentAt).toISOString() : null,
             failed_at: new Date().toISOString(), error: "Request timed out",
           }, pending.telemetry.source);
-          item.reject(new Error(`Deriv ${item.type} request timed out.`));
+          item.reject(item.type === "buy"
+            ? new PurchaseOutcomeUnknownError("buy")
+            : new Error(`Deriv ${item.type} request timed out.`));
         }, 12_000);
         this.pending.set(req_id, { resolve: item.resolve, reject: item.reject, timer, telemetry: item.telemetry, sentAt, requestType: item.type });
       } catch (error) {
@@ -525,29 +553,68 @@ export class DerivTradingClient {
   private rejectPendingRequests(error: Error): void {
     this.pending.forEach(item => {
       clearTimeout(item.timer);
-      item.reject(error);
+      item.reject(item.requestType === "buy" ? new PurchaseOutcomeUnknownError("buy") : error);
     });
     this.pending.clear();
     this.rejectQueuedRequests(error);
   }
 
+  private clearContractMonitoringRetry(contractId: number): void {
+    const timer = this.contractMonitoringRetryTimers.get(contractId);
+    if (timer) clearTimeout(timer);
+    this.contractMonitoringRetryTimers.delete(contractId);
+    this.contractMonitoringRetryAttempts.delete(contractId);
+  }
+
+  private scheduleContractMonitoringRetry(contractId: number, error: unknown): void {
+    if (this.closedByUser || this.socket?.readyState !== WebSocket.OPEN ||
+        !this.expectedContracts.has(contractId) || this.settledContracts.has(contractId) ||
+        this.contractMonitoringRetryTimers.has(contractId)) return;
+    const attempt = (this.contractMonitoringRetryAttempts.get(contractId) ?? 0) + 1;
+    this.contractMonitoringRetryAttempts.set(contractId, attempt);
+    const delay = Math.min(30_000, 1_000 * (2 ** Math.min(attempt - 1, 5)));
+    const source = this.contractExecutionSources.get(contractId) ?? "AUTO";
+    this.onExecutionEvent("contract_monitoring_retry_scheduled", {
+      contract_id: contractId, retry_attempt: attempt, retry_delay_ms: delay,
+      error: error instanceof Error ? error.message : "Contract monitoring request failed.",
+    }, source);
+    const timer = setTimeout(() => {
+      this.contractMonitoringRetryTimers.delete(contractId);
+      this.watchContract(contractId);
+    }, delay);
+    this.contractMonitoringRetryTimers.set(contractId, timer);
+  }
+
   private watchContract(contractId: number): void {
-    if (!Number.isFinite(contractId) || this.contractSubscriptions.has(contractId)) return;
+    if (!Number.isFinite(contractId) || this.contractSubscriptions.has(contractId) ||
+        this.contractMonitoringRequests.has(contractId) || this.settledContracts.has(contractId)) return;
+    this.contractMonitoringRequests.add(contractId);
     void this.request("proposal_open_contract", {
       proposal_open_contract: 1, contract_id: contractId, subscribe: 1,
     }).then(result => {
       const subscriptionId = result?.subscription?.id;
-      if (subscriptionId !== undefined) this.contractSubscriptions.set(contractId, String(subscriptionId));
+      if (subscriptionId !== undefined) {
+        this.contractSubscriptions.set(contractId, String(subscriptionId));
+        this.clearContractMonitoringRetry(contractId);
+      }
       if (result?.proposal_open_contract) {
         this.verifyContractDetails(result.proposal_open_contract);
         this.onContract(result.proposal_open_contract, this.contractOperationIds.get(contractId));
         this.resolveSettlement(result.proposal_open_contract);
         if (result.proposal_open_contract.is_sold) this.forgetContractSubscription(contractId);
       }
-    }).catch(() => undefined);
+      if (subscriptionId === undefined && !result?.proposal_open_contract?.is_sold) {
+        this.scheduleContractMonitoringRetry(contractId, new Error("Deriv did not return a contract subscription ID."));
+      }
+    }).catch(error => {
+      this.scheduleContractMonitoringRetry(contractId, error);
+    }).finally(() => {
+      this.contractMonitoringRequests.delete(contractId);
+    });
   }
 
   private forgetContractSubscription(contractId: number): void {
+    this.clearContractMonitoringRetry(contractId);
     const subscriptionId = this.contractSubscriptions.get(contractId);
     this.contractSubscriptions.delete(contractId);
     if (subscriptionId === undefined || this.socket?.readyState !== WebSocket.OPEN) return;
