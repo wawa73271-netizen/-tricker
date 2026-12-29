@@ -1487,3 +1487,33 @@ html, body, #root, .app-layout, .workspace-main {
     width: min(250px, calc(100vw - 16px)) !important;
   }
 }
+
+
+/* Full sidebar collapse: hide every control and leave only a small reopen arrow. */
+.trade-sidebar.is-fully-collapsed {
+  width: 34px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  max-height: 38px !important;
+  overflow: visible !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.trade-sidebar.is-fully-collapsed > *:not(.sidebar-full-reopen) { display: none !important; }
+.trade-sidebar .sidebar-collapse-actions { display:flex; align-items:center; gap:6px; width:100%; }
+.trade-sidebar .sidebar-collapse-actions .sidebar-collapse-toggle { flex:1 1 auto; }
+.trade-sidebar .sidebar-full-collapse-toggle {
+  display:grid; place-items:center; flex:0 0 28px; width:28px; height:28px;
+  border:1px solid #d5dce5; border-radius:6px; background:#fff; color:#475569;
+  font-size:20px; line-height:1; cursor:pointer;
+}
+.trade-sidebar .sidebar-full-reopen {
+  display:grid; place-items:center; width:34px; height:38px; padding:0;
+  border:1px solid #344860; border-radius:0 8px 8px 0; background:#17283d;
+  color:#e8f1fb; font-size:26px; line-height:1; cursor:pointer;
+  box-shadow:0 3px 12px #0003;
+}
+@media (max-width:600px) {
+  .trade-sidebar.is-fully-collapsed { width:34px !important; height:38px !important; }
+}
