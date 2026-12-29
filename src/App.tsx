@@ -2033,7 +2033,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
       <h3>Strategy toolbox</h3>
       <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search" aria-label="Search blocks" />
       {visibleSections.map(item=><button key={item} className={section===item?"block-group active":"block-group"} onClick={()=>setSection(item)}>{item}</button>)}
-      {!visibleSections.length && }
+      
     </aside>
     <div className="builder-canvas !grid min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-2">
       <div className="builder-tools"><button type="button" onClick={() => setStudioMode(true)} title="Return to visual designer">▦ Visual designer</button><span>Advanced settings</span><button onClick={()=>{setSaved(false);setWizardStep(-1);setSection("Trade parameters")}} title="Exit guided setup">Exit guide</button><button onClick={quickStrategy} title="Start guided setup">Quick setup</button></div>
@@ -2091,7 +2091,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
           <label>SWI runs <select value={swiRuns} onChange={e=>{setSwiRuns(e.target.value);setSaved(false)}}>{Array.from({length:10},(_,index)=>index+1).map(value=><option key={value} value={value}>{value} {value===1?"initial batch":"initial batches"}</option>)}</select></label>
           
           {digitContract === "Even / Odd" && <label>Allowed negative expected net (% of stake) <input type="number" min="0" max="100" step="0.1" value={negativeEvTolerancePercent} onChange={e=>{setNegativeEvTolerancePercent(e.target.value);setSaved(false)}} /></label>}
-          {digitContract === "Even / Odd" && }
+          
           
           
         </article>
