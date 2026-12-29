@@ -2036,7 +2036,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
       
     </aside>
     <div className="builder-canvas !grid min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-2">
-      <div className="builder-tools"><button type="button" onClick={() => setStudioMode(true)} title="Return to visual designer">▦ Visual designer</button><span>Advanced settings</span><button onClick={()=>{setSaved(false);setWizardStep(-1);setSection("Trade parameters")}} title="Exit guided setup">Exit guide</button><button onClick={quickStrategy} title="Start guided setup">Quick setup</button></div>
+      <div className="builder-tools"><button type="button" onClick={() => setStudioMode(true)} title="Return to visual designer">▦ Visual designer</button><span>Advanced settings</span><button onClick={quickStrategy} title="Start guided setup">Quick setup</button></div>
       <article className="builder-card builder-template-card">
         <h3>Saved strategy templates</h3>
         <div className="builder-template-controls">
