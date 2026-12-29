@@ -1097,18 +1097,26 @@ function App() {
         (digit % 2 === 0 ? "EVEN" : "ODD") === previousDirection;
       if (!decision.shouldBuy && decision.lockedSide && returnedToLockedSide) {
         const momentum = getParityMomentum(runtime.window.values, decision.lockedSide);
-        if (momentum && !momentum.gaining) recordDecision({
-          title: "Return touch skipped · momentum not confirmed",
-          detail: "The opposite streak completed, but " + decision.lockedSide + " was not gaining at the return touch. Waiting for a fresh qualifying pattern.",
-          status: "BLOCK",
-          metrics: [
-            "20 ticks: " + (momentum.window20Share * 100).toFixed(1) + "%",
-            "30 ticks: " + (momentum.window30Share * 100).toFixed(1) + "%",
-            "40 ticks: " + (momentum.window40Share * 100).toFixed(1) + "%",
-            "Newest 20 vs preceding 30: " + (momentum.changePp >= 0 ? "+" : "") + momentum.changePp.toFixed(1) + " pp",
-            "50 ticks: " + (momentum.window50Share * 100).toFixed(1) + "% · context only",
-          ],
-        });
+        if (momentum && !momentum.gaining) {
+          const failedChecks = [
+            ...(momentum.window20Share <= 0.5 ? ["20-tick share is " + (momentum.window20Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
+            ...(momentum.window30Share <= 0.5 ? ["30-tick share is " + (momentum.window30Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
+            ...(momentum.window40Share <= 0.5 ? ["40-tick share is " + (momentum.window40Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
+            ...(momentum.changePp < 0 ? ["newest 20 is " + Math.abs(momentum.changePp).toFixed(1) + " percentage points below the preceding 30"] : []),
+          ];
+          recordDecision({
+            title: "Return touch blocked · " + failedChecks.length + " momentum check" + (failedChecks.length === 1 ? "" : "s") + " failed",
+            detail: decision.lockedSide + " return digit arrived after the opposite streak, but this gate rejected it because: " + failedChecks.join("; ") + ".",
+            status: "BLOCK",
+            metrics: [
+              "20 ticks: " + (momentum.window20Share * 100).toFixed(1) + "% · " + (momentum.window20Share > 0.5 ? "PASS" : "FAIL"),
+              "30 ticks: " + (momentum.window30Share * 100).toFixed(1) + "% · " + (momentum.window30Share > 0.5 ? "PASS" : "FAIL"),
+              "40 ticks: " + (momentum.window40Share * 100).toFixed(1) + "% · " + (momentum.window40Share > 0.5 ? "PASS" : "FAIL"),
+              "Newest 20 vs preceding 30: " + (momentum.changePp >= 0 ? "+" : "") + momentum.changePp.toFixed(1) + " pp · " + (momentum.changePp >= 0 ? "PASS" : "FAIL"),
+              "50 ticks: " + (momentum.window50Share * 100).toFixed(1) + "% · context only, not a gate",
+            ],
+          });
+        }
       }
       if (!decision.shouldBuy || !decision.lockedSide) return;
       lockedSide = decision.lockedSide;
