@@ -5,7 +5,9 @@ import type { DigitSide, OverUnderSide } from "./deriv-trading";
 const emptyEO: StrategyStreak<DigitSide> = { side: null, count: 0 };
 const emptyOU: StrategyStreak<OverUnderSide> = { side: null, count: 0 };
 function gainingEvenValues(): number[] {
-  const preceding20 = [...Array(8).fill(2), ...Array(12).fill(1)];
+  // Keep the 1,000-tick baseline ODD while making the recent 20/30/40
+  // windows favour EVEN and the newest 20 stronger than its preceding 30.
+  const preceding20 = [...Array(10).fill(1), ...Array(10).fill(2)];
   const preceding10 = [...Array(4).fill(2), ...Array(6).fill(1)];
   const newest16 = [...Array(11).fill(2), ...Array(5).fill(1)];
   return [...Array(950).fill(1), ...preceding20, ...preceding10, ...newest16, 1, 1, 1, 2];
@@ -135,7 +137,7 @@ describe("independent digit entry strategies", () => {
   });
 
   it("does not change a manually selected Even/Odd direction", () => {
-    const values = [...Array(950).fill(2), ...Array(12).fill(1), ...Array(18).fill(2), ...Array(14).fill(1), ...Array(6).fill(2)];
+    const values = gainingEvenValues();
     const decision = evaluateEvenOddEntry({
       digit: 1, entryCount: 3, selectedSide: "EVEN", lockedSide: "EVEN",
       streak: { side: "ODD", count: 2 }, ready: true, leader: "ODD", values,
@@ -419,8 +421,10 @@ describe("strategy-specific selected-side momentum floors", () => {
 
   it("blocks when an Even/Odd monitored window falls below 40 percent", () => {
     const values = exactFloorSample();
-    values[values.length - 1] = 1;
-    values[values.length - 2] = 1;
+    // The final chunk ends with five odd digits; lower the newest-20
+    // selected share by changing two of its final EVEN digits.
+    values[values.length - 7] = 1;
+    values[values.length - 8] = 1;
     const result = assessEntryMomentumFloor(values, "EVEN");
     expect(result.ready).toBe(true);
     expect(result.failures.some(item => item.window === 20 && item.percent < 40)).toBe(true);
@@ -447,7 +451,8 @@ describe("strategy-specific selected-side momentum floors", () => {
     const values = Array(200).fill(2);
     expect(assessEntryMomentumFloor(values, "EVEN").failures).toEqual([]);
     const over = assessEntryMomentumFloor(values, "OVER_4");
-    expect(over.failures).toHaveLength(7);
+    expect(over.failures).toHaveLength(6);
+    expect(over.unavailableWindows).toEqual([1_000]);
   });
 });
 
