@@ -1451,3 +1451,39 @@ html, body, #root, .app-layout, .workspace-main {
     max-height: 42px !important;
   }
 }
+
+
+/* Sidebar collapse keeps Run, SWI, FAST and live status visible. */
+.trade-sidebar.is-collapsed {
+  width: 250px !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+}
+.trade-sidebar.is-collapsed .sidebar-controls {
+  display: flex !important;
+  border-bottom: 0;
+}
+.trade-sidebar.is-collapsed .sidebar-collapse-toggle {
+  display: flex !important;
+  width: 100%;
+  height: 28px;
+  min-height: 28px;
+  flex: 0 0 28px;
+  border-top: 1px solid #e5e9ed;
+  border-bottom: 1px solid #e5e9ed;
+}
+.trade-sidebar.is-collapsed .sidebar-collapse-toggle span {
+  display: none;
+}
+.trade-sidebar.is-collapsed .sidebar-tabs,
+.trade-sidebar.is-collapsed .sidebar-summary,
+.trade-sidebar.is-collapsed .sidebar-tab-content,
+.trade-sidebar.is-collapsed .sidebar-bottom {
+  display: none !important;
+}
+@media (max-width: 600px) {
+  .trade-sidebar.is-collapsed {
+    width: min(250px, calc(100vw - 16px)) !important;
+  }
+}
