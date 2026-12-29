@@ -2,7 +2,7 @@ import { extractFinalDigit } from "./imbalance";
 import type { HistoricalTick } from "./replay";
 
 export type ContractKind = "EVEN_ODD" | "OVER_UNDER" | "MATCHES_DIFFERS" | "RISE_FALL";
-export type IndicatorKind = "SMA" | "EMA" | "RSI" | "BOLLINGER" | "MACD" | "TICK_MOMENTUM";
+export type IndicatorKind = "SMA" | "EMA" | "RSI" | "BOLLINGER" | "BOLLINGER_UPPER" | "BOLLINGER_LOWER" | "MACD" | "TICK_MOMENTUM";
 export type MoneyPlan = "FIXED" | "MARTINGALE" | "DALEMBERT" | "REVERSE_MARTINGALE" | "1326" | "OSCAR";
 export type CompareOp = "GT" | "LT" | "CROSSES_UP" | "CROSSES_DOWN";
 export type StrategyBlock =
@@ -68,7 +68,7 @@ function indicatorValue(kind: IndicatorKind, snapshot: IndicatorSnapshot): numbe
     case "SMA": return snapshot.sma;
     case "EMA": return snapshot.ema;
     case "RSI": return snapshot.rsi;
-    case "BOLLINGER": return snapshot.bollingerUpper;
+    case "BOLLINGER":\n    case "BOLLINGER_UPPER": return snapshot.bollingerUpper;\n    case "BOLLINGER_LOWER": return snapshot.bollingerLower;
     case "MACD": return snapshot.macd;
     case "TICK_MOMENTUM": return snapshot.momentum;
   }
