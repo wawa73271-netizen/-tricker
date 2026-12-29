@@ -2120,9 +2120,7 @@ type SidebarProps = {
 function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,autoRunEnabled,onAutoRunToggle,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const active = running;
-  return <aside className={`trade-sidebar fixed left-3 top-24 z-[1102] flex ${collapsed ? "h-auto w-[42px]" : "h-[min(72dvh,680px)] w-[250px]"} min-h-0 min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-hidden${collapsed ? " is-collapsed" : ""}`}>
-    <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "<<<" : ">>>"}{!collapsed && <span>Collapse</span>}</button>
-    {!collapsed && <>
+  return <aside className={`trade-sidebar fixed left-3 top-24 z-[1102] flex h-[min(72dvh,680px)] w-[250px] min-h-0 min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-hidden${collapsed ? " is-collapsed" : ""}`}>
       <div className="sidebar-controls">
         <div className="sidebar-control-row">
           <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
@@ -2134,6 +2132,8 @@ function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequ
           <div className={"sidebar-status-track" + ((active || autoRunEnabled || pendingPurchaseRequests > 0 || tradeRecords.some(record => record.status === "OPEN")) ? " is-active" : "")}><i /></div>
         </div>
       </div>
+      <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "<<<" : ">>>"}{!collapsed && <span>Collapse</span>}</button>
+      {!collapsed && <>
       <div className="sidebar-tabs">
         <button className={tab==="summary"?"selected":""} onClick={()=>setTab("summary")}>Summary</button>
         <button className={tab==="transactions"?"selected":""} onClick={()=>setTab("transactions")}>Transactions</button>
@@ -2159,6 +2159,6 @@ function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequ
         <button className="sidebar-reset" onClick={onReset}>Reset</button>
         {feedStatus && <small>{feedStatus.replace("_"," ")}</small>}
       </div>
-    </>}
+      </>}
   </aside>;
 }
