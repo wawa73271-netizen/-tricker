@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useRunController } from "./hooks/use-run-controller";
+import { useMarketFeedController } from "./hooks/use-market-feed-controller";
 import AuthControl from "./components/AuthControl";
 import LiveIntelligence, { type DecisionEvent } from "./components/LiveIntelligence";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
@@ -173,7 +174,7 @@ function App() {
       recorderRef.current?.recordEvent("decision", { title: item.title, detail: item.detail, status: item.status, metrics: item.metrics, ...(currentOpportunityCandidatesRef.current.length ? { candidate_ids: currentOpportunityCandidatesRef.current.map(candidate => candidate.candidate_id) } : {}) });
     }
   };
-  const clientRef = useRef<DerivTickClient | null>(null);
+  const { clientRef, ownClient, disconnectFeed } = useMarketFeedController();
   const runtimesRef = useRef(new Map<string, Runtime>());
 
   const runtimeFor = (symbol: string) => {
@@ -597,8 +598,6 @@ function App() {
       feedWantedRef.current = false;
       if (feedStatusTimerRef.current) clearTimeout(feedStatusTimerRef.current);
       feedStatusTimerRef.current = null;
-      clientRef.current?.disconnect();
-      clientRef.current = null;
     };
   }, []);
 
@@ -635,11 +634,6 @@ function App() {
     const runtime = createRuntime(next); runtimesRef.current.set(market, runtime);
     setTickCount(0); setLastDigit(null); setLastQuote("—"); setRecentParity([]); setRecentThreshold([]); setRecentMatch([]); showRuntime(runtime);
   };
-  const disconnectFeed = () => {
-    clientRef.current?.disconnect();
-    clientRef.current = null;
-  };
-
   const dispatchDigitComparisonPurchases = async (
     selection: DigitComparisonQuote,
     settings: ExecutionSettings,
@@ -1755,7 +1749,7 @@ function App() {
         showRuntime(runtime);
       },
     );
-    clientRef.current = client;
+    ownClient(client);
     client.connect();
   };
   const startRun = () => {
