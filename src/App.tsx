@@ -1597,9 +1597,6 @@ function App() {
   const connectFeed = () => {
     feedWantedRef.current = true;
     if (!market) return;
-    const existing = clientRef.current;
-    if (existing?.isActiveFor(market)) return;
-    disconnectFeed();
     const runtime = runtimeFor(market);
     showRuntime(runtime);
     const client = new DerivTickClient(
@@ -1753,8 +1750,8 @@ function App() {
         showRuntime(runtime);
       },
     );
-    ownClient(client);
-    client.connect();
+    const activeClient = ownClient(client);
+    activeClient.connect();
   };
   const startRun = () => {
     if (!market) {
