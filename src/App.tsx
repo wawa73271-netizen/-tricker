@@ -2015,7 +2015,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
     setSelectedTemplate(name); setTemplateName("");
   };
   const nextWizardStep = () => {
-    const next = Math.min(3,wizardStep + 1);
+    const next = wizardStep === 3 ? 0 : Math.min(3,wizardStep + 1);
     setWizardStep(next);
     setSection(next === 0 ? "Trade parameters" : next === 1 ? "Purchase conditions" : next === 2 ? "Trade parameters" : "Review strategy");
   };
@@ -2033,7 +2033,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
       {!visibleSections.length && <p className="builder-help">No matching section.</p>}
     </aside>
     <div className="builder-canvas !grid min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-2">
-      <div className="builder-tools"><span>Strategy workspace</span><button onClick={()=>{setSaved(false);setWizardStep(-1)}} title="Exit guided setup">Exit guide</button><button onClick={quickStrategy} title="Start guided setup">Quick setup</button><span className="builder-tool-hint">Configure, preview and save reusable strategies</span></div>
+      <div className="builder-tools"><span>Strategy workspace</span><button onClick={()=>{setSaved(false);setWizardStep(-1);setSection("Trade parameters")}} title="Exit guided setup">Exit guide</button><button onClick={quickStrategy} title="Start guided setup">Quick setup</button><span className="builder-tool-hint">Configure, preview and save reusable strategies</span></div>
       <article className="builder-card builder-template-card">
         <h3>Saved strategy templates</h3>
         <div className="builder-template-controls">
