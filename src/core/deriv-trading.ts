@@ -288,7 +288,6 @@ export class DerivTradingClient {
     this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
     this.contractOperationIds.set(contractId, operationId);
     this.contractExecutionSources.set(contractId, source);
-    this.contractExecutionSources.set(contractId, source);
     this.onPurchase({ contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout, side: quote.side, contractType: spec.contractType, barrier: spec.barrier, source, operationId, currency: this.account.currency });
     this.watchContract(contractId);
     return contractId;
@@ -324,6 +323,7 @@ export class DerivTradingClient {
     if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the purchase.");
     this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
     this.contractOperationIds.set(contractId, operationId);
+    this.contractExecutionSources.set(contractId, source);
     this.onPurchase({
       contractId, buyPrice: bought.buy.buy_price, payout: bought.buy.payout,
       side, contractType: spec.contractType, barrier: spec.barrier, source, operationId, currency: account.currency,
