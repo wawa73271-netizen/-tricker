@@ -84,11 +84,11 @@ function compare(value: number | null, previous: number | null, operator: Compar
 export type BacktestTrade = { index: number; epoch: number; side: string; outcome: "WIN" | "LOSS"; stakeUnits: number; netUnits: number; digit: number };
 export type BacktestResult = { ticks: number; warmup: number; signals: number; wins: number; losses: number; winRate: number; netUnits: number; maxDrawdownUnits: number; trades: BacktestTrade[]; note: string };
 
-function nextStake(plan: MoneyPlan, base: number, previous: number, lossStreak: number, winStreak: number, step: number, multiplier: number): number {
+function nextStake(plan: MoneyPlan, base: number, previous: number, lossStreak: number, winStreak: number, step: number, multiplier: number, maxSteps: number): number {
   switch (plan) {
-    case "MARTINGALE": return lossStreak > 0 ? Math.min(base * multiplier ** lossStreak, base * multiplier ** 5) : base;
+    case "MARTINGALE": return lossStreak > 0 ? Math.min(base * multiplier ** lossStreak, base * multiplier ** maxSteps) : base;
     case "DALEMBERT": return base * Math.max(1, 1 + lossStreak - winStreak);
-    case "REVERSE_MARTINGALE": return base * Math.min(multiplier ** winStreak, multiplier ** 5);
+    case "REVERSE_MARTINGALE": return base * Math.min(multiplier ** winStreak, multiplier ** maxSteps);
     case "1326": return base * [1, 3, 2, 6][Math.min(step, 3)];
     case "OSCAR": return Math.min(previous + base, base * 5);
     default: return base;
@@ -111,24 +111,31 @@ export function backtestStrategy(ticks: readonly HistoricalTick[], definition: S
   const trades: BacktestTrade[] = [];
   let lossStreak = 0, winStreak = 0, step = 0, previousStake = baseStake;
   let equity = 0, peak = 0, maxDrawdown = 0;
-  for (let i = Math.max(26, entry.streak); i < ticks.length - 1; i++) {
-    const targetSide = entry.side === "AUTO"
-      ? (entry.contract === "EVEN_ODD" ? parity(digits[i]) : entry.contract === "OVER_UNDER" ? overUnder(digits[i]) : "")
-      : entry.side;
-    const isTarget = (digit: number) => entry.contract === "EVEN_ODD" ? parity(digit) === targetSide
-      : entry.contract === "OVER_UNDER" ? overUnder(digit) === targetSide
-      : entry.contract === "MATCHES_DIFFERS" ? (targetSide === "MATCHES" ? digit === entry.digit : digit !== entry.digit)
-      : (targetSide === "RISE" ? prices[i] > prices[i - 1] : prices[i] < prices[i - 1]);
-    if (!isTarget(digits[i])) continue;
+  const classifyAt = (index: number): string => {
+    if (entry.contract === "EVEN_ODD") return parity(digits[index]);
+    if (entry.contract === "OVER_UNDER") return overUnder(digits[index]);
+    if (entry.contract === "MATCHES_DIFFERS") return digits[index] === entry.digit ? "MATCHES" : "DIFFERS";
+    if (index === 0) return "FLAT";
+    return prices[index] > prices[index - 1] ? "RISE" : prices[index] < prices[index - 1] ? "FALL" : "FLAT";
+  };
+  for (let i = Math.max(26, entry.streak, 1); i < ticks.length - 1; i++) {
+    const currentSide = classifyAt(i);
+    const targetSide = entry.side === "AUTO" ? currentSide : entry.side;
+    if (currentSide !== targetSide) continue;
     let streakOk = true;
-    for (let j = i - entry.streak; j < i; j++) if (isTarget(digits[j])) { streakOk = false; break; }
+    for (let j = i - entry.streak; j < i; j++) {
+      if (classifyAt(j) === targetSide) { streakOk = false; break; }
+    }
     if (!streakOk) continue;
     const current = calculateIndicators(prices.slice(0, i + 1), filters[0]?.period ?? 14);
     const previous = calculateIndicators(prices.slice(0, i), filters[0]?.period ?? 14);
     const checks = filters.map(filter => compare(indicatorValue(filter.indicator, current), indicatorValue(filter.indicator, previous), filter.operator, filter.value));
     if (checks.length && (logic === "AND" ? !checks.every(Boolean) : !checks.some(Boolean))) continue;
-    const won = isTarget(digits[i + 1]);
-    const stake = nextStake(risk?.plan ?? "FIXED", baseStake, previousStake, lossStreak, winStreak, step, risk?.multiplier ?? 2);
+    const nextSide = entry.contract === "RISE_FALL"
+      ? (prices[i + 1] > prices[i] ? "RISE" : prices[i + 1] < prices[i] ? "FALL" : "FLAT")
+      : classifyAt(i + 1);
+    const won = nextSide === targetSide;
+    const stake = nextStake(risk?.plan ?? "FIXED", baseStake, previousStake, lossStreak, winStreak, step, risk?.multiplier ?? 2, risk?.maxSteps ?? 5);
     const netUnits = won ? stake : -stake;
     trades.push({ index: i + 1, epoch: ticks[i].epoch, side: String(targetSide), outcome: won ? "WIN" : "LOSS", stakeUnits: stake, netUnits, digit: digits[i + 1] });
     equity += netUnits; peak = Math.max(peak, equity); maxDrawdown = Math.max(maxDrawdown, peak - equity);
