@@ -7,7 +7,7 @@ const emptyOU: StrategyStreak<OverUnderSide> = { side: null, count: 0 };
 function gainingEvenValues(): number[] {
   // Keep the 1,000-tick baseline ODD while making the recent 20/30/40
   // windows favour EVEN and the newest 20 stronger than its preceding 30.
-  const preceding20 = [...Array(10).fill(1), ...Array(10).fill(2)];
+  const preceding20 = [...Array(10).fill(1), ...Array(8).fill(2), ...Array(2).fill(1)];
   const preceding10 = [...Array(4).fill(2), ...Array(6).fill(1)];
   const newest16 = [...Array(11).fill(2), ...Array(5).fill(1)];
   return [...Array(950).fill(1), ...preceding20, ...preceding10, ...newest16, 1, 1, 1, 2];
