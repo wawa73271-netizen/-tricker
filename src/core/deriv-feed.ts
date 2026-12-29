@@ -51,7 +51,9 @@ export class DerivTickClient {
     private onHistory: HistoryHandler,
   ) {}
 
-  symbolForOwnership(): string { return this.symbol; }\n\n  isActiveFor(symbol: string): boolean {
+  symbolForOwnership(): string { return this.symbol; }
+
+  isActiveFor(symbol: string): boolean {
     return !this.stopped && this.symbol === symbol && (
       !!this.reconnectTimer ||
       (!!this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING))
