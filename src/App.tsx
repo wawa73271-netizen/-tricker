@@ -2120,7 +2120,7 @@ type SidebarProps = {
 function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,autoRunEnabled,onAutoRunToggle,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const active = running;
-  return <aside className={`trade-sidebar fixed left-3 top-3 z-50 flex ${collapsed ? "h-[42px] w-[62px]" : "h-[calc(100dvh-24px)] w-[270px] xl:w-[330px]"} min-h-0 min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-x-hidden overflow-y-auto overscroll-contain${collapsed ? " is-collapsed" : ""}`}>
+  return <aside className={`trade-sidebar fixed left-3 top-24 z-[1102] flex ${collapsed ? "h-auto w-[224px]" : "h-[min(72dvh,680px)] w-[250px]"} min-h-0 min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-x-hidden overflow-y-auto overscroll-contain${collapsed ? " is-collapsed" : ""}`}>
     <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "‹" : "›"}<span>{collapsed ? "Expand" : "Collapse"}</span></button>
     <div className="sidebar-controls">
       <div className="sidebar-control-row">
