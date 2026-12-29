@@ -2123,9 +2123,15 @@ function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequ
   return <aside className={`trade-sidebar fixed left-3 top-3 z-50 flex ${collapsed ? "h-[42px] w-[62px]" : "h-[calc(100dvh-24px)] w-[270px] xl:w-[330px]"} min-h-0 min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-x-hidden overflow-y-auto overscroll-contain${collapsed ? " is-collapsed" : ""}`}>
     <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "‹" : "›"}<span>{collapsed ? "Expand" : "Collapse"}</span></button>
     <div className="sidebar-controls">
-      <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
-      <button type="button" role="switch" aria-checked={autoRunEnabled} className={"sidebar-auto-run" + (autoRunEnabled ? " is-on" : "")} onClick={onAutoRunToggle}><span>SWI</span><i aria-hidden="true"><b /></i></button>
-      <button className="execution-setting" onClick={()=>onExecutionModeChange(executionMode==="FAST"?"NORMAL":"FAST")} aria-label="Change execution speed"><small>Execution</small><b>{executionMode}</b><span className={"execution-switch "+(executionMode==="FAST"?"is-fast":"")}><i/></span></button>
+      <div className="sidebar-control-row">
+        <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
+        <button type="button" role="switch" aria-checked={autoRunEnabled} className={"sidebar-auto-run" + (autoRunEnabled ? " is-on" : "")} onClick={onAutoRunToggle}><span>SWI</span><i aria-hidden="true"><b /></i></button>
+        <button className="execution-setting" onClick={()=>onExecutionModeChange(executionMode==="FAST"?"NORMAL":"FAST")} aria-label="Change execution speed"><small>Execution</small><b>{executionMode}</b><span className={"execution-switch "+(executionMode==="FAST"?"is-fast":"")}><i/></span></button>
+      </div>
+      <div className="sidebar-floating-status" role="status" aria-live="polite">
+        <span>{pendingPurchaseRequests > 0 ? "Submitting purchases" : tradeRecords.some(record => record.status === "OPEN") ? "Monitoring contracts" : paused ? "Purchases paused" : autoRunEnabled ? "SWI is active" : active ? "Run is active" : "Bot is not running"}</span>
+        <div className={"sidebar-status-track" + ((active || autoRunEnabled || pendingPurchaseRequests > 0 || tradeRecords.some(record => record.status === "OPEN")) ? " is-active" : "")}><i /></div>
+      </div>
     </div>
     <div className="sidebar-tabs">
       <button className={tab==="summary"?"selected":""} onClick={()=>setTab("summary")}>Summary</button>
