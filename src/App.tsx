@@ -664,7 +664,10 @@ function App() {
       ensureFeedHealthy();
       if (index === 0) {
         try { return await client.buyDigitComparisonFromQuote(selection); }
-        catch { return buyFreshPositiveQuote(); }
+        catch (error) {
+          if (error instanceof Error && error.name === "PurchaseOutcomeUnknownError") throw error;
+          return buyFreshPositiveQuote();
+        }
       }
       return buyFreshPositiveQuote();
     };
