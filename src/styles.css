@@ -34,7 +34,15 @@ body {
 
 /* Compact trading sidebar */
 .trade-sidebar{background:#fff;color:#252a30;border:1px solid #d9dde2;border-radius:3px;box-shadow:0 2px 12px #00000012;font-family:'DM Sans',sans-serif}
-.sidebar-controls{display:flex;align-items:center;gap:12px;padding:8px;border-bottom:1px solid #e6e8eb}
+.sidebar-controls{display:flex;flex-direction:column;gap:7px;padding:8px;border-bottom:1px solid #e6e8eb}
+.sidebar-control-row{display:flex;align-items:center;gap:12px;width:100%}
+.sidebar-floating-status{display:flex;align-items:center;gap:10px;min-width:0;color:#59636d;font:11px 'DM Sans',sans-serif}
+.sidebar-floating-status>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-status-track{height:3px;flex:1;min-width:34px;overflow:hidden;border-radius:4px;background:#e5e9ed}
+.sidebar-status-track i{display:block;width:0;height:100%;background:#4db5b2}
+.sidebar-status-track.is-active i{width:35%;animation:tricker-status-progress 1.4s ease-in-out infinite alternate}
+@keyframes tricker-status-progress{from{transform:translateX(-10%)}to{transform:translateX(190%)}}
+
 .sidebar-run{height:40px;min-width:80px;border:0;border-radius:2px;background:#4db5b2;color:#fff;font-weight:700;font-size:14px;cursor:pointer}
 .sidebar-run span{margin-right:5px}
 .execution-setting{height:40px;flex:1;display:grid;grid-template-columns:1fr 36px;grid-template-rows:15px 18px;align-content:center;padding:2px 10px;background:#f0f7f5;border:1px solid #e2eeeb;border-radius:3px;position:relative}
@@ -305,8 +313,12 @@ body {
 /* Collapsible trading sidebar controls */
 .sidebar-collapse-toggle{display:flex;align-items:center;justify-content:center;gap:7px;min-height:34px;width:100%;border:0;border-bottom:1px solid #e5e9ed;background:#f7f9fb;color:#435366;font:600 12px 'DM Sans',sans-serif;cursor:pointer}
 .sidebar-collapse-toggle:hover{background:#edf3f8}
-.trade-sidebar.is-collapsed .sidebar-collapse-toggle{height:42px;font-size:18px;border-bottom:0}
-.trade-sidebar.is-collapsed .sidebar-collapse-toggle span,.trade-sidebar.is-collapsed .sidebar-controls,.trade-sidebar.is-collapsed .sidebar-tabs,.trade-sidebar.is-collapsed .sidebar-summary,.trade-sidebar.is-collapsed .sidebar-tab-content,.trade-sidebar.is-collapsed .sidebar-bottom{display:none}
+.trade-sidebar.is-collapsed{width:310px!important;height:auto!important;max-height:104px}
+.trade-sidebar.is-collapsed .sidebar-collapse-toggle{height:24px;min-height:24px;font-size:11px;border-bottom:0}
+.trade-sidebar.is-collapsed .sidebar-collapse-toggle span{display:none}
+.trade-sidebar.is-collapsed .sidebar-controls{display:flex;border-bottom:0;padding:6px 8px 8px}
+.trade-sidebar.is-collapsed .sidebar-tabs,.trade-sidebar.is-collapsed .sidebar-summary,.trade-sidebar.is-collapsed .sidebar-tab-content,.trade-sidebar.is-collapsed .sidebar-bottom{display:none}
+@media(max-width:420px){.trade-sidebar.is-collapsed{width:calc(100vw - 24px)!important}.sidebar-controls{gap:6px}.sidebar-control-row{gap:6px}.sidebar-run{min-width:68px}.execution-setting{padding:2px 6px}}
 
 /* Analyzer typography and digit markers sized for normal desktop zoom */
 .analyzer-card{padding:18px 20px}
