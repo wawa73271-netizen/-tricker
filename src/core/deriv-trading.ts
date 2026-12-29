@@ -223,7 +223,7 @@ export class DerivTradingClient {
     const operationId = quote.operationId ?? crypto.randomUUID();
     const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice }, { source, operationId, signalId: quote.signalId, purchaseIndex: quote.purchaseIndex, purchaseCount: quote.purchaseCount });
     const contractId = Number(bought?.buy?.contract_id);
-    if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the Even/Odd purchase.");
+    if (!Number.isFinite(contractId)) throw new PurchaseOutcomeUnknownError("buy acknowledgement");
     this.expectedContracts.set(contractId, { contractType: spec.contractType });
     this.contractOperationIds.set(contractId, operationId);
     this.contractExecutionSources.set(contractId, source);
@@ -284,7 +284,7 @@ export class DerivTradingClient {
     const operationId = quote.operationId ?? crypto.randomUUID();
     const bought = await this.request("buy", { buy: quote.proposalId, price: quote.askPrice }, { source, operationId });
     const contractId = Number(bought?.buy?.contract_id);
-    if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the selected Matches/Differs purchase.");
+    if (!Number.isFinite(contractId)) throw new PurchaseOutcomeUnknownError("buy acknowledgement");
     this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
     this.contractOperationIds.set(contractId, operationId);
     this.contractExecutionSources.set(contractId, source);
@@ -320,7 +320,7 @@ export class DerivTradingClient {
     const maxPrice = Number(proposal.ask_price ?? stake);
     const bought = await this.request("buy", { buy: proposalId, price: maxPrice }, trace);
     const contractId = Number(bought?.buy?.contract_id);
-    if (!Number.isFinite(contractId)) throw new Error("Deriv did not confirm the purchase.");
+    if (!Number.isFinite(contractId)) throw new PurchaseOutcomeUnknownError("buy acknowledgement");
     this.expectedContracts.set(contractId, { contractType: spec.contractType, barrier: spec.barrier });
     this.contractOperationIds.set(contractId, operationId);
     this.contractExecutionSources.set(contractId, source);
