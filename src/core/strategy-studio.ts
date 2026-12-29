@@ -68,7 +68,9 @@ function indicatorValue(kind: IndicatorKind, snapshot: IndicatorSnapshot): numbe
     case "SMA": return snapshot.sma;
     case "EMA": return snapshot.ema;
     case "RSI": return snapshot.rsi;
-    case "BOLLINGER":\n    case "BOLLINGER_UPPER": return snapshot.bollingerUpper;\n    case "BOLLINGER_LOWER": return snapshot.bollingerLower;
+    case "BOLLINGER":
+    case "BOLLINGER_UPPER": return snapshot.bollingerUpper;
+    case "BOLLINGER_LOWER": return snapshot.bollingerLower;
     case "MACD": return snapshot.macd;
     case "TICK_MOMENTUM": return snapshot.momentum;
   }
