@@ -1959,7 +1959,8 @@ function App() {
 }
 
 function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,onMatchDigitChange,onMarketChange,onSaveSettings}:{market:string;markets:DerivMarket[];marketsLoading:boolean;initialSettings:ExecutionSettings;matchDigit:number;onMatchDigitChange:(digit:number)=>void;onMarketChange:(value:string)=>void;onSaveSettings:(settings:ExecutionSettings)=>void}) {
-  const [studioMode,setStudioMode] = useState(true);\n  const [section,setSection] = useState("Trade parameters");
+  const [studioMode,setStudioMode] = useState(true);
+  const [section,setSection] = useState("Trade parameters");
   const [search,setSearch] = useState("");
   const [tradeType,setTradeType] = useState(initialSettings.tradeType);
   const [digitContract,setDigitContract] = useState(initialSettings.digitContract);
@@ -2025,7 +2026,8 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
     setWizardStep(previous);
     setSection(previous === 0 ? "Trade parameters" : previous === 1 ? "Purchase conditions" : "Trade parameters");
   };
-  if (studioMode) return <BotBuilderStudio market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={initialSettings} matchDigit={matchDigit} onMatchDigitChange={onMatchDigitChange} onMarketChange={onMarketChange} onSaveSettings={onSaveSettings} onAdvanced={() => setStudioMode(false)} />;\n  return <section className="builder-workspace !grid w-full min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-[220px_minmax(0,1fr)] xl:!grid-cols-[220px_minmax(0,1fr)]">
+  if (studioMode) return <BotBuilderStudio market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={initialSettings} matchDigit={matchDigit} onMatchDigitChange={onMatchDigitChange} onMarketChange={onMarketChange} onSaveSettings={onSaveSettings} onAdvanced={() => setStudioMode(false)} />;
+  return <section className="builder-workspace !grid w-full min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-[220px_minmax(0,1fr)] xl:!grid-cols-[220px_minmax(0,1fr)]">
     <aside className="builder-blocks min-w-0 lg:max-h-none">
       <button className="quick-strategy" onClick={quickStrategy}>Quick Strategy · Guided setup</button>
       <h3>Strategy toolbox</h3>
