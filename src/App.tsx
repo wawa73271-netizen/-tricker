@@ -99,6 +99,7 @@ function App() {
   const runProfitRef = useRef(0);
   const unsupportedModeNoticeRef = useRef(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => typeof window !== "undefined" && window.innerWidth <= 1440);
+  const [sidebarFullyCollapsed, setSidebarFullyCollapsed] = useState(false);
   const [markets, setMarkets] = useState<DerivMarket[]>([]);
   const [marketsLoading, setMarketsLoading] = useState(true);
   const [marketDiscoveryError, setMarketDiscoveryError] = useState("");
@@ -1953,7 +1954,7 @@ function App() {
       <footer><span>TRICKER · {selectedMarket.label}</span><span>{tickCount.toLocaleString()} / {windowSize.toLocaleString()} TICKS · ANALYSIS</span></footer>
       </>}
     </main>
-    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI supports only Bot Builder Digits · Even/Odd and Over/Under."); } else if (accountBalance === null || !Number.isFinite(accountBalance.value)) { setAccountNotice("SWI cannot start until your Deriv account balance is available."); } else { const runtime = runtimeFor(market); const settings = { ...executionSettingsRef.current }; if (runtime.window.values.length < 1000) { setAccountNotice("SWI is waiting for the complete 1,000-tick market sample before evaluating the entry trigger."); } else { swiDirectionRef.current = resolveSwiDirection(settings, runtime); swiLossControlRef.current = { state: "NORMAL", warningStreak: 0, sustainedPauseStreak: 0, suddenPauseStreak: 0, recoveryStreak: 0 }; swiEntryReadyRef.current = false; swiStartingBalanceRef.current = accountBalance.value; balanceRef.current = accountBalance.value; evenOddDirectionLockRef.current = swiDirectionRef.current === "EVEN" || swiDirectionRef.current === "ODD" ? swiDirectionRef.current : null; evenOddStreakRef.current = { side: null, count: 0 }; overUnderDirectionLockRef.current = swiDirectionRef.current === "OVER_4" || swiDirectionRef.current === "UNDER_5" ? swiDirectionRef.current : null; overUnderStreakRef.current = { side: null, count: 0 }; setDisplayDirection(swiDirectionRef.current); setDisplayStreak({ side: null, count: 0 }); pausedRef.current = false; swiGenerationRef.current += 1; const generation = swiGenerationRef.current; swiEnabledRef.current = true; setAutoRunEnabled(true); connectFeed(); void runSwiBatches(generation, runtime, settings); } } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
+    <TradingSidebar autoRunEnabled={autoRunEnabled} onAutoRunToggle={() => { if (autoRunEnabled) { stopSwi(); setAutoRunEnabled(false); setAccountNotice("SWI OFF · No new batches will be sent; existing contracts continue."); } else if (!market) { setAccountNotice("Select a market before enabling SWI."); } else if (tradingStatus !== "CONNECTED") { setAccountNotice("Sign in to Deriv before enabling SWI."); } else if (executionSettings.tradeType !== "Digits" || !["Even / Odd", "Over / Under"].includes(executionSettings.digitContract)) { setAccountNotice("SWI supports only Bot Builder Digits · Even/Odd and Over/Under."); } else if (accountBalance === null || !Number.isFinite(accountBalance.value)) { setAccountNotice("SWI cannot start until your Deriv account balance is available."); } else { const runtime = runtimeFor(market); const settings = { ...executionSettingsRef.current }; if (runtime.window.values.length < 1000) { setAccountNotice("SWI is waiting for the complete 1,000-tick market sample before evaluating the entry trigger."); } else { swiDirectionRef.current = resolveSwiDirection(settings, runtime); swiLossControlRef.current = { state: "NORMAL", warningStreak: 0, sustainedPauseStreak: 0, suddenPauseStreak: 0, recoveryStreak: 0 }; swiEntryReadyRef.current = false; swiStartingBalanceRef.current = accountBalance.value; balanceRef.current = accountBalance.value; evenOddDirectionLockRef.current = swiDirectionRef.current === "EVEN" || swiDirectionRef.current === "ODD" ? swiDirectionRef.current : null; evenOddStreakRef.current = { side: null, count: 0 }; overUnderDirectionLockRef.current = swiDirectionRef.current === "OVER_4" || swiDirectionRef.current === "UNDER_5" ? swiDirectionRef.current : null; overUnderStreakRef.current = { side: null, count: 0 }; setDisplayDirection(swiDirectionRef.current); setDisplayStreak({ side: null, count: 0 }); pausedRef.current = false; swiGenerationRef.current += 1; const generation = swiGenerationRef.current; swiEnabledRef.current = true; setAutoRunEnabled(true); connectFeed(); void runSwiBatches(generation, runtime, settings); } } }} executionMode={executionMode} onExecutionModeChange={mode => { setExecutionMode(mode); executionModeRef.current = mode; }} pendingPurchaseRequests={pendingPurchaseRequests} manualPurchasePending={manualPurchasePending} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(value => !value)} fullyCollapsed={sidebarFullyCollapsed} onToggleFullyCollapse={() => setSidebarFullyCollapsed(value => !value)} feedStatus={displayFeedStatus} running={runActive} paused={paused} onRun={startRun} onPause={pauseFeed} onResume={resumeFeed} onStop={stopFeed} journal={journal} onReset={() => { setJournal([]); setTradeStats({ purchases: 0, totalStake: 0, totalPayout: 0, wins: 0, losses: 0, netProfit: 0 }); setTradeRecords([]); settledContractsRef.current.clear(); runProfitRef.current = 0; }} tradeStats={tradeStats} tradeRecords={tradeRecords} showManualOverUnder={executionSettings.tradeType === "Digits" && executionSettings.digitContract === "Over / Under"} tradingConnected={tradingStatus === "CONNECTED"} onManualBuy={manualBuyOverUnder} />
     </div>
   );
 }
@@ -2112,15 +2113,17 @@ type SidebarProps = {
   executionMode: "FAST" | "NORMAL"; onExecutionModeChange: (mode: "FAST" | "NORMAL") => void;
   pendingPurchaseRequests: number; manualPurchasePending: boolean; autoRunEnabled: boolean; onAutoRunToggle: () => void;
   collapsed: boolean; onToggleCollapse: () => void;
+  fullyCollapsed: boolean; onToggleFullyCollapse: () => void;
   feedStatus: FeedStatus | null; running: boolean; paused: boolean; onRun: () => void; onPause: () => void;
   onResume: () => void; onStop: () => void; journal: JournalEntry[]; onReset: () => void;
   tradeStats: TradeStats; tradeRecords: TradeRecord[];
   showManualOverUnder: boolean; tradingConnected: boolean; onManualBuy: (side: OverUnderSide) => void;
 };
-function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,autoRunEnabled,onAutoRunToggle,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
+function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,autoRunEnabled,onAutoRunToggle,collapsed,onToggleCollapse,fullyCollapsed,onToggleFullyCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const active = running;
-  return <aside className={`trade-sidebar fixed left-3 top-24 z-[1102] flex h-[min(72dvh,680px)] w-[250px] min-h-0 min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-hidden${collapsed ? " is-collapsed" : ""}`}>
+  return <aside className={`trade-sidebar fixed left-3 top-24 z-[1102] flex h-[min(72dvh,680px)] w-[250px] min-h-0 min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-hidden${collapsed ? " is-collapsed" : ""}${fullyCollapsed ? " is-fully-collapsed" : ""}`}>
+      {fullyCollapsed ? <button className="sidebar-full-reopen" onClick={onToggleFullyCollapse} aria-label="Reopen sidebar" title="Reopen sidebar">›</button> : <>
       <div className="sidebar-controls">
         <div className="sidebar-control-row">
           <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
@@ -2132,7 +2135,10 @@ function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequ
           <div className={"sidebar-status-track" + ((active || autoRunEnabled || pendingPurchaseRequests > 0 || tradeRecords.some(record => record.status === "OPEN")) ? " is-active" : "")}><i /></div>
         </div>
       </div>
-      <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "<<<" : ">>>"}{!collapsed && <span>Collapse</span>}</button>
+      <div className="sidebar-collapse-actions">
+        <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand lower sidebar" : "Collapse lower sidebar"} title={collapsed ? "Expand lower sidebar" : "Collapse lower sidebar"}>{collapsed ? "<<<" : ">>>"}{!collapsed && <span>Collapse</span>}</button>
+        <button className="sidebar-full-collapse-toggle" onClick={onToggleFullyCollapse} aria-label="Fully collapse sidebar" title="Hide entire sidebar">×</button>
+      </div>
       {!collapsed && <>
       <div className="sidebar-tabs">
         <button className={tab==="summary"?"selected":""} onClick={()=>setTab("summary")}>Summary</button>
@@ -2159,6 +2165,7 @@ function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequ
         <button className="sidebar-reset" onClick={onReset}>Reset</button>
         {feedStatus && <small>{feedStatus.replace("_"," ")}</small>}
       </div>
+      </>}
       </>}
   </aside>;
 }
