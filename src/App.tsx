@@ -1974,23 +1974,101 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
   const [sellRule,setSellRule] = useState("At contract expiry");
   const [restartRule,setRestartRule] = useState("Continue after result");
   const [saved,setSaved] = useState(false);
+  const [wizardStep,setWizardStep] = useState(-1);
+  const [templateName,setTemplateName] = useState("");
+  const [selectedTemplate,setSelectedTemplate] = useState("");
+  const [templates,setTemplates] = useState<Array<{name:string;settings:ExecutionSettings}>>(() => {
+    try {
+      const stored = window.localStorage.getItem("tricker-bot-builder-templates-v1");
+      const parsed = stored ? JSON.parse(stored) : [];
+      return Array.isArray(parsed) ? parsed.filter(item => item && typeof item.name === "string" && item.settings) : [];
+    } catch { return []; }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem("tricker-bot-builder-templates-v1", JSON.stringify(templates)); } catch { /* Browser storage may be unavailable. */ }
+  }, [templates]);
   const sections = ["Trade parameters","Purchase conditions","Sell conditions (optional)","Restart trading conditions","Analysis","Utility"];
   const visibleSections = sections.filter(item=>item.toLowerCase().includes(search.toLowerCase()));
   const quickStrategy = () => {
     setTradeType("Digits"); setDigitContract("Even / Odd"); setContractSide("Both"); onMatchDigitChange(0);
     setSampleSize("1,000 ticks"); setEntryRule("3 consecutive opposite results");
-    setSection("Trade parameters"); setSaved(false);
+    setSection("Trade parameters"); setSaved(false); setWizardStep(0);
+  };
+  const applyTemplate = (settings: ExecutionSettings) => {
+    setStake(String(settings.stake)); setTarget(String(settings.profitTarget)); setStopLoss(String(settings.lossLimit));
+    setPurchasesPerSignal(String(settings.purchasesPerSignal)); setSwiRuns(String(settings.swiRuns));
+    setNegativeEvTolerancePercent(String(settings.negativeEvTolerancePercent));
+    setTradeType(settings.tradeType); setDigitContract(settings.digitContract); setContractSide(settings.contractSide);
+    onMatchDigitChange(settings.comparisonDigit);
+    setEntryRule(settings.entryMode === "AUTO" ? "AUTO" : settings.entryMode === "2" ? "2 consecutive opposite results (strategy-specific confirmation)" : settings.entryMode === "4" ? "4 consecutive opposite results" : "3 consecutive opposite results");
+    setSaved(false);
+  };
+  const currentSettings = (): ExecutionSettings => {
+    const entryMode: "AUTO" | "2" | "3" | "4" = entryRule === "AUTO" ? "AUTO" : entryRule.startsWith("2") ? "2" : entryRule.startsWith("4") ? "4" : "3";
+    return {stake:Number(stake),profitTarget:Number(target),lossLimit:Number(stopLoss),entryCount:entryMode === "AUTO" ? 2 : Number(entryMode) as 2|3|4,entryMode,tradeType,digitContract,contractSide,comparisonDigit:matchDigit,purchasesPerSignal:Number(purchasesPerSignal),swiRuns:Math.max(1,Math.min(10,Math.floor(Number(swiRuns)||3))),negativeEvTolerancePercent:Number(negativeEvTolerancePercent)};
+  };
+  const saveTemplate = () => {
+    const name = templateName.trim();
+    if (!name) return;
+    const settings = currentSettings();
+    setTemplates(previous => [...previous.filter(item => item.name.toLowerCase() !== name.toLowerCase()), {name,settings}]);
+    setSelectedTemplate(name); setTemplateName("");
+  };
+  const nextWizardStep = () => {
+    const next = wizardStep === 3 ? 0 : Math.min(3,wizardStep + 1);
+    setWizardStep(next);
+    setSection(next === 0 ? "Trade parameters" : next === 1 ? "Purchase conditions" : next === 2 ? "Trade parameters" : "Review strategy");
+  };
+  const previousWizardStep = () => {
+    const previous = Math.max(0,wizardStep - 1);
+    setWizardStep(previous);
+    setSection(previous === 0 ? "Trade parameters" : previous === 1 ? "Purchase conditions" : "Trade parameters");
   };
   return <section className="builder-workspace !grid w-full min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-[220px_minmax(0,1fr)] xl:!grid-cols-[220px_minmax(0,1fr)]">
     <aside className="builder-blocks min-w-0 lg:max-h-none">
-      <button className="quick-strategy" onClick={quickStrategy}>Quick strategy</button>
-      <h3>Blocks menu</h3>
+      <button className="quick-strategy" onClick={quickStrategy}>Quick Strategy · Guided setup</button>
+      <h3>Strategy toolbox</h3>
       <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search" aria-label="Search blocks" />
       {visibleSections.map(item=><button key={item} className={section===item?"block-group active":"block-group"} onClick={()=>setSection(item)}>{item}</button>)}
       {!visibleSections.length && <p className="builder-help">No matching section.</p>}
     </aside>
     <div className="builder-canvas !grid min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-2">
-      <div className="builder-tools"><span>Strategy setup</span><button onClick={()=>setSaved(false)} title="Refresh setup">↻</button><button onClick={quickStrategy} title="Reset strategy">↶</button><span className="builder-tool-hint">Changes are saved in this session</span></div>
+      <div className="builder-tools"><span>Strategy workspace</span><button onClick={()=>{setSaved(false);setWizardStep(-1);setSection("Trade parameters")}} title="Exit guided setup">Exit guide</button><button onClick={quickStrategy} title="Start guided setup">Quick setup</button><span className="builder-tool-hint">Configure, preview and save reusable strategies</span></div>
+      <article className="builder-card builder-template-card">
+        <h3>Saved strategy templates</h3>
+        <div className="builder-template-controls">
+          <input aria-label="Template name" placeholder="Name this strategy" value={templateName} onChange={event=>setTemplateName(event.target.value)} />
+          <button type="button" onClick={saveTemplate} disabled={!templateName.trim()}>Save template</button>
+          <select aria-label="Choose saved template" value={selectedTemplate} onChange={event=>setSelectedTemplate(event.target.value)}>
+            <option value="">Choose a saved template</option>
+            {templates.map(item=><option key={item.name} value={item.name}>{item.name}</option>)}
+          </select>
+          <button type="button" onClick={()=>{const item=templates.find(template=>template.name===selectedTemplate);if(item)applyTemplate(item.settings)}} disabled={!templates.some(item=>item.name===selectedTemplate)}>Load</button>
+          <button type="button" className="template-delete" onClick={()=>{setTemplates(previous=>previous.filter(item=>item.name!==selectedTemplate));setSelectedTemplate("")}} disabled={!templates.some(item=>item.name===selectedTemplate)}>Delete</button>
+        </div>
+        <p className="builder-help">Templates are stored in this browser only. Loading one fills the builder; press Save setup to apply it to the current session.</p>
+      </article>
+      {wizardStep >= 0 && <article className="builder-card builder-wizard">
+        <h3>Quick Strategy · Step {wizardStep+1} of 4</h3>
+        <div className="builder-wizard-progress">{["Market & contract","Entry pattern","Risk & execution","Review"].map((label,index)=><button type="button" key={label} className={wizardStep===index?"active":wizardStep>index?"complete":""} onClick={()=>{setWizardStep(index);setSection(index===0?"Trade parameters":index===1?"Purchase conditions":index===2?"Trade parameters":"Review strategy")}}><b>{index+1}</b><span>{label}</span></button>)}</div>
+        <p>{wizardStep===0?"Choose the market and contract type in Trade parameters.":wizardStep===1?"Choose your direction and entry pattern in Purchase conditions.":wizardStep===2?"Set stake, limits, purchase quantity and execution mode in Trade options.":"Review the selected configuration below. Saving applies the existing settings; it does not introduce new entry rules."}</p>
+        <div className="builder-wizard-actions"><button type="button" onClick={previousWizardStep} disabled={wizardStep===0}>Back</button><button type="button" onClick={nextWizardStep}>{wizardStep===3?"Restart guide":"Next step"}</button></div>
+      </article>}
+      {section==="Review strategy" && <article className="builder-card wide-card builder-review">
+        <h3>Strategy review</h3>
+        <div className="builder-review-grid">
+          <div><small>Market</small><b>{market || "Not selected"}</b></div>
+          <div><small>Trade type</small><b>{tradeType} · {digitContract}</b></div>
+          <div><small>Direction</small><b>{contractSide}</b></div>
+          <div><small>Entry pattern</small><b>{entryRule}</b></div>
+          <div><small>Stake</small><b>{stake} USD</b></div>
+          <div><small>Profit / loss limits</small><b>{target} / {stopLoss} USD</b></div>
+          <div><small>Purchases per signal</small><b>{purchasesPerSignal}</b></div>
+          <div><small>Execution</small><b>Selected in the trading sidebar</b></div>
+        </div>
+        <p className="builder-help">This is a summary of your existing settings. FAST/NORMAL remains controlled by the trading sidebar. Review and save below to apply the configuration.</p>
+        <button type="button" className="builder-action" onClick={()=>{setWizardStep(2);setSection("Trade parameters")}}>Edit risk and execution settings</button>
+      </article>}
       {section==="Trade parameters" && <>
         <article className="builder-card"><h3>1. Trade parameters</h3>
           <label>Market <select value={market} disabled={marketsLoading || markets.length === 0} onChange={e=>{onMarketChange(e.target.value);setSaved(false)}}>{!market && <option value="">{marketsLoading ? "Discovering markets..." : "No markets available"}</option>}{markets.map(item=><option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
@@ -2020,7 +2098,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
       {section==="Restart trading conditions" && <article className="builder-card wide-card"><h3>6. Restart trading conditions</h3><label>After a result <select value={restartRule} onChange={e=>{setRestartRule(e.target.value);setSaved(false)}}><option>Continue after result</option><option>Pause after a loss</option><option>Stop after a loss</option><option>Stop after target is reached</option></select></label><div className="builder-rule"><b>Safety first</b><p>These restart choices are currently presentation-only: they are not included in the saved execution settings and do not change Run behavior. Ordinary Run stops when its configured settled-profit target or loss limit is reached; SWI follows its separate balance-recovery and loss-limit rules.</p></div></article>}
       {section==="Analysis" && <article className="builder-card wide-card"><h3>Analysis blocks</h3><div className="builder-rule"><b>1,000-tick digit frequency</b><p>Count each final digit from 0 to 9 in the latest 1,000 consecutive ticks.</p></div><div className="builder-rule"><b>Even / Odd balance</b><p>Compare even digits (0, 2, 4, 6, 8) with odd digits (1, 3, 5, 7, 9).</p></div><div className="builder-rule"><b>Over 4 / Under 5</b><p>Compare digits 5–9 with digits 0–4 using the same sample.</p></div><div className="builder-rule"><b>Digit Matches / Differs</b><p>Track how often the selected digit appears. Matches uses DIGITMATCH; Differs uses DIGITDIFF; both send the selected digit as the Deriv barrier.</p></div></article>}
       {section==="Utility" && <article className="builder-card wide-card"><h3>Utility</h3><div className="builder-rule"><b>Reset setup</b><p>Restore the recommended starting values for the Even / Odd strategy.</p><button className="builder-action" onClick={quickStrategy}>Reset to quick strategy</button></div></article>}
-      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);const negativeEvToleranceValue=Number(negativeEvTolerancePercent);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0||!Number.isFinite(negativeEvToleranceValue)||negativeEvToleranceValue<0||negativeEvToleranceValue>100)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryMode: "AUTO" | "2" | "3" | "4" = entryRule === "AUTO" ? "AUTO" : entryRule.startsWith("2") ? "2" : entryRule.startsWith("4") ? "4" : "3";const entryCount:2|3|4=entryMode === "AUTO" ? 2 : Number(entryMode) as 2|3|4;const comparisonDigitValue=matchDigit;if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;onSaveSettings({stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,entryMode,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity,swiRuns:Math.max(1,Math.min(10,Math.floor(Number(swiRuns)||3))),negativeEvTolerancePercent:negativeEvToleranceValue});setSaved(true);}}>Save setup</button></div>
+      <div className="builder-save-row"><div><b>{saved?"Setup saved":"Strategy setup"}</b><small>{saved?"Your choices are active for this session.":"Review your settings before saving."}</small></div><button className="builder-save" onClick={()=>{const stakeValue=Number(stake);const targetValue=Number(target);const lossValue=Number(stopLoss);const negativeEvToleranceValue=Number(negativeEvTolerancePercent);if(!Number.isFinite(stakeValue)||stakeValue<0.35||!Number.isFinite(targetValue)||targetValue<0||!Number.isFinite(lossValue)||lossValue<0||!Number.isFinite(negativeEvToleranceValue)||negativeEvToleranceValue<0||negativeEvToleranceValue>100)return;const quantity=Number(purchasesPerSignal);if(!Number.isInteger(quantity)||quantity<1||quantity>100)return;const entryMode: "AUTO" | "2" | "3" | "4" = entryRule === "AUTO" ? "AUTO" : entryRule.startsWith("2") ? "2" : entryRule.startsWith("4") ? "4" : "3";const entryCount:2|3|4=entryMode === "AUTO" ? 2 : Number(entryMode) as 2|3|4;const comparisonDigitValue=matchDigit;if(!Number.isInteger(comparisonDigitValue)||comparisonDigitValue<0||comparisonDigitValue>9)return;const nextSettings:ExecutionSettings={stake:stakeValue,profitTarget:targetValue,lossLimit:lossValue,entryCount,entryMode,tradeType,digitContract,contractSide,comparisonDigit:comparisonDigitValue,purchasesPerSignal:quantity,swiRuns:Math.max(1,Math.min(10,Math.floor(Number(swiRuns)||3))),negativeEvTolerancePercent:negativeEvToleranceValue};onSaveSettings(nextSettings);setSaved(true);}}>Save setup</button></div>
     </div>
   </section>;
 }
