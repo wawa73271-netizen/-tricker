@@ -12,6 +12,7 @@ import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-market
 import { RunResearchRecorder } from "./core/run-recorder";
 import { OpportunityObserver, type OpportunityCandidate } from "./core/opportunity-observer";
 import StrategyBuilder from "./components/StrategyBuilder";
+import BotBuilderStudio from "./components/BotBuilderStudio";
 import { supabase, supabaseReady, supabaseInitializationError } from "./lib/supabase";
 
 const LIVE_EXECUTION_VERIFIED = true;
@@ -1958,7 +1959,7 @@ function App() {
 }
 
 function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,onMatchDigitChange,onMarketChange,onSaveSettings}:{market:string;markets:DerivMarket[];marketsLoading:boolean;initialSettings:ExecutionSettings;matchDigit:number;onMatchDigitChange:(digit:number)=>void;onMarketChange:(value:string)=>void;onSaveSettings:(settings:ExecutionSettings)=>void}) {
-  const [section,setSection] = useState("Trade parameters");
+  const [studioMode,setStudioMode] = useState(true);\n  const [section,setSection] = useState("Trade parameters");
   const [search,setSearch] = useState("");
   const [tradeType,setTradeType] = useState(initialSettings.tradeType);
   const [digitContract,setDigitContract] = useState(initialSettings.digitContract);
@@ -2024,7 +2025,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
     setWizardStep(previous);
     setSection(previous === 0 ? "Trade parameters" : previous === 1 ? "Purchase conditions" : "Trade parameters");
   };
-  return <section className="builder-workspace !grid w-full min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-[220px_minmax(0,1fr)] xl:!grid-cols-[220px_minmax(0,1fr)]">
+  if (studioMode) return <BotBuilderStudio market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={initialSettings} matchDigit={matchDigit} onMatchDigitChange={onMatchDigitChange} onMarketChange={onMarketChange} onSaveSettings={onSaveSettings} onAdvanced={() => setStudioMode(false)} />;\n  return <section className="builder-workspace !grid w-full min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-[220px_minmax(0,1fr)] xl:!grid-cols-[220px_minmax(0,1fr)]">
     <aside className="builder-blocks min-w-0 lg:max-h-none">
       <button className="quick-strategy" onClick={quickStrategy}>Quick Strategy · Guided setup</button>
       <h3>Strategy toolbox</h3>
@@ -2033,7 +2034,7 @@ function BotBuilder({market,markets,marketsLoading,initialSettings,matchDigit,on
       {!visibleSections.length && <p className="builder-help">No matching section.</p>}
     </aside>
     <div className="builder-canvas !grid min-w-0 !grid-cols-1 gap-3 lg:!grid-cols-2">
-      <div className="builder-tools"><span>Strategy workspace</span><button onClick={()=>{setSaved(false);setWizardStep(-1);setSection("Trade parameters")}} title="Exit guided setup">Exit guide</button><button onClick={quickStrategy} title="Start guided setup">Quick setup</button><span className="builder-tool-hint">Configure, preview and save reusable strategies</span></div>
+      <div className="builder-tools"><button type="button" onClick={() => setStudioMode(true)} title="Return to visual designer">▦ Visual designer</button><span>Advanced settings</span><button onClick={()=>{setSaved(false);setWizardStep(-1);setSection("Trade parameters")}} title="Exit guided setup">Exit guide</button><button onClick={quickStrategy} title="Start guided setup">Quick setup</button><span className="builder-tool-hint">Configure, preview and save reusable strategies</span></div>
       <article className="builder-card builder-template-card">
         <h3>Saved strategy templates</h3>
         <div className="builder-template-controls">
