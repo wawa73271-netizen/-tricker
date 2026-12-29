@@ -45,8 +45,8 @@ export class DerivTickClient {
 
   constructor(
     private readonly symbol: string,
-    private readonly onTick: TickHandler,
-    private readonly onStatus: StatusHandler,
+    private onTick: TickHandler,
+    private onStatus: StatusHandler,
     private readonly historyCount: number,
     private onHistory: HistoryHandler,
   ) {}
