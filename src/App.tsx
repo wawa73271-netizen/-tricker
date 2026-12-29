@@ -2120,43 +2120,45 @@ type SidebarProps = {
 function TradingSidebar({executionMode,onExecutionModeChange,pendingPurchaseRequests,manualPurchasePending,autoRunEnabled,onAutoRunToggle,collapsed,onToggleCollapse,feedStatus,running,paused,onRun,onPause,onResume,onStop,journal,onReset,tradeStats,tradeRecords,showManualOverUnder,tradingConnected,onManualBuy}:SidebarProps) {
   const [tab,setTab] = useState<"summary"|"transactions"|"journal">("summary");
   const active = running;
-  return <aside className={`trade-sidebar fixed left-3 top-24 z-[1102] flex ${collapsed ? "h-auto w-[224px]" : "h-[min(72dvh,680px)] w-[250px]"} min-h-0 min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-x-hidden overflow-y-auto overscroll-contain${collapsed ? " is-collapsed" : ""}`}>
-    <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "‹" : "›"}<span>{collapsed ? "Expand" : "Collapse"}</span></button>
-    <div className="sidebar-controls">
-      <div className="sidebar-control-row">
-        <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
-        <button type="button" role="switch" aria-checked={autoRunEnabled} className={"sidebar-auto-run" + (autoRunEnabled ? " is-on" : "")} onClick={onAutoRunToggle}><span>SWI</span><i aria-hidden="true"><b /></i></button>
-        <button className="execution-setting" onClick={()=>onExecutionModeChange(executionMode==="FAST"?"NORMAL":"FAST")} aria-label="Change execution speed"><small>Execution</small><b>{executionMode}</b><span className={"execution-switch "+(executionMode==="FAST"?"is-fast":"")}><i/></span></button>
+  return <aside className={`trade-sidebar fixed left-3 top-24 z-[1102] flex ${collapsed ? "h-auto w-[42px]" : "h-[min(72dvh,680px)] w-[250px]"} min-h-0 min-w-0 max-w-[calc(100vw_-_24px)] flex-col overflow-hidden${collapsed ? " is-collapsed" : ""}`}>
+    <button className="sidebar-collapse-toggle" onClick={onToggleCollapse} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "<<<" : ">>>"}{!collapsed && <span>Collapse</span>}</button>
+    {!collapsed && <>
+      <div className="sidebar-controls">
+        <div className="sidebar-control-row">
+          <button className="sidebar-run" onClick={onRun} disabled={active}><span>▶</span> Run</button>
+          <button type="button" role="switch" aria-checked={autoRunEnabled} className={"sidebar-auto-run" + (autoRunEnabled ? " is-on" : "")} onClick={onAutoRunToggle}><span>SWI</span><i aria-hidden="true"><b /></i></button>
+          <button className="execution-setting" onClick={()=>onExecutionModeChange(executionMode==="FAST"?"NORMAL":"FAST")} aria-label="Change execution speed"><small>Execution</small><b>{executionMode}</b><span className={"execution-switch "+(executionMode==="FAST"?"is-fast":"")}><i/></span></button>
+        </div>
+        <div className="sidebar-floating-status" role="status" aria-live="polite">
+          <span>{pendingPurchaseRequests > 0 ? "Submitting purchases" : tradeRecords.some(record => record.status === "OPEN") ? "Monitoring contracts" : paused ? "Purchases paused" : autoRunEnabled ? "SWI is active" : active ? "Run is active" : "Bot is not running"}</span>
+          <div className={"sidebar-status-track" + ((active || autoRunEnabled || pendingPurchaseRequests > 0 || tradeRecords.some(record => record.status === "OPEN")) ? " is-active" : "")}><i /></div>
+        </div>
       </div>
-      <div className="sidebar-floating-status" role="status" aria-live="polite">
-        <span>{pendingPurchaseRequests > 0 ? "Submitting purchases" : tradeRecords.some(record => record.status === "OPEN") ? "Monitoring contracts" : paused ? "Purchases paused" : autoRunEnabled ? "SWI is active" : active ? "Run is active" : "Bot is not running"}</span>
-        <div className={"sidebar-status-track" + ((active || autoRunEnabled || pendingPurchaseRequests > 0 || tradeRecords.some(record => record.status === "OPEN")) ? " is-active" : "")}><i /></div>
+      <div className="sidebar-tabs">
+        <button className={tab==="summary"?"selected":""} onClick={()=>setTab("summary")}>Summary</button>
+        <button className={tab==="transactions"?"selected":""} onClick={()=>setTab("transactions")}>Transactions</button>
+        <button className={tab==="journal"?"selected":""} onClick={()=>setTab("journal")}>Journal</button>
       </div>
-    </div>
-    <div className="sidebar-tabs">
-      <button className={tab==="summary"?"selected":""} onClick={()=>setTab("summary")}>Summary</button>
-      <button className={tab==="transactions"?"selected":""} onClick={()=>setTab("transactions")}>Transactions</button>
-      <button className={tab==="journal"?"selected":""} onClick={()=>setTab("journal")}>Journal</button>
-    </div>
-    {tab==="summary" && <div className="sidebar-summary">
-      <div className="sidebar-empty"><strong>{paused ? "Purchases paused" : active ? "Run is active" : "When you're ready, hit Run."}</strong><p>{paused ? "No new purchases will be made. Live ticks and analysis continue." : active ? "Live ticks and analysis are running. Valid entries can be purchased when trading is enabled." : "You'll be able to follow your activity here."}</p></div>
-      {showManualOverUnder && <div className="sidebar-manual-trades">
-        <button className="manual-buy-over" onClick={() => onManualBuy("OVER_4")} disabled={!tradingConnected || manualPurchasePending}>{manualPurchasePending ? "Sending…" : "Buy Over 4"}</button>
-        <button className="manual-buy-under" onClick={() => onManualBuy("UNDER_5")} disabled={!tradingConnected || manualPurchasePending}>{manualPurchasePending ? "Sending…" : "Buy Under 5"}</button>
+      {tab==="summary" && <div className="sidebar-summary">
+        <div className="sidebar-empty"><strong>{paused ? "Purchases paused" : active ? "Run is active" : "When you're ready, hit Run."}</strong><p>{paused ? "No new purchases will be made. Live ticks and analysis continue." : active ? "Live ticks and analysis are running. Valid entries can be purchased when trading is enabled." : "You'll be able to follow your activity here."}</p></div>
+        {showManualOverUnder && <div className="sidebar-manual-trades">
+          <button className="manual-buy-over" onClick={() => onManualBuy("OVER_4")} disabled={!tradingConnected || manualPurchasePending}>{manualPurchasePending ? "Sending…" : "Buy Over 4"}</button>
+          <button className="manual-buy-under" onClick={() => onManualBuy("UNDER_5")} disabled={!tradingConnected || manualPurchasePending}>{manualPurchasePending ? "Sending…" : "Buy Under 5"}</button>
+        </div>}
+        <div className="sidebar-stats">
+          <div><b>Total stake</b><span>{tradeStats.totalStake.toFixed(2)} USD</span></div><div><b>Total payout</b><span>{tradeStats.totalPayout.toFixed(2)} USD</span></div><div><b>Purchases</b><span>{tradeStats.purchases}</span></div>
+          <div><b>Contracts lost</b><span>{tradeStats.losses}</span></div><div><b>Contracts won</b><span>{tradeStats.wins}</span></div><div><b>Total profit/loss</b><span className={tradeStats.netProfit >= 0 ? "profit-positive" : "profit-negative"}>{tradeStats.netProfit >= 0 ? "+" : ""}{tradeStats.netProfit.toFixed(2)} USD</span></div>
+        </div>
+        <p className="sidebar-note">{pendingPurchaseRequests > 0 ? pendingPurchaseRequests + " purchase request(s) awaiting Deriv confirmation · " : ""}{tradeStats.purchases ? "Confirmed contracts · " + tradeStats.purchases : "No confirmed purchases yet"}</p>
       </div>}
-      <div className="sidebar-stats">
-        <div><b>Total stake</b><span>{tradeStats.totalStake.toFixed(2)} USD</span></div><div><b>Total payout</b><span>{tradeStats.totalPayout.toFixed(2)} USD</span></div><div><b>Purchases</b><span>{tradeStats.purchases}</span></div>
-        <div><b>Contracts lost</b><span>{tradeStats.losses}</span></div><div><b>Contracts won</b><span>{tradeStats.wins}</span></div><div><b>Total profit/loss</b><span className={tradeStats.netProfit >= 0 ? "profit-positive" : "profit-negative"}>{tradeStats.netProfit >= 0 ? "+" : ""}{tradeStats.netProfit.toFixed(2)} USD</span></div>
+      {tab==="transactions" && <div className="sidebar-tab-content">{tradeRecords.length ? tradeRecords.slice(0,30).map(record=><div className="sidebar-journal-item" key={record.contractId}><b>#{record.contractId} · {record.contractType}{record.barrier ? " · " + record.barrier : ""}</b><span>{record.stake.toFixed(2)} USD · {record.status}</span>{record.profit !== undefined && <small className={record.profit >= 0 ? "profit-positive" : "profit-negative"}>{record.profit >= 0 ? "+" : ""}{record.profit.toFixed(2)} USD</small>}</div>) : <><strong>No transactions yet</strong><p>Confirmed purchases and settled results will appear here.</p></>}</div>}
+      {tab==="journal" && <div className="sidebar-tab-content sidebar-journal">{journal.length ? journal.slice(0,12).map((entry,index)=><div className="sidebar-journal-item" key={entry.time+index}><b>{new Date(entry.time).toLocaleString()}</b><span>{entry.market}</span><small>Even/Odd: {entry.parity}</small></div>) : <><strong>No journal entries yet</strong><p>Journal capture is not currently connected, so this panel does not receive observation entries. Confirmed purchases and settled results are shown in Transactions.</p></>}</div>}
+      <div className="sidebar-bottom">
+        {active && (paused ? <button className="sidebar-pause" onClick={onResume}>▶ Resume</button> : <button className="sidebar-pause" onClick={onPause}>Ⅱ Pause</button>)}
+        <button className="sidebar-stop" onClick={onStop} disabled={!active && !autoRunEnabled}>■ Stop</button>
+        <button className="sidebar-reset" onClick={onReset}>Reset</button>
+        {feedStatus && <small>{feedStatus.replace("_"," ")}</small>}
       </div>
-      <p className="sidebar-note">{pendingPurchaseRequests > 0 ? pendingPurchaseRequests + " purchase request(s) awaiting Deriv confirmation · " : ""}{tradeStats.purchases ? "Confirmed contracts · " + tradeStats.purchases : "No confirmed purchases yet"}</p>
-    </div>}
-    {tab==="transactions" && <div className="sidebar-tab-content">{tradeRecords.length ? tradeRecords.slice(0,30).map(record=><div className="sidebar-journal-item" key={record.contractId}><b>#{record.contractId} · {record.contractType}{record.barrier ? " · " + record.barrier : ""}</b><span>{record.stake.toFixed(2)} USD · {record.status}</span>{record.profit !== undefined && <small className={record.profit >= 0 ? "profit-positive" : "profit-negative"}>{record.profit >= 0 ? "+" : ""}{record.profit.toFixed(2)} USD</small>}</div>) : <><strong>No transactions yet</strong><p>Confirmed purchases and settled results will appear here.</p></>}</div>}
-    {tab==="journal" && <div className="sidebar-tab-content sidebar-journal">{journal.length ? journal.slice(0,12).map((entry,index)=><div className="sidebar-journal-item" key={entry.time+index}><b>{new Date(entry.time).toLocaleString()}</b><span>{entry.market}</span><small>Even/Odd: {entry.parity}</small></div>) : <><strong>No journal entries yet</strong><p>Journal capture is not currently connected, so this panel does not receive observation entries. Confirmed purchases and settled results are shown in Transactions.</p></>}</div>}
-    <div className="sidebar-bottom">
-      {active && (paused ? <button className="sidebar-pause" onClick={onResume}>▶ Resume</button> : <button className="sidebar-pause" onClick={onPause}>Ⅱ Pause</button>)}
-      <button className="sidebar-stop" onClick={onStop} disabled={!active && !autoRunEnabled}>■ Stop</button>
-      <button className="sidebar-reset" onClick={onReset}>Reset</button>
-      {feedStatus && <small>{feedStatus.replace("_"," ")}</small>}
-    </div>
+    </>}
   </aside>;
 }
