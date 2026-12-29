@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRunController } from "./hooks/use-run-controller";
 import AuthControl from "./components/AuthControl";
 import LiveIntelligence, { type DecisionEvent } from "./components/LiveIntelligence";
 import { extractFinalDigit, TickWindow, type ImbalanceSnapshot } from "./core/imbalance";
@@ -140,10 +141,7 @@ function App() {
   const digitComparisonScanStartedRef = useRef(false);
   const digitComparisonPurchaseStartedRef = useRef(false);
   const [digitComparisonSelection, setDigitComparisonSelection] = useState<DigitComparisonQuote | null>(null);
-  const runningRef = useRef(false);
-  const pausedRef = useRef(false);
-  const [paused, setPaused] = useState(false);
-  const [runActive, setRunActive] = useState(false);
+  const { runningRef, pausedRef, paused, runActive, setPurchaseControl } = useRunController();
   const feedWantedRef = useRef(false);
   const [tickCount, setTickCount] = useState(0);
   const runTickSequenceRef = useRef(0);
@@ -547,13 +545,7 @@ function App() {
           netProfit: previous.netProfit + (Number.isFinite(profit) ? profit : 0),
         }));
         if (reachedTarget || reachedLossLimit) {
-          runningRef.current = false;
-          pausedRef.current = false;
-          setRunActive(false);
-          setPaused(false);
-          window.dispatchEvent(new CustomEvent("tricker:purchase-control", {
-            detail: { paused: false, running: false, purchasesAllowed: false },
-          }));
+          setPurchaseControl(false, false);
           setAccountNotice(reachedTarget ? "Profit target reached · Run stopped." : "Loss limit reached · Run stopped.");
           void recorderRef.current?.finishSession("completed");
         } else {
@@ -1766,17 +1758,6 @@ function App() {
     clientRef.current = client;
     client.connect();
   };
-  // Run/Pause/Stop control purchases independently from the public market feed.
-  // Publish the current purchase-control state. The in-app entry loop also checks these refs directly before authorizing new automatic purchases.
-  const updatePurchaseControl = (nextPaused: boolean, nextRunning: boolean) => {
-    pausedRef.current = nextPaused;
-    runningRef.current = nextRunning;
-    setPaused(nextPaused);
-    setRunActive(nextRunning);
-    window.dispatchEvent(new CustomEvent("tricker:purchase-control", {
-      detail: { paused: nextPaused, running: nextRunning, purchasesAllowed: nextRunning && !nextPaused },
-    }));
-  };
   const startRun = () => {
     if (!market) {
       setAccountNotice(marketsLoading ? "Waiting for Deriv market discovery to finish." : "No supported Volatility market is currently available.");
@@ -1832,18 +1813,18 @@ function App() {
     const initialDirection = settings.tradeType !== "Digits" ? null : settings.digitContract === "Over / Under" ? overUnderDirectionLockRef.current : settings.digitContract === "Even / Odd" ? evenOddDirectionLockRef.current : null;
     setDisplayDirection(initialDirection);
     setDisplayStreak({ side: null, count: 0 });
-    updatePurchaseControl(false, true);
+    setPurchaseControl(false, true);
     connectFeed();
     if (settings.tradeType === "Digits" && settings.digitContract === "Matches / Differs") {
       void prepareDigitComparisonRun();
     }
   };
   const pauseFeed = () => {
-    updatePurchaseControl(true, true);
+    setPurchaseControl(true, true);
     void recorderRef.current?.setStatus("paused");
   };
   const resumeFeed = () => {
-    updatePurchaseControl(false, true);
+    setPurchaseControl(false, true);
     void recorderRef.current?.setStatus("running");
   };
   // Stop ends the run and prevents new entry signals. Requests already in progress may still complete; confirmed contracts are not closed. Public market data remains connected.
@@ -1852,7 +1833,7 @@ function App() {
     setAutoRunEnabled(false);
     evenOddRunGenerationRef.current += 1;
     evenOddPurchasePendingRef.current = false;
-    updatePurchaseControl(false, false);
+    setPurchaseControl(false, false);
     void recorderRef.current?.finishSession("stopped");
   };
   useEffect(() => {
