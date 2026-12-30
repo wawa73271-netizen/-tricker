@@ -316,6 +316,31 @@ describe("return-touch momentum protection", () => {
     expect(decision.shouldBuy).toBe(true);
   });
 
+  it("allows a normal Run return touch when the 40-tick share is exactly 50% but 20/30 momentum confirms", () => {
+    const values = [
+      ...Array(950).fill(1),
+      ...Array(10).fill(1),
+      ...Array(4).fill(2), ...Array(6).fill(1),
+      ...Array(4).fill(2), ...Array(6).fill(1),
+      ...Array(12).fill(2), ...Array(8).fill(1),
+    ];
+    const evenShare = (size: number) => values.slice(-size).filter(digit => digit % 2 === 0).length / size;
+    expect(evenShare(20)).toBe(0.6);
+    expect(evenShare(30)).toBeCloseTo(16 / 30);
+    expect(evenShare(40)).toBe(0.5);
+
+    const manual = evaluateEvenOddEntry({
+      digit: 2, entryCount: 3, selectedSide: "EVEN", lockedSide: "EVEN",
+      streak: { side: "ODD", count: 3 }, ready: true, leader: "ODD", values,
+    });
+    const automatic = evaluateEvenOddEntry({
+      digit: 2, entryCount: 3, selectedSide: null, lockedSide: "EVEN",
+      streak: { side: "ODD", count: 3 }, ready: true, leader: "ODD", values,
+    });
+    expect(manual.shouldBuy).toBe(true);
+    expect(automatic.shouldBuy).toBe(true);
+  });
+
   it("allows an ODD purchase when 20/30/40 favour ODD and newest 20 accelerate", () => {
     const values = gainingOddValues();
     const decision = evaluateEvenOddEntry({
