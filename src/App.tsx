@@ -176,7 +176,7 @@ function App() {
       recorderRef.current?.recordEvent("decision", { title: item.title, detail: item.detail, status: item.status, metrics: item.metrics, ...(currentOpportunityCandidatesRef.current.length ? { candidate_ids: currentOpportunityCandidatesRef.current.map(candidate => candidate.candidate_id) } : {}) });
     }
   };
-  const { clientRef, ownClient, disconnectFeed } = useMarketFeedController();
+  const { ownClient, disconnectFeed } = useMarketFeedController();
   const runtimesRef = useRef(new Map<string, Runtime>());
 
   const runtimeFor = (symbol: string) => {
@@ -1598,9 +1598,6 @@ function App() {
   const connectFeed = () => {
     feedWantedRef.current = true;
     if (!market) return;
-    const existing = clientRef.current;
-    if (existing?.isActiveFor(market)) return;
-    disconnectFeed();
     const runtime = runtimeFor(market);
     showRuntime(runtime);
     const client = new DerivTickClient(
@@ -1754,8 +1751,8 @@ function App() {
         showRuntime(runtime);
       },
     );
-    ownClient(client);
-    client.connect();
+    const activeClient = ownClient(client);
+    activeClient.connect();
   };
   const startRun = () => {
     if (!market) {

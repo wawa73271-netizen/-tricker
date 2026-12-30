@@ -45,17 +45,34 @@ export class DerivTickClient {
 
   constructor(
     private readonly symbol: string,
-    private readonly onTick: TickHandler,
-    private readonly onStatus: StatusHandler,
+    private onTick: TickHandler,
+    private onStatus: StatusHandler,
     private readonly historyCount: number,
-    private readonly onHistory: HistoryHandler,
+    private onHistory: HistoryHandler,
   ) {}
+
+  symbolForOwnership(): string { return this.symbol; }
 
   isActiveFor(symbol: string): boolean {
     return !this.stopped && this.symbol === symbol && (
       !!this.reconnectTimer ||
       (!!this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING))
     );
+  }
+
+  /** Rebinds UI/application callbacks without replacing the live WebSocket. */
+  replaceHandlersFrom(next: DerivTickClient): void {
+    if (next.symbol !== this.symbol) return;
+    this.onTick = next.onTick;
+    this.onStatus = next.onStatus;
+    this.onHistory = next.onHistory;
+  }
+
+  /** Releases callbacks when the React owner is temporarily unmounted. */
+  clearHandlers(): void {
+    this.onTick = () => undefined;
+    this.onStatus = () => undefined;
+    this.onHistory = () => undefined;
   }
 
   connect(): void {
