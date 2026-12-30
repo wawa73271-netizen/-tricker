@@ -175,7 +175,7 @@ function App() {
       recorderRef.current?.recordEvent("decision", { title: item.title, detail: item.detail, status: item.status, metrics: item.metrics, ...(currentOpportunityCandidatesRef.current.length ? { candidate_ids: currentOpportunityCandidatesRef.current.map(candidate => candidate.candidate_id) } : {}) });
     }
   };
-  const { clientRef, ownClient, disconnectFeed } = useMarketFeedController();
+  const { ownClient, disconnectFeed } = useMarketFeedController();
   const runtimesRef = useRef(new Map<string, Runtime>());
 
   const runtimeFor = (symbol: string) => {
