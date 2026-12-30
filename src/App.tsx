@@ -1092,7 +1092,7 @@ function App() {
           const failedChecks = [
             ...(momentum.window20Share <= 0.5 ? ["20-tick share is " + (momentum.window20Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
             ...(momentum.window30Share <= 0.5 ? ["30-tick share is " + (momentum.window30Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
-            ...(momentum.window40Share <= 0.5 ? ["40-tick share is " + (momentum.window40Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
+            ...(swiEnabledRef.current && momentum.window40Share <= 0.5 ? ["40-tick share is " + (momentum.window40Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
             ...(momentum.changePp < 0 ? ["newest 20 is " + Math.abs(momentum.changePp).toFixed(1) + " percentage points below the preceding 30"] : []),
           ];
           recordDecision({
@@ -1102,7 +1102,7 @@ function App() {
             metrics: [
               "20 ticks: " + (momentum.window20Share * 100).toFixed(1) + "% · " + (momentum.window20Share > 0.5 ? "PASS" : "FAIL"),
               "30 ticks: " + (momentum.window30Share * 100).toFixed(1) + "% · " + (momentum.window30Share > 0.5 ? "PASS" : "FAIL"),
-              "40 ticks: " + (momentum.window40Share * 100).toFixed(1) + "% · " + (momentum.window40Share > 0.5 ? "PASS" : "FAIL"),
+              "40 ticks: " + (momentum.window40Share * 100).toFixed(1) + "% · " + (swiEnabledRef.current ? (momentum.window40Share > 0.5 ? "PASS · gate" : "FAIL · gate") : "context only · not a gate"),
               "Newest 20 vs preceding 30: " + (momentum.changePp >= 0 ? "+" : "") + momentum.changePp.toFixed(1) + " pp · " + (momentum.changePp >= 0 ? "PASS" : "FAIL"),
               "50 ticks: " + (momentum.window50Share * 100).toFixed(1) + "% · context only, not a gate",
             ],
