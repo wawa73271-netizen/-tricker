@@ -229,12 +229,17 @@ function evaluate<T extends DigitSide | OverUnderSide>(
         : null;
       const selectedSideGaining = isOverUnderSide
         ? true
-        : input.selectedSide !== null
-          ? parityMomentum !== null && parityMomentum.gaining
-          : parityMomentum !== null &&
-            parityMomentum.window20Share > 0.5 &&
-            parityMomentum.window30Share > 0.5 &&
-            parityMomentum.changePp >= 0;
+        : parityMomentum !== null && (
+            options.allowAdaptiveDirectionChanges !== false
+              ? parityMomentum.window20Share > 0.5 &&
+                parityMomentum.window30Share > 0.5 &&
+                parityMomentum.changePp >= 0
+              : input.selectedSide !== null
+                ? parityMomentum.gaining
+                : parityMomentum.window20Share > 0.5 &&
+                  parityMomentum.window30Share > 0.5 &&
+                  parityMomentum.changePp >= 0
+          );
       const confirmed = qualifiedReturn && selectedSideGaining;
       return { lockedSide, streak: { side: null, count: 0 }, shouldBuy: confirmed };
     }
