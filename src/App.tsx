@@ -1088,45 +1088,67 @@ function App() {
         (digit % 2 === 0 ? "EVEN" : "ODD") === previousDirection;
       if (!decision.shouldBuy && decision.lockedSide && returnedToLockedSide) {
         const momentum = getParityMomentum(runtime.window.values, decision.lockedSide);
-        if (previousStreak.count !== selectedEntryCount) {
+        const diagnosticEvaluation = settings.entryMode === "AUTO"
+          ? evaluated.find(item => item.entryCount === previousStreak.count)
+          : evaluated[0];
+        const diagnosticRequiredCount = diagnosticEvaluation?.entryCount ?? selectedEntryCount;
+        const diagnosticDecision = diagnosticEvaluation?.decision ?? decision;
+        const failedChecks = momentum ? [
+          ...(momentum.window20Share <= 0.5 ? ["20-tick share is " + (momentum.window20Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
+          ...(momentum.window30Share <= 0.5 ? ["30-tick share is " + (momentum.window30Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
+          ...(swiEnabledRef.current && momentum.window40Share <= 0.5 ? ["40-tick share is " + (momentum.window40Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
+          ...(momentum.changePp < 0 ? ["newest 20 is " + Math.abs(momentum.changePp).toFixed(1) + " percentage points below the preceding 30"] : []),
+        ] : [];
+        const momentumMetrics = momentum ? [
+          "20 ticks: " + (momentum.window20Share * 100).toFixed(1) + "% · " + (momentum.window20Share > 0.5 ? "PASS" : "FAIL"),
+          "30 ticks: " + (momentum.window30Share * 100).toFixed(1) + "% · " + (momentum.window30Share > 0.5 ? "PASS" : "FAIL"),
+          "40 ticks: " + (momentum.window40Share * 100).toFixed(1) + "% · " + (swiEnabledRef.current ? (momentum.window40Share > 0.5 ? "PASS · gate" : "FAIL · gate") : "context only · not a gate"),
+          "Newest 20 vs preceding 30: " + (momentum.changePp >= 0 ? "+" : "") + momentum.changePp.toFixed(1) + " pp · " + (momentum.changePp >= 0 ? "PASS" : "FAIL"),
+          "50 ticks: " + (momentum.window50Share * 100).toFixed(1) + "% · context only, not a gate",
+        ] : ["Momentum evidence: collecting"];
+        if (!diagnosticEvaluation || previousStreak.count !== diagnosticRequiredCount) {
+          const autoLengths = settings.entryMode === "AUTO";
+          const incomplete = previousStreak.count < diagnosticRequiredCount;
           recordDecision({
-            title: "Return touch not qualified · streak incomplete",
-            detail: decision.lockedSide + " returned after " + previousStreak.count + " consecutive " +
-              previousStreak.side + " digits; " + selectedEntryCount + " were required for this evaluation. Momentum is not the reported reason for this rejection.",
+            title: autoLengths
+              ? (incomplete ? "Return touch not qualified · AUTO streak incomplete" : "Return touch not qualified · no AUTO streak match")
+              : (incomplete ? "Return touch not qualified · streak incomplete" : "Return touch not qualified · streak length mismatch"),
+            detail: autoLengths
+              ? decision.lockedSide + " returned after " + previousStreak.count + " consecutive " +
+                previousStreak.side + " digits. AUTO evaluates exact streak lengths of 2, 3 or 4; no matching length qualified this return."
+              : decision.lockedSide + " returned after " + previousStreak.count + " consecutive " +
+                previousStreak.side + " digits; exactly " + diagnosticRequiredCount + " were required. " +
+                (incomplete ? "The required streak was not completed." : "A longer streak does not match this exact-length setting."),
             status: "BLOCK",
             metrics: [
               "Observed opposite streak: " + previousStreak.count,
-              "Required streak: " + selectedEntryCount,
+              "Required AUTO lengths: " + (autoLengths ? "2, 3 or 4 (exact)" : String(diagnosticRequiredCount)),
               "Return digit: " + decision.lockedSide,
-              ...(momentum ? [
-                "20 ticks: " + (momentum.window20Share * 100).toFixed(1) + "% · " + (momentum.window20Share > 0.5 ? "PASS" : "FAIL"),
-                "30 ticks: " + (momentum.window30Share * 100).toFixed(1) + "% · " + (momentum.window30Share > 0.5 ? "PASS" : "FAIL"),
-                "40 ticks: " + (momentum.window40Share * 100).toFixed(1) + "% · " + (swiEnabledRef.current ? (momentum.window40Share > 0.5 ? "PASS · gate" : "FAIL · gate") : "context only · not a gate"),
-                "Newest 20 vs preceding 30: " + (momentum.changePp >= 0 ? "+" : "") + momentum.changePp.toFixed(1) + " pp · " + (momentum.changePp >= 0 ? "PASS" : "FAIL"),
-              ] : ["Momentum evidence: collecting"]),
+              ...momentumMetrics,
             ],
           });
-        } else if (momentum) {
-          const failedChecks = [
-            ...(momentum.window20Share <= 0.5 ? ["20-tick share is " + (momentum.window20Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
-            ...(momentum.window30Share <= 0.5 ? ["30-tick share is " + (momentum.window30Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
-            ...(swiEnabledRef.current && momentum.window40Share <= 0.5 ? ["40-tick share is " + (momentum.window40Share * 100).toFixed(1) + "% (must be above 50.0%)"] : []),
-            ...(momentum.changePp < 0 ? ["newest 20 is " + Math.abs(momentum.changePp).toFixed(1) + " percentage points below the preceding 30"] : []),
-          ];
-          if (failedChecks.length > 0) {
-            recordDecision({
-              title: "Return touch blocked · " + failedChecks.length + " momentum check" + (failedChecks.length === 1 ? "" : "s") + " failed",
-              detail: decision.lockedSide + " return digit arrived after the opposite streak, but this gate rejected it because: " + failedChecks.join("; ") + ".",
-              status: "BLOCK",
-              metrics: [
-                "20 ticks: " + (momentum.window20Share * 100).toFixed(1) + "% · " + (momentum.window20Share > 0.5 ? "PASS" : "FAIL"),
-                "30 ticks: " + (momentum.window30Share * 100).toFixed(1) + "% · " + (momentum.window30Share > 0.5 ? "PASS" : "FAIL"),
-                "40 ticks: " + (momentum.window40Share * 100).toFixed(1) + "% · " + (swiEnabledRef.current ? (momentum.window40Share > 0.5 ? "PASS · gate" : "FAIL · gate") : "context only · not a gate"),
-                "Newest 20 vs preceding 30: " + (momentum.changePp >= 0 ? "+" : "") + momentum.changePp.toFixed(1) + " pp · " + (momentum.changePp >= 0 ? "PASS" : "FAIL"),
-                "50 ticks: " + (momentum.window50Share * 100).toFixed(1) + "% · context only, not a gate",
-              ],
-            });
-          }
+        } else if (diagnosticDecision.lockedSide !== previousDirection) {
+          recordDecision({
+            title: "Return touch not qualified · direction changed",
+            detail: "The adaptive direction changed on the return tick, so the return was not evaluated as an entry for the previous direction.",
+            status: "BLOCK",
+            metrics: ["Previous direction: " + previousDirection, "New direction: " + diagnosticDecision.lockedSide, "Observed opposite streak: " + previousStreak.count],
+          });
+        } else if (failedChecks.length > 0) {
+          recordDecision({
+            title: "Return touch blocked · " + failedChecks.length + " momentum check" + (failedChecks.length === 1 ? "" : "s") + " failed",
+            detail: diagnosticDecision.lockedSide + " return digit arrived after the " + diagnosticRequiredCount +
+              "-digit opposite streak, but this gate rejected it because: " + failedChecks.join("; ") + ".",
+            status: "BLOCK",
+            metrics: momentumMetrics,
+          });
+        } else {
+          recordDecision({
+            title: "Return touch not qualified · momentum unavailable",
+            detail: "The " + diagnosticRequiredCount + "-digit AUTO streak matched, but the return-tick momentum evidence was not available to authorize the entry.",
+            status: "BLOCK",
+            metrics: momentumMetrics,
+          });
         }
       }
       if (!decision.shouldBuy || !decision.lockedSide) return;
