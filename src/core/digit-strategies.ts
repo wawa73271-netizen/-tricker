@@ -231,7 +231,7 @@ function evaluate<T extends DigitSide | OverUnderSide>(
         ? true
         : parityMomentum !== null && (
             options.allowAdaptiveDirectionChanges !== false
-              ? parityMomentum.window20Share > 0.5 &&
+              ? parityMomentum.window20Share >= 0.5 &&
                 parityMomentum.window30Share > 0.5 &&
                 parityMomentum.changePp >= 0
               : input.selectedSide !== null
