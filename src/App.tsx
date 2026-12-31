@@ -280,6 +280,9 @@ function App() {
         setTradingStatus(status);
         if (message) setAccountNotice(message);
       },
+      onRequestError: (code, message) => {
+        setAccountNotice("Deriv request error" + (code ? " · " + code : "") + " · " + message);
+      },
       onBalance: (value, currency) => { balanceRef.current = value; setAccountBalance({ value, currency }); },
       onExecutionEvent: (eventType, payload, source) => {
         if (source === "AUTO") {
