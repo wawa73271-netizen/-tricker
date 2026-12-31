@@ -94,6 +94,7 @@ export class DerivTradingClient {
   private closedByUser = false;
   private connecting = false;
   private status: (status: TradingStatus, message?: string) => void;
+  private onRequestError: (code: string | null, message: string) => void;
   private onBalance: (balance: number, currency: string) => void;
   private onContract: (contract: Record<string, any>, operationId?: string) => void;
   private onPurchase: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" | "SWI"; operationId?: string; currency?: string }) => void;
@@ -101,12 +102,14 @@ export class DerivTradingClient {
 
   constructor(handlers: {
     onStatus: (status: TradingStatus, message?: string) => void;
+    onRequestError?: (code: string | null, message: string) => void;
     onBalance?: (balance: number, currency: string) => void;
     onContract?: (contract: Record<string, any>, operationId?: string) => void;
     onPurchase?: (result: { contractId: number; buyPrice?: number; payout?: number; side: TradeSide; contractType: string; barrier?: string; source?: "AUTO" | "MANUAL" | "SWI"; operationId?: string; currency?: string }) => void;
     onExecutionEvent?: (eventType: string, payload: Record<string, unknown>, source: "AUTO" | "MANUAL" | "SWI") => void;
   }) {
     this.status = handlers.onStatus;
+    this.onRequestError = handlers.onRequestError ?? (() => undefined);
     this.onBalance = handlers.onBalance ?? (() => undefined);
     this.onContract = handlers.onContract ?? (() => undefined);
     this.onPurchase = handlers.onPurchase ?? (() => undefined);
@@ -417,7 +420,7 @@ export class DerivTradingClient {
           if (message.error) pending.reject(new Error(message.error.message || "Deriv rejected the request."));
           else pending.resolve(message);
         }
-        if (message.error) this.status("ERROR", message.error.message || "Deriv trading request failed.");
+        if (message.error) this.onRequestError(message.error.code ?? null, message.error.message || "Deriv rejected a trading request.");
         if (message.balance && Number.isFinite(message.balance.balance)) this.onBalance(message.balance.balance!, message.balance.currency || this.account?.currency || "");
         if (message.proposal_open_contract) {
           const contractId = Number(message.proposal_open_contract.contract_id);
@@ -432,7 +435,7 @@ export class DerivTradingClient {
           if (message.proposal_open_contract.is_sold) this.forgetContractSubscription(contractId);
         }
       };
-      socket.onerror = () => { if (this.socket === socket) this.status("ERROR", "Deriv trading connection encountered an error."); };
+      socket.onerror = () => { if (this.socket === socket) this.onRequestError(null, "Deriv WebSocket reported a transport error; checking connection state."); };
       socket.onclose = () => {
         if (this.socket !== socket) return;
         this.socket = null;
