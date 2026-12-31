@@ -163,9 +163,10 @@ export type ParityPurchaseMomentumAssessment = {
 /**
  * Purchase protection for normal Even/Odd Run. Each window compares its
  * newest sample with the immediately preceding, equally sized sample.
- * If BOTH the newest 20- and 30-tick windows show the opposing parity above
- * 50% and gaining, block the purchase immediately. Longer windows remain
- * diagnostic context and can never override this short-term safety veto.
+ * The purchase is blocked only when BOTH the newest 20-tick and newest
+ * 30-tick windows show the opposing parity above 50% and losing selected-side
+ * share. The 40/50/100/200-tick windows remain diagnostic context and cannot
+ * override this short-term safety veto.
  */
 export function assessParityPurchaseMomentum(
   values: readonly number[],

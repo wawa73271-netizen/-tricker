@@ -1181,8 +1181,8 @@ function App() {
       }
     }
 
-    // Entry-pattern qualification is necessary but not sufficient: every
-    // Every monitored window must meet the strategy-specific floor before an automatic purchase:
+    // Entry-pattern qualification is necessary but not sufficient:
+    // every monitored window must meet the strategy-specific floor before an automatic purchase:
     // Even/Odd = 40%; Over/Under remains 42%. This also applies to the first SWI batch.
     const minimumMomentumPercent = lockedSide === "EVEN" || lockedSide === "ODD" ? 40 : 42;
     const momentumFloor = assessEntryMomentumFloor(runtime.window.values, lockedSide as DigitSide | OverUnderSide, minimumMomentumPercent);
@@ -1211,7 +1211,7 @@ function App() {
                 : (value > 4 ? "OVER_4" : "UNDER_5") === lockedSide).length;
               return size + " ticks: " + (count / size * 100).toFixed(1) + "%";
             }),
-            "Required: at least 42.0% in every window",
+            "Required: at least " + minimumMomentumPercent.toFixed(1) + "% in every window",
             "Purchase: not sent",
           ],
         });

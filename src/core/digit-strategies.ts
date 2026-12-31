@@ -142,6 +142,8 @@ function confirmTwoTickEntry<T extends DigitSide | OverUnderSide>(
   requireLeaderAgreement = true,
   requireFiftyLead = true,
 ): boolean {
+  // The 2-tick pattern is the only streak length with an additional
+  // 10-tick and 50-tick majority confirmation.
   const ten = values.slice(-10);
   const fifty = values.slice(-50);
   if (ten.length < 10 || (requireFiftyLead && fifty.length < 50)) return false;

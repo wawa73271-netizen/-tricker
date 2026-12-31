@@ -30,9 +30,12 @@ The live execution paths currently supported by the Run controller are **Digits 
 
 - Both starts from the majority in the latest 1,000 ticks. A manually selected Even or Odd side starts from that selected side.
 - The configured entry rule watches for 2, 3, or 4 consecutive opposite-parity digits followed by the first return tick. AUTO evaluates 2, 3, and 4 and uses the earliest qualifying pattern.
-- On a manual side, the return-tick confirmation requires that side to exceed 25% in both the latest 20- and 30-tick windows. In Both mode, it requires more than 50% in both windows and a non-negative change between the latest 20 ticks and the preceding 30.
-- In Both mode during ordinary Run, the selected direction can adapt when the opposite side exceeds 50% in both the latest 20- and 30-tick windows and the latest-20 share is not below the preceding-30 share. The 40/50/100/200-tick views are not direction-switch gates; they are still checked by the separate 42% purchase floor below.
-- Before each automatic Even/Odd purchase, the app estimates the conditional outcome after the exact opposite-streak length using non-overlapping historical examples. At least 30 examples are required. The observed expected net is compared with the configured negative expected-net tolerance. The 95% Wilson lower bound is calculated and displayed, but is not itself a hard purchase veto. After the entry pattern qualifies, the selected Even/Odd side must also be at least 42% in the fully populated 1,000-tick baseline and each of the six 200-, 100-, 50-, 40-, 30-, and 20-tick rolling windows; a single window below 42% blocks the purchase.
+- A 2-tick return also requires the selected side to have a strict majority in both the latest 10 ticks and latest 50 ticks. In Both mode, the 1,000-tick initial leader must agree with that side.
+- In Both mode during ordinary Run, the selected direction can adapt when the opposite side exceeds 50% in both the latest 20- and 30-tick windows and the latest-20 share is not below the preceding-30 share. The 40/50/100/200-tick views are not direction-switch gates; they are still checked by the separate 40% Even/Odd purchase floor below.
+- Before each automatic Even/Odd purchase, the app estimates the conditional outcome after the exact opposite-streak length using non-overlapping historical examples. At least 30 examples are required. The observed expected net is compared with the configured negative expected-net tolerance. The 95% Wilson lower bound is calculated and displayed, but is not itself a hard purchase veto.
+- After entry-pattern and short-window checks qualify, normal Run and SWI require the selected Even/Odd side to be at least 40% in the fully populated 1,000-tick baseline and each of the 200, 100, 50, 40, 30, and 20-tick rolling windows. A single unavailable or failing window blocks the purchase.
+- Normal Run additionally blocks an Even/Odd purchase when the opposite side is above 50% and gaining in both the latest 20-tick and latest 30-tick windows. This veto compares each latest window with the immediately preceding window of the same size. The 40/50/100/200-tick windows remain available as diagnostic context but cannot override the 20+30 veto.
+- Momentum is rechecked immediately before each Normal or Fast Even/Odd purchase. Pause, Stop, a direction change, feed failure, or the short-window veto can cancel a pending purchase.
 
 ### Over 4 / Under 5
 
@@ -51,10 +54,10 @@ The live execution paths currently supported by the Run controller are **Digits 
 
 ### Shared automatic entry momentum floor
 
-- The 42% floor applies to automatic Even/Odd and Over/Under entries in ordinary Run and to the first SWI batch after its entry trigger qualifies.
+- The strategy-specific floor applies to automatic Even/Odd and Over/Under entries in ordinary Run and to the first SWI batch after its entry trigger qualifies: Even/Odd requires 40%; Over/Under requires 42%.
 - The seven checked windows are the 1,000-tick baseline plus the 200, 100, 50, 40, 30, and 20-tick rolling windows. The selected contract side is measured independently in each window using parity for Even/Odd and digits 5–9 versus 0–4 for Over/Under.
 - Every window must contain its full number of ticks. If the 1,000-tick baseline or any rolling window is not ready, no purchase is sent for that entry.
-- Exactly 42.0% passes. A value below 42.0% in even one window blocks the entire entry, even when the opposite-streak/return-touch trigger and all other checks pass.
+- Exactly the configured 40.0% or 42.0% floor passes. A lower value in even one window blocks the entire entry, even when the opposite-streak/return-touch trigger and all other checks pass.
 - The block is recorded in Live Intelligence with the selected side and the window percentages that caused the rejection. A fresh qualifying entry is required; this filter does not alter the configured streak length, direction-switch rules, quote estimator, stake, purchase quantity, or FAST/NORMAL dispatch behavior.
 - Manual purchases and Matches/Differs are not covered by this Even/Odd / Over/Under momentum floor.
 
