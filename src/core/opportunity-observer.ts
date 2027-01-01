@@ -16,7 +16,8 @@ type PendingCandidate = OpportunityCandidate & {
 };
 type TickInput = { marketSymbol: string; digit: number; quote: string; observedAt: string; tickSequence: number; values: readonly number[] };
 type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; opposite_rate_pp_per_tick: number | null; relative_momentum_gap_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
-const EVEN_ODD_SIZES = [20, 30, 40, 50, 100, 200, 1_000] as const;
+const EVEN_ODD_WINDOWS = [20, 30, 40, 50, 100, 200] as const;
+const EVEN_ODD_SIZES = [...EVEN_ODD_WINDOWS, 1_000] as const;
 const OVER_UNDER_SIZES = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000] as const;
 const sideFor = (strategy: ResearchStrategy, digit: number): ResearchDirection =>
   strategy === "EVEN_ODD" ? (digit % 2 === 0 ? "EVEN" : "ODD") : (digit > 4 ? "OVER_4" : "UNDER_5");
@@ -114,6 +115,7 @@ export class OpportunityObserver {
 
     const featureFor = (strategy: ResearchStrategy, direction: ResearchDirection) => {
       const windows: Record<string, WindowFeature> = {};
+      let baseline1000: WindowFeature | null = null;
       for (const size of strategy === "EVEN_ODD" ? EVEN_ODD_SIZES : OVER_UNDER_SIZES) {
         const sample = values.slice(-size);
         const selectedCount = sample.filter(value => isSelected(strategy, direction, value)).length;
@@ -125,7 +127,7 @@ export class OpportunityObserver {
         const acceleration = rate !== null && previousRate !== undefined ? rate - previousRate : null;
         if (selectedPct !== null) this.previousShare.set(key, selectedPct);
         if (rate !== null) this.previousRate.set(key, rate);
-        windows[String(size)] = {
+        const feature: WindowFeature = {
           sample_size: sample.length,
           selected_count: selectedCount,
           selected_pct: selectedPct === null ? null : Number(selectedPct.toFixed(3)),
@@ -135,6 +137,8 @@ export class OpportunityObserver {
           relative_momentum_gap_pp_per_tick: rate === null ? null : Number((2 * rate).toFixed(5)),
           acceleration_pp_per_tick2: acceleration === null ? null : Number(acceleration.toFixed(5)),
         };
+        if (size === 1_000) baseline1000 = feature;
+        else windows[String(size)] = feature;
       }
 
       const counts = Array(10).fill(0) as number[];
@@ -174,6 +178,7 @@ export class OpportunityObserver {
       }) : null;
       return {
         windows,
+        baseline_1000: baseline1000,
         green_blue: {
           green: strongDigits[0] ?? null,
           blue: strongDigits[1] ?? null,
