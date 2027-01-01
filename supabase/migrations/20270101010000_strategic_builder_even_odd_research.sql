@@ -15,7 +15,7 @@ returns table (
   purchase_count bigint,
   actual_wins bigint,
   actual_losses bigint,
-  actual_net numeric
+  actual_net_by_currency jsonb
 )
 language plpgsql
 stable
@@ -67,11 +67,18 @@ begin
       count(*)::bigint as purchase_count,
       count(*) filter (where t.status = 'won')::bigint as actual_wins,
       count(*) filter (where t.status = 'lost')::bigint as actual_losses,
-      coalesce(sum(t.profit_loss), 0)::numeric as actual_net
-    from public.trades t
-    where t.details->>'source' = 'normal_run'
-      and t.details->>'candidate_id' is not null
-    group by t.details->>'candidate_id'
+      coalesce(jsonb_object_agg(coalesce(currency, 'UNKNOWN'), net_by_currency), '{}'::jsonb) as actual_net_by_currency
+    from (
+      select
+        t.details->>'candidate_id' as candidate_id,
+        t.currency,
+        coalesce(sum(t.profit_loss), 0)::numeric as net_by_currency
+      from public.trades t
+      where t.details->>'source' = 'normal_run'
+        and t.details->>'candidate_id' is not null
+      group by t.details->>'candidate_id', t.currency
+    ) currency_totals
+    group by candidate_id
   )
   select
     c.trigger_count,
@@ -84,7 +91,7 @@ begin
     coalesce(a.purchase_count, 0),
     coalesce(a.actual_wins, 0),
     coalesce(a.actual_losses, 0),
-    coalesce(a.actual_net, 0)
+    coalesce(a.actual_net_by_currency, '{}'::jsonb)
   from candidates c
   left join outcomes o using (candidate_id)
   left join evaluations ev using (candidate_id)
