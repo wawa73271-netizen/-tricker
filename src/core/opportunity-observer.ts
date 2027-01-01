@@ -16,7 +16,7 @@ type PendingCandidate = OpportunityCandidate & {
 };
 type TickInput = { marketSymbol: string; digit: number; quote: string; observedAt: string; tickSequence: number; values: readonly number[] };
 type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; opposite_rate_pp_per_tick: number | null; relative_momentum_gap_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
-const EVEN_ODD_WINDOWS = [20, 30, 40, 50, 100, 200] as const;
+const EVEN_ODD_WINDOWS = [5, 10, 15, 20, 30, 40, 50, 100, 200, 500] as const;
 const EVEN_ODD_SIZES = [...EVEN_ODD_WINDOWS, 1_000] as const;
 const OVER_UNDER_SIZES = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000] as const;
 const sideFor = (strategy: ResearchStrategy, digit: number): ResearchDirection =>
