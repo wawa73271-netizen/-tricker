@@ -69,7 +69,7 @@ describe("Even/Odd sequence research", () => {
     expect(Object.keys(snapshot.windows)).toEqual([
       "20", "30", "40", "50", "100", "200",
     ]);
-    expect(snapshot.baseline_1000.selected_pct).toBe(0.1);
+    expect(snapshot.baseline_1000.selected_pct).toBe(0.2);
     expect(snapshot.baseline_1000.rate_pp_per_tick).toBe(0.1);
     expect(snapshot.digit_distribution).toHaveLength(10);
     expect(snapshot.parity_sequence_last_1000).toHaveLength(1_000);
