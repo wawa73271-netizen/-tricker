@@ -190,7 +190,8 @@ function App() {
     const values = runtimeFor(symbol).window.values.slice(-1_000);
     const parity = (digits: readonly number[]) => digits.map(value => value % 2 === 0 ? "E" : "O").join("");
     const windows: Record<string, Record<string, number | null>> = {};
-    for (const size of [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 1_000]) {
+    let baseline1000: Record<string, number | null> | null = null;
+    for (const size of [20, 30, 40, 50, 100, 200, 1_000]) {
       const sample = values.slice(-size);
       const evenCount = sample.filter(value => value % 2 === 0).length;
       const oddCount = sample.length - evenCount;
@@ -200,7 +201,7 @@ function App() {
       const previousEvenPct = previous.length ? previous.filter(value => value % 2 === 0).length / previous.length * 100 : null;
       const previousOddPct = previous.length ? 100 - previousEvenPct! : null;
       const rate = evenPct !== null && previousEvenPct !== null ? (evenPct - previousEvenPct) / size : null;
-      windows[String(size)] = {
+      const reading = {
         sample_size: sample.length, even_count: evenCount, odd_count: oddCount,
         even_pct: evenPct === null ? null : Number(evenPct.toFixed(3)),
         odd_pct: oddPct === null ? null : Number(oddPct.toFixed(3)),
@@ -210,6 +211,8 @@ function App() {
         odd_rate_pp_per_tick: rate === null ? null : Number((-rate).toFixed(5)),
         relative_momentum_gap_pp_per_tick: rate === null ? null : Number((2 * rate).toFixed(5)),
       };
+      if (size === 1_000) baseline1000 = reading;
+      else windows[String(size)] = reading;
     }
     const counts = Array(10).fill(0) as number[];
     values.forEach(value => { if (Number.isInteger(value) && value >= 0 && value <= 9) counts[value] += 1; });
@@ -257,6 +260,8 @@ function App() {
       parity_sequence_last_64: parity(values.slice(-64)),
       parity_sequence_last_200: parity(values.slice(-200)),
       windows,
+      baseline_1000: baseline1000,
+      window_semantics: "Each rolling window includes the latest observed tick; the 1,000-tick baseline is separate.",
       green_blue: { green:greenBlue[0] ?? null, blue:greenBlue[1] ?? null, status:greenBlueStatus },
       strong_digit_counts_1000: ranked.slice(0,2),
       digit_distribution: digitDistribution,
