@@ -14,7 +14,7 @@ type ResearchRow = {
   actual_losses: number;
   actual_net_by_currency: Record<string, number>;
 };
-const WINDOWS = [20, 30, 40, 50, 100, 200] as const;
+const WINDOWS = [5, 10, 15, 20, 30, 40, 50, 100, 200, 500] as const;
 const pct = (n: number) => n.toFixed(1) + "%";
 const num = (n: number) => n.toLocaleString();
 function wilson(successes: number, total: number) {
@@ -112,7 +112,7 @@ export default function StrategicBuilder() {
         </div>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
-            <thead><tr className="border-b border-white/10 text-slate-400"><th className="px-2 py-3">Trigger time</th><th className="px-2 py-3">Direction</th><th className="px-2 py-3">20%</th><th className="px-2 py-3">30%</th><th className="px-2 py-3">40%</th><th className="px-2 py-3">50%</th><th className="px-2 py-3">100%</th><th className="px-2 py-3">200%</th><th className="px-2 py-3">1,000%</th><th className="px-2 py-3">Next tick</th><th className="px-2 py-3">Actual contracts</th><th className="px-2 py-3">Actual result</th><th className="px-2 py-3">Details</th></tr></thead>
+            <thead><tr className="border-b border-white/10 text-slate-400"><th className="px-2 py-3">Trigger time</th><th className="px-2 py-3">Direction</th><th className="px-2 py-3">5%</th><th className="px-2 py-3">10%</th><th className="px-2 py-3">15%</th><th className="px-2 py-3">20%</th><th className="px-2 py-3">30%</th><th className="px-2 py-3">40%</th><th className="px-2 py-3">50%</th><th className="px-2 py-3">100%</th><th className="px-2 py-3">200%</th><th className="px-2 py-3">500%</th><th className="px-2 py-3">1,000%</th><th className="px-2 py-3">Next tick</th><th className="px-2 py-3">Actual contracts</th><th className="px-2 py-3">Actual result</th><th className="px-2 py-3">Details</th></tr></thead>
             <tbody>{individualEntries.map((entry,index)=>{
               const id=entry.observed_at+"-"+entry.trigger_count+"-"+entry.direction+"-"+index;
               const actualResolved=entry.actual_wins+entry.actual_losses;
@@ -122,14 +122,14 @@ export default function StrategicBuilder() {
               return <Fragment key={id}><tr className="border-b border-white/5 hover:bg-white/[0.03]">
                 <td className="whitespace-nowrap px-2 py-3 text-slate-300">{new Date(entry.observed_at).toLocaleString()}</td>
                 <td className="px-2 py-3 font-semibold">{entry.direction}</td>
-                {[20,30,40,50,100,200].map(w=><td key={w} className="px-2 py-3 tabular-nums">{share(w)}</td>)}
+                {[5,10,15,20,30,40,50,100,200,500].map(w=><td key={w} className="px-2 py-3 tabular-nums">{share(w)}</td>)}
                 <td className="px-2 py-3 tabular-nums">{typeof baseline==="number"?pct(baseline):"—"}</td>
                 <td className="px-2 py-3">{entry.simulated_outcome==="WIN"?<span className="font-semibold text-emerald-300">WIN</span>:entry.simulated_outcome==="LOSS"?<span className="font-semibold text-rose-300">LOSS</span>:<span className="text-slate-400">PENDING</span>}</td>
                 <td className="px-2 py-3 tabular-nums">{num(entry.purchase_count)}</td>
                 <td className="px-2 py-3">{actualResolved? <span><b className="text-emerald-300">{entry.actual_wins}W</b> / <b className="text-rose-300">{entry.actual_losses}L</b></span> : "—"}</td>
                 <td className="px-2 py-3"><button className="rounded-md border border-white/15 px-2 py-1 text-cyan-200" onClick={()=>setExpandedEntry(expandedEntry===id?null:id)}>{expandedEntry===id?"Hide":"View"}</button></td>
               </tr>
-              {expandedEntry===id&&<tr className="border-b border-white/10 bg-slate-950/70"><td colSpan={13} className="px-3 py-3">
+              {expandedEntry===id&&<tr className="border-b border-white/10 bg-slate-950/70"><td colSpan={17} className="px-3 py-3">
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <div><div className="text-xs text-slate-500">ENTRY CLASSIFICATION</div><b>{entry.trigger_count}-streak · {entry.direction}</b><div className="text-xs text-slate-400">{new Date(entry.observed_at).toLocaleString()}</div></div>
                   <div><div className="text-xs text-slate-500">RUN SIGNAL</div><b>{entry.bot_signal_detected?"Signal generated":"No signal / rejected"}</b><div className="text-xs text-slate-400">{entry.reason_code?entry.reason_code.replaceAll("_"," "):"No reason recorded"}</div></div>
