@@ -1,5 +1,13 @@
 -- Read-only, de-identified pooled Even/Odd opportunity research for Strategic Builder.
 -- Raw run_events and trades remain protected by their existing owner-scoped RLS policies.
+create index if not exists run_events_strategic_builder_type_time_idx
+  on public.run_events (event_type, event_at desc)
+  where event_type in ('opportunity_detected', 'opportunity_outcome', 'opportunity_evaluated');
+
+create index if not exists trades_normal_run_candidate_idx
+  on public.trades ((details->>'candidate_id'))
+  where details->>'source' = 'normal_run' and details->>'candidate_id' is not null;
+
 create or replace function public.get_shared_even_odd_research(
   p_offset integer default 0,
   p_limit integer default 5000
