@@ -47,6 +47,10 @@ export default function StrategicBuilder() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [loadedAt, setLoadedAt] = useState<string|null>(null);
+  const [entryOutcomeFilter, setEntryOutcomeFilter] = useState<"ALL"|"WIN"|"LOSS"|"PENDING">("ALL");
+  const [entryDirectionFilter, setEntryDirectionFilter] = useState<"ALL"|"EVEN"|"ODD">("ALL");
+  const [entryPurchaseFilter, setEntryPurchaseFilter] = useState<"ALL"|"PURCHASED"|"NOT_PURCHASED">("ALL");
+  const [expandedEntry, setExpandedEntry] = useState<string|null>(null);
   const load = useCallback(async () => {
     if (!supabaseReady || !supabase) { setError("Research database is not connected."); setLoading(false); return; }
     setLoading(true); setError("");
@@ -71,6 +75,11 @@ export default function StrategicBuilder() {
     const actualWinRate = actualResolved ? actualWins / actualResolved * 100 : null;
     return {opportunities,hypotheticalWins,hypotheticalLosses,decided,actualWins,actualLosses,purchases,netByCurrency,actualResolved,actualWinRate};
   }, [scoped]);
+  const individualEntries = useMemo(() => scoped.filter(r =>
+    (entryOutcomeFilter === "ALL" || (entryOutcomeFilter === "PENDING" ? !r.simulated_outcome : r.simulated_outcome === entryOutcomeFilter)) &&
+    (entryDirectionFilter === "ALL" || r.direction === entryDirectionFilter) &&
+    (entryPurchaseFilter === "ALL" || (entryPurchaseFilter === "PURCHASED" ? r.purchase_count > 0 : r.purchase_count === 0))
+  ), [scoped, entryOutcomeFilter, entryDirectionFilter, entryPurchaseFilter]);
   const lossRate = stats.decided ? stats.hypotheticalLosses/stats.decided*100 : null;
   const ci = wilson(stats.hypotheticalLosses, stats.decided);
   const peerRates = [2,3,4].map(n => { const s=rows.filter(r=>r.trigger_count===n && r.simulated_outcome); return s.length ? s.filter(r=>r.simulated_outcome==="LOSS").length/s.length : null; }).filter((v): v is number => v !== null);
@@ -91,6 +100,52 @@ export default function StrategicBuilder() {
       </section>
       <section><div className="mb-3 flex items-end justify-between"><div><div className="text-xs tracking-widest text-cyan-300">PERCENTAGE RANGES AT ENTRY</div><h2 className="text-lg font-semibold">Wins versus losses by rolling window</h2></div><span className="text-xs text-slate-500">Trigger tick snapshot</span></div><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{WINDOWS.map(w=><RangeSummary key={w} rows={scoped} windowSize={w}/>)}</div><p className="mt-2 text-xs text-slate-500">Ranges show the minimum and maximum recorded selected-side percentages for each outcome; they are observed data ranges, not fixed trading thresholds. The 1,000-tick baseline is shown separately below and is never merged into the six rolling windows.</p></section>
       <section><div className="mb-3 text-xs tracking-widest text-cyan-300">LONG CONTEXT</div><h2 className="mb-3 text-lg font-semibold">Separate 1,000-tick baseline</h2><div className="grid gap-3 sm:grid-cols-2">{(["EVEN","ODD"] as const).map(side=>{const vals=scoped.filter(r=>r.direction===side).map(r=>r.feature_snapshot?.baseline_1000?.selected_pct).filter((v):v is number=>typeof v==="number");const range=vals.length?pct(Math.min(...vals))+" – "+pct(Math.max(...vals)):"—";return <div key={side} className="rounded-xl border border-white/10 bg-slate-950/40 p-3"><div className="text-xs text-slate-400">{side} SELECTED DIRECTION · 1,000 TICKS</div><b className="mt-2 block">{range}</b><small className="text-slate-500">{num(vals.length)} recorded opportunities</small></div>;})}</div></section>
+      <section className="rounded-xl border border-white/10 bg-slate-900/60 p-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div><div className="text-xs tracking-widest text-cyan-300">INDIVIDUAL ENTRY HISTORY</div><h2 className="text-lg font-semibold">Every recorded {selected}-streak opportunity</h2><p className="mt-1 text-xs text-slate-400">One row per valid trigger. Hypothetical next-tick results are separate from actual contract settlements.</p></div>
+          <div className="text-xs text-slate-400">{num(individualEntries.length)} entries shown · {num(scoped.length)} total</div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <label className="text-xs text-slate-400">Entry result<select aria-label="Filter by entry result" value={entryOutcomeFilter} onChange={e=>setEntryOutcomeFilter(e.target.value as typeof entryOutcomeFilter)} className="ml-2 rounded-lg border border-white/15 bg-slate-950 px-2 py-2 text-slate-100"><option value="ALL">All results</option><option value="WIN">Hypothetical wins</option><option value="LOSS">Hypothetical losses</option><option value="PENDING">No next-tick result</option></select></label>
+          <label className="text-xs text-slate-400">Direction<select aria-label="Filter by direction" value={entryDirectionFilter} onChange={e=>setEntryDirectionFilter(e.target.value as typeof entryDirectionFilter)} className="ml-2 rounded-lg border border-white/15 bg-slate-950 px-2 py-2 text-slate-100"><option value="ALL">Even and Odd</option><option value="EVEN">EVEN</option><option value="ODD">ODD</option></select></label>
+          <label className="text-xs text-slate-400">Purchase<select aria-label="Filter by purchase" value={entryPurchaseFilter} onChange={e=>setEntryPurchaseFilter(e.target.value as typeof entryPurchaseFilter)} className="ml-2 rounded-lg border border-white/15 bg-slate-950 px-2 py-2 text-slate-100"><option value="ALL">All opportunities</option><option value="PURCHASED">Purchased</option><option value="NOT_PURCHASED">Not purchased</option></select></label>
+        </div>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
+            <thead><tr className="border-b border-white/10 text-slate-400"><th className="px-2 py-3">Trigger time</th><th className="px-2 py-3">Direction</th><th className="px-2 py-3">20%</th><th className="px-2 py-3">30%</th><th className="px-2 py-3">40%</th><th className="px-2 py-3">50%</th><th className="px-2 py-3">100%</th><th className="px-2 py-3">200%</th><th className="px-2 py-3">1,000%</th><th className="px-2 py-3">Next tick</th><th className="px-2 py-3">Actual contracts</th><th className="px-2 py-3">Actual result</th><th className="px-2 py-3">Details</th></tr></thead>
+            <tbody>{individualEntries.map((entry,index)=>{
+              const id=entry.observed_at+"-"+entry.trigger_count+"-"+entry.direction+"-"+index;
+              const actualResolved=entry.actual_wins+entry.actual_losses;
+              const net=Object.entries(entry.actual_net_by_currency||{}).map(([currency,amount])=>currency+" "+Number(amount).toFixed(2)).join(" · ");
+              const share=(window:number)=>{const value=entry.feature_snapshot?.windows?.[String(window)]?.selected_pct;return typeof value==="number"?pct(value):"—";};
+              const baseline=entry.feature_snapshot?.baseline_1000?.selected_pct;
+              return <React.Fragment key={id}><tr className="border-b border-white/5 hover:bg-white/[0.03]">
+                <td className="whitespace-nowrap px-2 py-3 text-slate-300">{new Date(entry.observed_at).toLocaleString()}</td>
+                <td className="px-2 py-3 font-semibold">{entry.direction}</td>
+                {[20,30,40,50,100,200].map(w=><td key={w} className="px-2 py-3 tabular-nums">{share(w)}</td>)}
+                <td className="px-2 py-3 tabular-nums">{typeof baseline==="number"?pct(baseline):"—"}</td>
+                <td className="px-2 py-3">{entry.simulated_outcome==="WIN"?<span className="font-semibold text-emerald-300">WIN</span>:entry.simulated_outcome==="LOSS"?<span className="font-semibold text-rose-300">LOSS</span>:<span className="text-slate-400">PENDING</span>}</td>
+                <td className="px-2 py-3 tabular-nums">{num(entry.purchase_count)}</td>
+                <td className="px-2 py-3">{actualResolved? <span><b className="text-emerald-300">{entry.actual_wins}W</b> / <b className="text-rose-300">{entry.actual_losses}L</b></span> : "—"}</td>
+                <td className="px-2 py-3"><button className="rounded-md border border-white/15 px-2 py-1 text-cyan-200" onClick={()=>setExpandedEntry(expandedEntry===id?null:id)}>{expandedEntry===id?"Hide":"View"}</button></td>
+              </tr>
+              {expandedEntry===id&&<tr className="border-b border-white/10 bg-slate-950/70"><td colSpan={13} className="px-3 py-3">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div><div className="text-xs text-slate-500">ENTRY CLASSIFICATION</div><b>{entry.trigger_count}-streak · {entry.direction}</b><div className="text-xs text-slate-400">{new Date(entry.observed_at).toLocaleString()}</div></div>
+                  <div><div className="text-xs text-slate-500">RUN SIGNAL</div><b>{entry.bot_signal_detected?"Signal generated":"No signal / rejected"}</b><div className="text-xs text-slate-400">{entry.reason_code?entry.reason_code.replaceAll("_"," "):"No reason recorded"}</div></div>
+                  <div><div className="text-xs text-slate-500">ACTUAL CONTRACT SETTLEMENTS</div><b>{entry.actual_wins} wins · {entry.actual_losses} losses</b><div className="text-xs text-slate-400">{entry.purchase_count} purchases · {actualResolved} settled</div></div>
+                  <div><div className="text-xs text-slate-500">ACTUAL NET P/L</div><b>{net||"—"}</b><div className="text-xs text-slate-400">Currency totals kept separate</div></div>
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{WINDOWS.map(w=>{const f=entry.feature_snapshot?.windows?.[String(w)];return <div key={w} className="rounded-lg border border-white/10 p-2"><b>{w}-tick window</b><div className="mt-1 text-xs text-slate-300">Selected {f?.selected_pct==null?"—":pct(f.selected_pct)} · Opposite {f?.opposite_pct==null?"—":pct(f.opposite_pct)}</div><div className="text-xs text-slate-400">Momentum {f?.rate_pp_per_tick==null?"—":f.rate_pp_per_tick.toFixed(5)+" pp/tick"} · Sample {f?.sample_size??"—"}</div></div>;})}
+                  <div className="rounded-lg border border-white/10 p-2"><b>1,000-tick baseline</b><div className="mt-1 text-xs text-slate-300">Selected {baseline==null?"—":pct(baseline)} · Opposite {entry.feature_snapshot?.baseline_1000?.opposite_pct==null?"—":pct(entry.feature_snapshot.baseline_1000.opposite_pct)}</div><div className="text-xs text-slate-400">Momentum {entry.feature_snapshot?.baseline_1000?.rate_pp_per_tick==null?"—":entry.feature_snapshot.baseline_1000.rate_pp_per_tick.toFixed(5)+" pp/tick"}</div></div>
+                </div>
+              </td></tr>}</React.Fragment>;
+            })}</tbody>
+          </table>
+          {!individualEntries.length&&<div className="py-8 text-center text-sm text-slate-500">No entries match these filters.</div>}
+        </div>
+        <p className="mt-3 text-xs text-slate-500">The row result is the simulated next-tick outcome. Actual contract wins, losses and net P/L are shown separately. The current pooled research record contains per-entry settlement totals, not a separate expandable record for every contract.</p>
+      </section>
       <section className="rounded-xl border border-white/10 bg-slate-900/60 p-4"><h2 className="font-semibold">Opportunity handling</h2><div className="mt-3 grid gap-2 text-sm sm:grid-cols-3"><div><span className="text-slate-400">RUN signal generated</span><b className="mt-1 block">{num(scoped.filter(r=>r.bot_signal_detected).length)}</b></div><div><span className="text-slate-400">Not purchased / rejected</span><b className="mt-1 block">{num(scoped.filter(r=>!r.bot_signal_detected).length)}</b></div><div><span className="text-slate-400">Opportunities without next-tick result</span><b className="mt-1 block">{num(scoped.filter(r=>!r.simulated_outcome).length)}</b></div></div><div className="mt-4 border-t border-white/10 pt-3"><div className="mb-2 text-xs text-slate-400">RECORDED NON-SIGNAL REASONS</div>{Object.entries(scoped.filter(r=>!r.bot_signal_detected).reduce((acc,r)=>{const key=r.reason_code||"reason_not_recorded";acc[key]=(acc[key]||0)+1;return acc;},{} as Record<string,number>)).sort((a,b)=>b[1]-a[1]).map(([reason,count])=><div key={reason} className="flex justify-between gap-3 py-1 text-xs"><span className="text-slate-300">{reason.replaceAll("_"," ")}</span><b>{num(count)}</b></div>)}</div><p className="mt-3 text-xs text-slate-500">Actual purchases are linked to the recorded opportunity. One opportunity can produce multiple contracts.</p></section>
     </>}
   </main>;
