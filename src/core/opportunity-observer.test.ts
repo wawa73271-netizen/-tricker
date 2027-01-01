@@ -47,7 +47,7 @@ describe("Even/Odd sequence research", () => {
   it("captures the full Even/Odd entry snapshot and seeds momentum from the initial 1,000 ticks", () => {
     const observer = new OpportunityObserver();
     const baseline = Array(1_000).fill(1);
-    baseline[0] = 2;
+    baseline[997] = 2;
     observer.reset(baseline);
     const values = [...baseline, 2];
     const result = observer.observe({
