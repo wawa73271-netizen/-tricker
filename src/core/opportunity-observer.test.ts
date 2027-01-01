@@ -12,6 +12,21 @@ const step = (observer: OpportunityObserver, digits: number[], sequence: number)
   });
 
 describe("Even/Odd sequence research", () => {
+  it("records only the exact 2-, 3-, or 4-tick streak at the first return touch", () => {
+    for (const streakLength of [2, 3, 4] as const) {
+      const observer = new OpportunityObserver();
+      const values = [...Array(streakLength).fill(1), 2];
+      let result = { candidates: [], events: [] } as ReturnType<OpportunityObserver["observe"]>;
+      values.forEach((_, index) => {
+        result = step(observer, values.slice(0, index + 1), index + 1);
+      });
+      expect(result.candidates.map(candidate => candidate.trigger_count)).toEqual([streakLength]);
+      const detected = result.events.find(event => event.eventType === "opportunity_detected");
+      expect(detected?.payload.streak_classification).toBe("EXACT_LENGTH");
+    }
+  });
+
+
   it("records a six-tick continuation sequence as OOEEEE", () => {
     const observer = new OpportunityObserver();
     step(observer,[1],1);
