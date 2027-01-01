@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase, supabaseReady } from "../lib/supabase";
 
 type ResearchRow = {
@@ -119,7 +119,7 @@ export default function StrategicBuilder() {
               const net=Object.entries(entry.actual_net_by_currency||{}).map(([currency,amount])=>currency+" "+Number(amount).toFixed(2)).join(" · ");
               const share=(window:number)=>{const value=entry.feature_snapshot?.windows?.[String(window)]?.selected_pct;return typeof value==="number"?pct(value):"—";};
               const baseline=entry.feature_snapshot?.baseline_1000?.selected_pct;
-              return <React.Fragment key={id}><tr className="border-b border-white/5 hover:bg-white/[0.03]">
+              return <Fragment key={id}><tr className="border-b border-white/5 hover:bg-white/[0.03]">
                 <td className="whitespace-nowrap px-2 py-3 text-slate-300">{new Date(entry.observed_at).toLocaleString()}</td>
                 <td className="px-2 py-3 font-semibold">{entry.direction}</td>
                 {[20,30,40,50,100,200].map(w=><td key={w} className="px-2 py-3 tabular-nums">{share(w)}</td>)}
@@ -139,7 +139,7 @@ export default function StrategicBuilder() {
                 <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{WINDOWS.map(w=>{const f=entry.feature_snapshot?.windows?.[String(w)];return <div key={w} className="rounded-lg border border-white/10 p-2"><b>{w}-tick window</b><div className="mt-1 text-xs text-slate-300">Selected {f?.selected_pct==null?"—":pct(f.selected_pct)} · Opposite {f?.opposite_pct==null?"—":pct(f.opposite_pct)}</div><div className="text-xs text-slate-400">Momentum {f?.rate_pp_per_tick==null?"—":f.rate_pp_per_tick.toFixed(5)+" pp/tick"} · Sample {f?.sample_size??"—"}</div></div>;})}
                   <div className="rounded-lg border border-white/10 p-2"><b>1,000-tick baseline</b><div className="mt-1 text-xs text-slate-300">Selected {baseline==null?"—":pct(baseline)} · Opposite {entry.feature_snapshot?.baseline_1000?.opposite_pct==null?"—":pct(entry.feature_snapshot.baseline_1000.opposite_pct)}</div><div className="text-xs text-slate-400">Momentum {entry.feature_snapshot?.baseline_1000?.rate_pp_per_tick==null?"—":entry.feature_snapshot.baseline_1000.rate_pp_per_tick.toFixed(5)+" pp/tick"}</div></div>
                 </div>
-              </td></tr>}</React.Fragment>;
+              </td></tr>}</Fragment>;
             })}</tbody>
           </table>
           {!individualEntries.length&&<div className="py-8 text-center text-sm text-slate-500">No entries match these filters.</div>}
