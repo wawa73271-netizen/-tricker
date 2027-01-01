@@ -23,9 +23,10 @@ describe("Even/Odd sequence research", () => {
     step(observer,[1,3,1,3,2,4,6],7);
     const complete = step(observer,[1,3,1,3,2,4,6,8],8).events
       .filter(event=>event.payload.sequence_only===true);
-    expect(complete).toHaveLength(3);
-    expect(complete.every(event=>event.payload.sequence_pattern_6==="OOEEEE")).toBe(true);
-    expect(complete.every(event=>event.payload.outcome==="WIN")).toBe(true);
+    expect(complete).toHaveLength(1);
+    expect(complete[0].payload.trigger_count).toBe(4);
+    expect(complete[0].payload.sequence_pattern_6==="OOEEEE").toBe(true);
+    expect(complete[0].payload.outcome==="WIN").toBe(true);
   });
 
   it("captures the full Even/Odd entry snapshot and seeds momentum from the initial 1,000 ticks", () => {
@@ -50,7 +51,7 @@ describe("Even/Odd sequence research", () => {
     expect(detected).toBeDefined();
     const snapshot = detected!.payload.feature_snapshot as Record<string, any>;
     expect(Object.keys(snapshot.windows)).toEqual([
-      "5", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", "150", "200", "1000",
+      "20", "30", "40", "50", "100", "200", "1000",
     ]);
     expect(snapshot.windows["1000"].selected_pct).toBe(0.1);
     expect(snapshot.windows["1000"].rate_pp_per_tick).toBe(0.1);
@@ -68,12 +69,13 @@ describe("Even/Odd sequence research", () => {
     step(observer,[1,3,1],3);
     step(observer,[1,3,1,3],4);
     const touch = step(observer,[1,3,1,3,2],5);
-    expect(touch.candidates.map(item=>item.trigger_count)).toEqual([2,3,4]);
+    expect(touch.candidates.map(item=>item.trigger_count)).toEqual([4]);
     const first = step(observer,[1,3,1,3,2,1],6).events;
     expect(first.filter(event=>event.payload.sequence_only!==true).every(event=>event.payload.outcome==="LOSS")).toBe(true);
     step(observer,[1,3,1,3,2,1,2],7);
     const complete = step(observer,[1,3,1,3,2,1,2,1],8).events.filter(event=>event.payload.sequence_only===true);
-    expect(complete).toHaveLength(3);
-    expect(complete.every(event=>event.payload.sequence_pattern_6==="OOEOEO")).toBe(true);
+    expect(complete).toHaveLength(1);
+    expect(complete[0].payload.trigger_count).toBe(4);
+    expect(complete[0].payload.sequence_pattern_6==="OOEOEO").toBe(true);
   });
 });
