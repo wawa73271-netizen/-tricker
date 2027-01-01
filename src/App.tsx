@@ -11,7 +11,6 @@ import { getInitialParityLeader, getParityMomentum, assessParityPurchaseMomentum
 import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-markets";
 import { RunResearchRecorder } from "./core/run-recorder";
 import { OpportunityObserver, type OpportunityCandidate } from "./core/opportunity-observer";
-import StrategyBuilder from "./components/StrategyBuilder";
 import BotBuilderStudio from "./components/BotBuilderStudio";
 import { supabase, supabaseReady, supabaseInitializationError } from "./lib/supabase";
 
@@ -62,7 +61,7 @@ function createRuntime(windowSize = 1_000): Runtime {
   };
 }
 function App() {
-  const [activeTab, setActiveTab] = useState<"builder" | "analyzer" | "intelligence" | "strategy">("builder");
+  const [activeTab, setActiveTab] = useState<"builder" | "analyzer" | "intelligence">("builder");
   const [displayDirection, setDisplayDirection] = useState<string | null>(null);
   const [displayStreak, setDisplayStreak] = useState<{ side: string | null; count: number }>({ side: null, count: 0 });
   const [executionSettings, setExecutionSettings] = useState<ExecutionSettings>({ stake: 1, profitTarget: 5, lossLimit: 10, entryCount: 3, entryMode: "3", tradeType: "Digits", digitContract: "Even / Odd", contractSide: "Both", comparisonDigit: 0, purchasesPerSignal: 1, swiRuns: 3, negativeEvTolerancePercent: 1 });
@@ -1927,7 +1926,7 @@ function App() {
         <div className="brand"><span className="brand-mark">T</span><div><strong>TRICKER</strong><small>MAZIWA TRADERS · EXTREME DIGIT IMBALANCE</small></div></div>
         <div className="topbar-actions flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2"><span className="status" title={feedMessage}><i /> Market data{displayFeedStatus ? " · " + displayFeedStatus.replace("_", " ") : ""}</span><span className="status">Trading · {tradingStatus.replace("_", " ")}{accountBalance ? " · " + accountBalance.value.toFixed(2) + " " + accountBalance.currency : ""}</span>{accountNotice && <span className="deriv-auth-message" role="status">{accountNotice}</span>}<AuthControl /></div>
       </header>
-      <nav className="main-tabs flex w-full min-w-0 flex-wrap items-stretch" aria-label="Main sections"><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "builder" ? "selected" : ""}`} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "analyzer" ? "selected" : ""}`} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "intelligence" ? "selected" : ""}`} onClick={() => setActiveTab("intelligence")}>Live Intelligence</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "strategy" ? "selected" : ""}`} onClick={() => setActiveTab("strategy")}>Strategy Builder</button></nav>
+      <nav className="main-tabs flex w-full min-w-0 flex-wrap items-stretch" aria-label="Main sections"><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "builder" ? "selected" : ""}`} onClick={() => setActiveTab("builder")}>Bot Builder</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "analyzer" ? "selected" : ""}`} onClick={() => setActiveTab("analyzer")}>Tool Analyzer</button><button className={`min-w-0 flex-1 whitespace-normal px-1 py-3 text-xs sm:min-w-[150px] sm:flex-none sm:px-5 sm:text-sm ${activeTab === "intelligence" ? "selected" : ""}`} onClick={() => setActiveTab("intelligence")}>Live Intelligence</button></nav>
       {activeTab === "analyzer" && (
       <section className="analyzer-toolbar flex w-full min-w-0 flex-wrap items-end gap-3 sm:gap-4">
         <label>MARKET<select value={market} disabled={marketsLoading || markets.length === 0} onChange={(e) => changeMarket(e.target.value)}>{!market && <option value="">{marketsLoading ? "Discovering markets..." : "No markets available"}</option>}{markets.map(item => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}</select></label>
@@ -1937,7 +1936,7 @@ function App() {
       )}
       </div>
       <div className={`app-sticky-header-spacer ${activeTab === "analyzer" ? "has-analyzer-toolbar" : ""}`} aria-hidden="true" />
-      {activeTab === "strategy" ? <StrategyBuilder client={supabaseReady ? supabase : null} initialError={supabaseInitializationError} /> : activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
+      {activeTab === "builder" ? <BotBuilder market={market} markets={markets} marketsLoading={marketsLoading} initialSettings={executionSettings} matchDigit={matchDigit} onMatchDigitChange={setMatchDigit} onMarketChange={changeMarket} onSaveSettings={(settings) => {
         evenOddRunGenerationRef.current += 1;
         evenOddPurchasePendingRef.current = false;
         setExecutionSettings(settings);
