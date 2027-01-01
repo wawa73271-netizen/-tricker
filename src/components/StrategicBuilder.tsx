@@ -67,7 +67,9 @@ export default function StrategicBuilder() {
     const purchases = scoped.reduce((s,r)=>s+Number(r.purchase_count||0),0);
     const netByCurrency: Record<string, number> = {};
     scoped.forEach(r => Object.entries(r.actual_net_by_currency || {}).forEach(([currency, amount]) => { netByCurrency[currency] = (netByCurrency[currency] || 0) + Number(amount || 0); }));
-    const actualResolved = actualWins + actualLosses;\n    const actualWinRate = actualResolved ? actualWins / actualResolved * 100 : null;\n    return {opportunities,hypotheticalWins,hypotheticalLosses,decided,actualWins,actualLosses,purchases,netByCurrency,actualResolved,actualWinRate};
+    const actualResolved = actualWins + actualLosses;
+    const actualWinRate = actualResolved ? actualWins / actualResolved * 100 : null;
+    return {opportunities,hypotheticalWins,hypotheticalLosses,decided,actualWins,actualLosses,purchases,netByCurrency,actualResolved,actualWinRate};
   }, [scoped]);
   const lossRate = stats.decided ? stats.hypotheticalLosses/stats.decided*100 : null;
   const ci = wilson(stats.hypotheticalLosses, stats.decided);
