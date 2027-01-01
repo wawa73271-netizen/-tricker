@@ -53,11 +53,30 @@ export default function StrategicBuilder() {
   const [expandedEntry, setExpandedEntry] = useState<string|null>(null);
   const load = useCallback(async () => {
     if (!supabaseReady || !supabase) { setError("Research database is not connected."); setLoading(false); return; }
-    setLoading(true); setError("");
-    const { data, error: queryError } = await supabase.rpc("get_shared_even_odd_research", { p_offset: 0, p_limit: 5000 });
-    if (queryError) setError("Could not load shared research: " + queryError.message);
-    else { setRows((data ?? []) as ResearchRow[]); setLoadedAt(new Date().toISOString()); }
-    setLoading(false);
+    setLoading(true); setError(""); setRows([]);
+    const pageSize = 250;
+    const maximumRows = 5000;
+    let offset = 0;
+    let collected: ResearchRow[] = [];
+    try {
+      while (offset < maximumRows) {
+        const { data, error: queryError } = await supabase.rpc("get_shared_even_odd_research", {
+          p_offset: offset,
+          p_limit: pageSize,
+        });
+        if (queryError) throw queryError;
+        const page = (data ?? []) as ResearchRow[];
+        collected = collected.concat(page);
+        setRows([...collected]);
+        offset += page.length;
+        if (page.length < pageSize) break;
+      }
+      setLoadedAt(new Date().toISOString());
+    } catch (queryError) {
+      setError("Could not load all shared research. " + (queryError instanceof Error ? queryError.message : String(queryError)));
+    } finally {
+      setLoading(false);
+    }
   }, []);
   useEffect(() => { void load(); }, [load]);
   const scoped = useMemo(() => rows.filter(r => r.trigger_count === selected), [rows, selected]);
