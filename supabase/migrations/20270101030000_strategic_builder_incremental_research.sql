@@ -61,7 +61,7 @@ begin
       and (e.payload->>'trigger_count') in ('2','3','4')
     order by e.event_at desc
     offset greatest(coalesce(p_offset, 0), 0)
-    limit least(greatest(coalesce(p_limit, 250), 1), 250)
+    limit least(greatest(coalesce(p_limit, 250), 1), 5000)
   ),
   page_ids as materialized (
     select candidate_id from candidate_page
