@@ -16,7 +16,7 @@ type PendingCandidate = OpportunityCandidate & {
 };
 type TickInput = { marketSymbol: string; digit: number; quote: string; observedAt: string; tickSequence: number; values: readonly number[] };
 type WindowFeature = { sample_size: number; selected_count: number; selected_pct: number | null; opposite_pct: number | null; rate_pp_per_tick: number | null; opposite_rate_pp_per_tick: number | null; relative_momentum_gap_pp_per_tick: number | null; acceleration_pp_per_tick2: number | null };
-const EVEN_ODD_SIZES = [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 1_000] as const;
+const EVEN_ODD_SIZES = [20, 30, 40, 50, 100, 200, 1_000] as const;
 const OVER_UNDER_SIZES = [5, 10, 20, 30, 40, 50, 100, 150, 200, 1_000] as const;
 const sideFor = (strategy: ResearchStrategy, digit: number): ResearchDirection =>
   strategy === "EVEN_ODD" ? (digit % 2 === 0 ? "EVEN" : "ODD") : (digit > 4 ? "OVER_4" : "UNDER_5");
@@ -191,7 +191,7 @@ export class OpportunityObserver {
     // Update every side's rolling rates on every captured tick, not only when
     // an opportunity appears. This keeps rate and acceleration truly per-tick.
     const featureSnapshots = new Map<string, ReturnType<typeof featureFor>>();
-    for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
+    for (const strategy of ["EVEN_ODD"] as const) {
       const directions = strategy === "EVEN_ODD" ? ["EVEN", "ODD"] as const : ["OVER_4", "UNDER_5"] as const;
       for (const direction of directions) {
         featureSnapshots.set(strategy + ":" + direction, featureFor(strategy, direction));
@@ -199,7 +199,7 @@ export class OpportunityObserver {
     }
 
     const candidates: OpportunityCandidate[] = [];
-    for (const strategy of ["EVEN_ODD", "OVER_UNDER"] as const) {
+    for (const strategy of ["EVEN_ODD"] as const) {
       const direction = sideFor(strategy, digit);
       const oppositeDirection = opposite(direction);
       let oppositeStreak = 0;
@@ -210,7 +210,7 @@ export class OpportunityObserver {
       if (oppositeStreak < 2) continue;
       const features = featureSnapshots.get(strategy + ":" + direction)!;
       for (const triggerCount of [2, 3, 4] as const) {
-        if (oppositeStreak < triggerCount) continue;
+        if (oppositeStreak !== triggerCount) continue;
         const candidate: OpportunityCandidate = {
           candidate_id: crypto.randomUUID(),
           strategy,
