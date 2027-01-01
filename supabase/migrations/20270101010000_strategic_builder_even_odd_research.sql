@@ -62,16 +62,16 @@ begin
     order by e.payload->>'candidate_id', e.event_at desc
   ),
   actuals as (
-    select
-      t.details->>'candidate_id' as candidate_id,
-      count(*)::bigint as purchase_count,
-      count(*) filter (where t.status = 'won')::bigint as actual_wins,
-      count(*) filter (where t.status = 'lost')::bigint as actual_losses,
+    select candidate_id,
+      sum(purchase_count)::bigint as purchase_count,
+      sum(actual_wins)::bigint as actual_wins,
+      sum(actual_losses)::bigint as actual_losses,
       coalesce(jsonb_object_agg(coalesce(currency, 'UNKNOWN'), net_by_currency), '{}'::jsonb) as actual_net_by_currency
     from (
-      select
-        t.details->>'candidate_id' as candidate_id,
-        t.currency,
+      select t.details->>'candidate_id' as candidate_id, t.currency,
+        count(*)::bigint as purchase_count,
+        count(*) filter (where t.status = 'won')::bigint as actual_wins,
+        count(*) filter (where t.status = 'lost')::bigint as actual_losses,
         coalesce(sum(t.profit_loss), 0)::numeric as net_by_currency
       from public.trades t
       where t.details->>'source' = 'normal_run'
