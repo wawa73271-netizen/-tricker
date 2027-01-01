@@ -25,11 +25,20 @@ function wilson(successes: number, total: number) {
   return [Math.max(0, center-margin)*100, Math.min(1, center+margin)*100] as const;
 }
 function RangeSummary({ rows, windowSize }: { rows: ResearchRow[]; windowSize: number }) {
-  const values = rows.map(r => r.feature_snapshot?.windows?.[String(windowSize)]?.selected_pct).filter((v): v is number => typeof v === "number");
-  const wins = rows.filter(r => r.simulated_outcome === "WIN").map(r => r.feature_snapshot?.windows?.[String(windowSize)]?.selected_pct).filter((v): v is number => typeof v === "number");
-  const losses = rows.filter(r => r.simulated_outcome === "LOSS").map(r => r.feature_snapshot?.windows?.[String(windowSize)]?.selected_pct).filter((v): v is number => typeof v === "number");
+  const resolved = rows.map(r => ({ outcome: r.simulated_outcome, value: r.feature_snapshot?.windows?.[String(windowSize)]?.selected_pct }))
+    .filter((r): r is { outcome: "WIN" | "LOSS"; value: number } => (r.outcome === "WIN" || r.outcome === "LOSS") && typeof r.value === "number")
+    .sort((a,b) => a.value-b.value);
+  const wins = resolved.filter(r => r.outcome === "WIN").map(r=>r.value);
+  const losses = resolved.filter(r => r.outcome === "LOSS").map(r=>r.value);
   const range = (list:number[]) => list.length ? pct(Math.min(...list)) + " – " + pct(Math.max(...list)) : "—";
-  return <div className="rounded-xl border border-white/10 bg-slate-950/40 p-3"><div className="text-xs text-slate-400">{windowSize}-TICK SELECTED-SIDE SHARE</div><div className="mt-2 grid grid-cols-2 gap-2 text-sm"><div><div className="text-emerald-300">Hypothetical wins</div><b>{range(wins)}</b><small className="block text-slate-500">{num(wins.length)} samples</small></div><div><div className="text-rose-300">Hypothetical losses</div><b>{range(losses)}</b><small className="block text-slate-500">{num(losses.length)} samples</small></div></div><div className="mt-2 text-xs text-slate-500">Observed range across {num(values.length)} recorded opportunities: {range(values)}</div></div>;
+  const groups = Array.from({length: Math.min(4, resolved.length)}, (_,i) => {
+    const start = Math.floor(i*resolved.length/Math.min(4,resolved.length));
+    const end = Math.floor((i+1)*resolved.length/Math.min(4,resolved.length));
+    const items = resolved.slice(start,end);
+    const winCount = items.filter(r=>r.outcome==="WIN").length;
+    return { low: items[0].value, high: items[items.length-1].value, count: items.length, wins: winCount, losses: items.length-winCount };
+  });
+  return <div className="rounded-xl border border-white/10 bg-slate-950/40 p-3"><div className="text-xs text-slate-400">{windowSize}-TICK SELECTED-SIDE SHARE</div><div className="mt-2 grid grid-cols-2 gap-2 text-sm"><div><div className="text-emerald-300">Hypothetical wins</div><b>{range(wins)}</b><small className="block text-slate-500">{num(wins.length)} samples</small></div><div><div className="text-rose-300">Hypothetical losses</div><b>{range(losses)}</b><small className="block text-slate-500">{num(losses.length)} samples</small></div></div><div className="mt-3 border-t border-white/10 pt-2"><div className="mb-2 text-xs text-slate-400">OCCURRENCE BY OBSERVED PERCENTAGE RANGE · QUARTILES</div>{groups.length ? groups.map((g,i)=><div key={i} className="flex items-center justify-between gap-2 py-1 text-xs"><span>{pct(g.low)}–{pct(g.high)} <span className="text-slate-500">({num(g.count)})</span></span><span><b className="text-emerald-300">{g.wins} W</b> / <b className="text-rose-300">{g.losses} L</b></span></div>) : <div className="text-xs text-slate-500">No resolved outcomes yet.</div>}</div></div>;
 }
 export default function StrategicBuilder() {
   const [rows, setRows] = useState<ResearchRow[]>([]);
