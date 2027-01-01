@@ -12,7 +12,7 @@ import { discoverVolatilityMarkets, type DerivMarket } from "./core/deriv-market
 import { RunResearchRecorder } from "./core/run-recorder";
 import { OpportunityObserver, type OpportunityCandidate } from "./core/opportunity-observer";
 import BotBuilderStudio from "./components/BotBuilderStudio";
-import { supabase, supabaseReady, supabaseInitializationError } from "./lib/supabase";
+import { supabase, supabaseReady } from "./lib/supabase";
 
 const LIVE_EXECUTION_VERIFIED = true;
 
