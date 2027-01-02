@@ -55,7 +55,7 @@ export default function StrategicBuilder() {
     if (!supabaseReady || !supabase) { setError("Research database is not connected."); setLoading(false); return; }
     setLoading(true); setError(""); setRows([]);
     const pageSize = 250;
-    const maximumRows = 5000;
+    const maximumRows = 10_000;
     let offset = 0;
     let collected: ResearchRow[] = [];
     try {
