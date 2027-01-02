@@ -7,6 +7,23 @@ create index if not exists run_events_sb_candidate_page_idx
     and payload->>'streak_classification' = 'EXACT_LENGTH'
     and payload->>'candidate_id' is not null;
 
+-- Include legacy observer rows only when the recorded streak length exactly matches
+-- the selected 2/3/4 trigger. Older observers also emitted 2/3/4 candidates for
+-- longer streaks, so do not include those duplicates.
+create index if not exists run_events_sb_candidate_legacy_exact_idx
+  on public.run_events (event_at desc, (payload->>'candidate_id'))
+  where event_type = 'opportunity_detected'
+    and payload->>'strategy' = 'EVEN_ODD'
+    and payload->>'candidate_id' is not null
+    and payload->>'trigger_count' in ('2','3','4')
+    and (
+      payload->>'streak_classification' = 'EXACT_LENGTH'
+      or (
+        payload->>'streak_classification' is null
+        and payload->>'opposite_streak_length' = payload->>'trigger_count'
+      )
+    );
+
 create index if not exists run_events_sb_outcome_candidate_idx
   on public.run_events ((payload->>'candidate_id'), event_at)
   where event_type = 'opportunity_outcome'
@@ -56,9 +73,15 @@ begin
     from public.run_events e
     where e.event_type = 'opportunity_detected'
       and e.payload->>'strategy' = 'EVEN_ODD'
-      and e.payload->>'streak_classification' = 'EXACT_LENGTH'
       and e.payload->>'candidate_id' is not null
       and (e.payload->>'trigger_count') in ('2','3','4')
+      and (
+        e.payload->>'streak_classification' = 'EXACT_LENGTH'
+        or (
+          e.payload->>'streak_classification' is null
+          and e.payload->>'opposite_streak_length' = e.payload->>'trigger_count'
+        )
+      )
     order by e.event_at desc
     offset greatest(coalesce(p_offset, 0), 0)
     limit least(greatest(coalesce(p_limit, 250), 1), 5000)
