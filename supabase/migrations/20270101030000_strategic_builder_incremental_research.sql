@@ -113,10 +113,10 @@ begin
   ),
   actuals as (
     select candidate_id,
-      sum(purchase_count)::bigint as purchase_count,
-      sum(actual_wins)::bigint as actual_wins,
-      sum(actual_losses)::bigint as actual_losses,
-      coalesce(jsonb_object_agg(coalesce(currency, 'UNKNOWN'), net_by_currency), '{}'::jsonb) as actual_net_by_currency
+      sum(currency_totals.purchase_count)::bigint as purchase_count,
+      sum(currency_totals.actual_wins)::bigint as actual_wins,
+      sum(currency_totals.actual_losses)::bigint as actual_losses,
+      coalesce(jsonb_object_agg(coalesce(currency_totals.currency, 'UNKNOWN'), currency_totals.net_by_currency), '{}'::jsonb) as actual_net_by_currency
     from (
       select t.details->>'candidate_id' as candidate_id, t.currency,
         count(*)::bigint as purchase_count,
@@ -128,7 +128,7 @@ begin
       where t.details->>'source' = 'normal_run'
       group by t.details->>'candidate_id', t.currency
     ) currency_totals
-    group by candidate_id
+    group by currency_totals.candidate_id
   )
   select
     c.trigger_count, c.direction, c.observed_at, c.feature_snapshot,
